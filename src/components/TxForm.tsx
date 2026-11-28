@@ -58,6 +58,36 @@ interface Props {
   compact?: boolean;
 }
 
+/** A depreciation tag as the API takes it (see server/services/depreciation.ts) */
+export interface Depreciation {
+  class_years: number;
+  basis: number;
+  placed_in_service: string;
+}
+
+/** Recovery periods the server accepts, with what they usually cover */
+const DEPRECIATION_CLASSES: [number, string][] = [
+  [3, "3 years"],
+  [5, "5 years (furniture, appliances)"],
+  [7, "7 years (furniture, equipment)"],
+  [10, "10 years"],
+  [15, "15 years (land improvements)"],
+  [20, "20 years"],
+  [27.5, "27.5 years (residential building, improvements)"],
+  [39, "39 years (nonresidential building)"],
+];
+
+const depreciationOf = (
+  t: Pick<Transaction, "depreciation_class_years" | "depreciation_basis" | "depreciation_placed_in_service">,
+): Depreciation | null =>
+  t.depreciation_class_years == null
+    ? null
+    : {
+        class_years: t.depreciation_class_years,
+        basis: t.depreciation_basis ?? 0,
+        placed_in_service: t.depreciation_placed_in_service ?? "",
+      };
+
 /** Fields the form edits, as sent to the server (also what an offline edit compares against). */
 type Seed = Pick<
   Transaction,
@@ -73,7 +103,7 @@ type Seed = Pick<
   | "property_id"
   | "needs_review"
   | "review_note"
->;
+> & { depreciation: Depreciation | null };
 
 /** A waiting entry's saved payload, in the shape the form starts from. */
 function seedFromPayload(p: Record<string, unknown>, kindOf: (categoryId: number) => "income" | "expense"): Seed {
@@ -85,6 +115,7 @@ function seedFromPayload(p: Record<string, unknown>, kindOf: (categoryId: number
     vendor: asText(p.vendor),
     subcategory: asText(p.subcategory),
     allocation: (p.allocation ?? null) as Allocation,
+    depreciation: (p.depreciation as Depreciation | null | undefined) ?? null,
     description: asText(p.description),
     account: asText(p.account),
     property_id: Number(p.property_id),
@@ -101,6 +132,7 @@ const PATCH_KEYS = [
   "vendor",
   "subcategory",
   "allocation",
+  "depreciation",
   "description",
   "account",
   "needs_review",
@@ -113,7 +145,12 @@ function changedFields(before: Seed, payload: Record<string, unknown>) {
   for (const k of PATCH_KEYS) {
     const was = before[k];
     const now = payload[k];
-    const same = k === "amount" ? Math.round(Number(was) * 100) === Math.round(Number(now) * 100) : was === now;
+    const same =
+      k === "amount"
+        ? Math.round(Number(was) * 100) === Math.round(Number(now) * 100)
+        : k === "depreciation"
+          ? JSON.stringify(was ?? null) === JSON.stringify(now ?? null)
+          : was === now;
     if (!same) patch[k] = now;
   }
   if ("amount" in patch || "category_id" in patch) patch.refund = payload.refund;
@@ -127,7 +164,7 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
   const currentProperty = useProperty().single;
   const [seed] = useState<Seed | undefined>(() =>
     existing
-      ? existing
+      ? { ...existing, depreciation: depreciationOf(existing) }
       : queued?.payload
         ? seedFromPayload(queued.payload, (id) => overview.categories.find((c) => c.id === id)?.kind ?? "expense")
         : undefined,
@@ -138,6 +175,11 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
     seed ? String(Math.abs(seed.amount)) : prefill.amount ? Math.abs(prefill.amount).toFixed(2) : "",
   );
   const [date, setDate] = useState(seed?.date ?? prefill.date ?? today());
+  const [depreciate, setDepreciate] = useState(seed?.depreciation != null);
+  const [depClass, setDepClass] = useState(seed?.depreciation?.class_years ?? 5);
+  /** Blank = the entry's amount, filled in when saved */
+  const [depBasis, setDepBasis] = useState(seed?.depreciation ? String(seed.depreciation.basis) : "");
+  const [depPlaced, setDepPlaced] = useState(seed?.depreciation?.placed_in_service ?? "");
   const [categoryId, setCategoryId] = useState<number | null>(seed?.category_id ?? prefill.category_id ?? null);
   const [vendor, setVendor] = useState(seed?.vendor ?? prefill.vendor ?? "");
   const [subcategory, setSubcategory] = useState(seed?.subcategory ?? prefill.subcategory ?? "");
@@ -236,6 +278,10 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
     if (!value || value <= 0) return setError("Enter an amount greater than zero");
     if (!categoryId) return setError("Pick a category");
     const sign = (kind === "expense" ? -1 : 1) * (refund ? -1 : 1);
+    const basis = depBasis.trim() ? Number(depBasis) : value;
+    const depreciation: Depreciation | null =
+      kind === "expense" && depreciate ? { class_years: depClass, basis, placed_in_service: depPlaced || date } : null;
+    if (depreciation && !(basis > 0)) return setError("Enter a cost basis greater than zero");
     const payload = {
       property_id: propertyId,
       date,
@@ -244,6 +290,7 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
       vendor,
       subcategory,
       allocation: kind === "income" ? null : allocation,
+      depreciation,
       description,
       account,
       refund,
@@ -257,6 +304,7 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
       setScanRead(null);
       setAmount("");
       setDescription("");
+      setDepreciate(false);
       setRefund(false);
       setNeedsReview(false);
       setReviewNote("");
@@ -309,7 +357,7 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
           return;
         }
         const { attachments: _a, ...base } = existing;
-        const patch = changedFields(existing, payload);
+        const patch = changedFields({ ...existing, depreciation: depreciationOf(existing) }, payload);
         if (!Object.keys(patch).length && !files.length)
           throw new Error("Can't reach the server, and nothing changed.");
         await enqueueUpdate({ userId: user.id, base, patch, files, label });
@@ -526,6 +574,52 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
             setAllocTouched(true);
           }}
         />
+      )}
+
+      {kind === "expense" && (
+        <div className="depreciate">
+          <label className="check">
+            <input type="checkbox" checked={depreciate} onChange={(e) => setDepreciate(e.target.checked)} />
+            Depreciate instead of expensing
+          </label>
+          {depreciate && (
+            <div className="depreciate-fields">
+              <label>
+                <span>Class</span>
+                <select value={depClass} onChange={(e) => setDepClass(Number(e.target.value))}>
+                  {DEPRECIATION_CLASSES.map(([years, label]) => (
+                    <option key={years} value={years}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>
+                  Cost basis <span className="optional">blank = the amount</span>
+                </span>
+                <input
+                  inputMode="decimal"
+                  value={depBasis}
+                  onChange={(e) => setDepBasis(e.target.value)}
+                  placeholder={amount || "0.00"}
+                />
+              </label>
+              <label>
+                <span>
+                  In service <span className="optional">blank = the date</span>
+                </span>
+                <input type="date" value={depPlaced} onChange={(e) => setDepPlaced(e.target.value)} />
+              </label>
+            </div>
+          )}
+          {depreciate && (
+            <p className="hint">
+              An estimate for your preparer: depreciated straight line on Schedule E line 18, and left out of the direct
+              and indirect totals.
+            </p>
+          )}
+        </div>
       )}
 
       {!showMore ? (

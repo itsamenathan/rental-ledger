@@ -50,6 +50,7 @@ import {
 } from "./receipts.ts";
 import { currentPortfolioId } from "../portfolio.ts";
 import { claimUploads, uploadIds } from "./uploads.ts";
+import { assertDepreciable, depreciationColumns, depreciationInput } from "./depreciation.ts";
 
 // ======================= shared schema bits =======================
 
@@ -437,6 +438,11 @@ const txFields = {
   subcategory: z.string().trim().max(100).default(""),
   vendor: z.string().trim().max(200).default(""),
   allocation: allocation.optional().describe("direct | indirect (expenses). Defaults from category"),
+  depreciation: depreciationInput
+    .optional()
+    .describe(
+      "Tag an expense for depreciation instead of expensing it: {class_years, basis?, placed_in_service?}; null removes the tag. Tagged entries leave the direct/indirect totals. Estimate for the preparer to confirm (docs/depreciation.md).",
+    ),
   description: z.string().max(2000).default(""),
   account: z.string().trim().max(100).default("").describe("Payment account, e.g. 'Checking', 'Amex'"),
   reference: z.string().max(500).default("").describe("Bank memo / external reference, used for de-duplication"),
@@ -477,6 +483,7 @@ export const transactionPatch = z.object({
   subcategory: z.string().trim().max(100).optional(),
   vendor: z.string().trim().max(200).optional(),
   allocation: allocation.optional(),
+  depreciation: depreciationInput.optional(),
   description: z.string().max(2000).optional(),
   account: z.string().trim().max(100).optional(),
   reference: z.string().max(500).optional(),
@@ -516,6 +523,9 @@ function selectTx(db: DB) {
       subcategory: transactions.subcategory,
       vendor: transactions.vendor,
       allocation: transactions.allocation,
+      depreciation_class_years: transactions.depreciationClassYears,
+      depreciation_basis: sql<number | null>`${transactions.depreciationBasisCents} / 100.0`,
+      depreciation_placed_in_service: transactions.depreciationPlacedInService,
       description: transactions.description,
       account: transactions.account,
       reference: transactions.reference,
@@ -785,6 +795,7 @@ function prepareRow(db: DB, raw: unknown, opts: CreateOptions) {
     subcategory: v.subcategory,
     vendor: v.vendor,
     allocation: category.kind === "income" ? null : alloc,
+    ...depreciationColumns(v.depreciation, { amountCents, date: v.date, kind: category.kind }),
     description: v.description,
     account: v.account,
     reference: v.reference,
@@ -874,6 +885,13 @@ export function updateTransaction(db: DB, actor: Actor, id: number, raw: unknown
   if (category.kind === "income") alloc = null;
   else if (category.id !== before.category_id && p.allocation === undefined && alloc == null)
     alloc = category.default_allocation;
+  // A depreciation tag is stored whole (or removed with null): sent → validated and stored; not sent → kept, but the
+  // entry must still be an expense.
+  const dep =
+    p.depreciation !== undefined
+      ? depreciationColumns(p.depreciation, { amountCents, date: p.date ?? before.date, kind: category.kind })
+      : undefined;
+  if (dep === undefined && before.depreciation_class_years != null) assertDepreciable(category.kind, amountCents);
 
   return tx(db, () => {
     db.update(t)
@@ -886,6 +904,9 @@ export function updateTransaction(db: DB, actor: Actor, id: number, raw: unknown
         subcategory: p.subcategory,
         vendor: p.vendor,
         allocation: alloc,
+        depreciationClassYears: dep?.depreciationClassYears,
+        depreciationBasisCents: dep?.depreciationBasisCents,
+        depreciationPlacedInService: dep?.depreciationPlacedInService,
         description: p.description,
         account: p.account,
         reference: p.reference,

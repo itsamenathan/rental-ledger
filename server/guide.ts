@@ -45,6 +45,11 @@ month_summary, category_by_month, year_totals, get_todo, get_recurring, dismiss_
 - **allocation** — \`direct\` (only for the rental activity: cleaning, commissions, management fees, guest
   supplies) or \`indirect\` (whole property: mortgage, insurance, property tax, utilities shared with personal
   use). Indirect expenses are prorated by rental-use % in the tax report.
+- **depreciation** — \`{class_years, basis?, placed_in_service?}\` on an expense depreciates it instead of expensing
+  it: class 3/5/7/10/15/20 years (personal property, half-year convention) or 27.5/39 (real property, mid-month).
+  Basis defaults to the amount and placed-in-service to the entry's date. Tagged expenses leave the direct and
+  indirect totals and get a straight-line yearly amount on Schedule E line 18, as an estimate for the preparer.
+  \`null\` removes the tag.
 - **vendor** — payee for expenses, payer for income (Airbnb, VRBO, …). Used for 1099-K reconciliation.
 - **reference / external_id** — source identifiers used for duplicate detection.
 - **client_id** — optional idempotency key for a single create: retrying with the same client_id returns the entry

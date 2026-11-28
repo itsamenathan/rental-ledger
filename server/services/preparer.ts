@@ -12,6 +12,7 @@ import { audit, type Actor } from "../context.ts";
 import { transactionsCsv } from "./csv.ts";
 import { listTransactions } from "./ledger.ts";
 import { personalUseRanges } from "./owner-stays.ts";
+import { DEPRECIATION_NOTE } from "./depreciation.ts";
 import { taxReport, taxReportCsv } from "./reports.ts";
 import { gatedZipStream, type ZipSource } from "./zip.ts";
 
@@ -86,6 +87,25 @@ function summaryText(r: ReturnType<typeof taxReport>, receipts: number) {
       row(`This year (${r.depreciation.recovery_years}-year straight line)`, usd(r.depreciation.full_year)),
       "",
     );
+  if (r.depreciation_items.length) {
+    L.push("DEPRECIATION OF TAGGED EXPENSES (estimate; left out of the direct and indirect totals above)");
+    for (const d of r.depreciation_items) {
+      const what = d.description || d.vendor || d.category;
+      L.push(`  ${d.date}  ${what} (#${d.transaction_id})`);
+      L.push(
+        `    ${d.class_years}-year, ${d.convention} convention, placed in service ${d.placed_in_service} (${d.category})`,
+        row("Cost basis", usd(d.basis), 40),
+        row("Depreciation in earlier years", usd(d.accumulated_before), 40),
+        row(
+          `This year (${d.allocation}${d.allocation === "indirect" ? ", before rental-use split" : ""})`,
+          usd(d.this_year),
+          40,
+        ),
+        row("Deductible this year (after rental-use split)", usd(d.deductible), 40),
+      );
+    }
+    L.push(`  ${DEPRECIATION_NOTE}`, "");
+  }
 
   L.push("SCHEDULE E (estimate)");
   for (const l of r.schedule_e) L.push(row(`Line ${l.line} ${l.label}`, usd(l.total)));

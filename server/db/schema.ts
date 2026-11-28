@@ -254,6 +254,16 @@ export const transactions = sqliteTable(
     subcategory: text("subcategory").notNull().default(""),
     vendor: text("vendor").notNull().default(""),
     allocation: text("allocation", { enum: ["direct", "indirect"] }),
+    /**
+     * Optional depreciation tag (services/depreciation.ts). Null = an ordinary expense. When set, the entry is left out
+     * of the direct/indirect totals and depreciated on its own schedule on Schedule E line 18. Validated in zod and
+     * the service, not by CHECK constraints, so adding these didn't rebuild the table.
+     */
+    depreciationClassYears: real("depreciation_class_years"),
+    /** Depreciable basis in cents; null = the entry's amount */
+    depreciationBasisCents: integer("depreciation_basis_cents"),
+    /** YYYY-MM-DD; null = the entry's date */
+    depreciationPlacedInService: text("depreciation_placed_in_service"),
     description: text("description").notNull().default(""),
     account: text("account").notNull().default(""),
     reference: text("reference").notNull().default(""),

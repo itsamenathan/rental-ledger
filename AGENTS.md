@@ -107,6 +107,10 @@ release. Add a tool name to select part of the graph. For example, run
   each with a Schedule E line and a direct/indirect `default_allocation` that a new entry takes unless it names one
   (any entry can override it). Tests of ledger logic seed the fixed `TEST_CATEGORIES` (`server/test-categories.ts`)
   instead, so changing the starters doesn't touch them.
+- Depreciation tags (`server/services/depreciation.ts`, `docs/depreciation.md`): an expense with `depreciation` set leaves
+  the direct/indirect totals and is depreciated on Schedule E line 18, from its placed-in-service date (not its entry
+  date). Its three columns are stored whole on the entry. Describe the output as an estimate for the preparer, and keep
+  the conventions and the not-handled list in the doc in step with the code.
 - PATCH bodies go through `parsePatch` in `ledger.ts`: zod 4 fills `.default()` values even inside `.partial()`.
 - User preferences (`server/services/user-settings.ts`): a person's own UI choices live as JSON in `users.settings`,
   not on the property or app-wide. To add one, put its validator in `fields` and its default in `DEFAULTS`; no
