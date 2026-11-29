@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "558c09da-79d5-4809-a603-bbc859d161ac",
+  "id": "245081de-e510-4f6d-9208-9ad96fa5a88f",
   "prevId": "390c3e6a-6ebf-4b11-8d1d-95efbb4496d2",
   "tables": {
     "api_keys": {
@@ -2313,26 +2313,21 @@
           "notNull": false,
           "autoincrement": false
         },
-        "depreciation_class_years": {
-          "name": "depreciation_class_years",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "depreciation_basis_cents": {
-          "name": "depreciation_basis_cents",
+        "possible_depreciation": {
+          "name": "possible_depreciation",
           "type": "integer",
           "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
         },
-        "depreciation_placed_in_service": {
-          "name": "depreciation_placed_in_service",
+        "depreciation_note": {
+          "name": "depreciation_note",
           "type": "text",
           "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
         },
         "description": {
           "name": "description",

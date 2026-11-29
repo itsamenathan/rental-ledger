@@ -551,17 +551,6 @@ label.check {
   margin-top: 0.25rem;
 }
 
-/* Depreciation tag on an expense (TxForm): the class, basis and in-service fields sit side by side when they fit */
-.depreciate-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
-  gap: 0.6rem;
-  margin: 0.5rem 0 0.25rem;
-}
-.depreciate .hint {
-  margin: 0.25rem 0 0;
-}
-
 /* ---------- buttons ---------- */
 .btn {
   font: inherit;

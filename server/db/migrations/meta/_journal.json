@@ -131,8 +131,8 @@
     {
       "idx": 18,
       "version": "6",
-      "when": 1795897170552,
-      "tag": "0018_expense-depreciation",
+      "when": 1795973722528,
+      "tag": "0018_expense-depreciation-flag",
       "breakpoints": true
     }
   ]

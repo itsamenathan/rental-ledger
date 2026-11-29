@@ -1,7 +1,6 @@
-import { and, asc, between, count, desc, eq, isNotNull, isNull, lte, sql, type SQL } from "drizzle-orm";
+import { and, asc, between, count, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
 import type { DB } from "../db.ts";
 import { categories, occupancy as occupancyTable, ownerStays, properties, transactions } from "../db/schema.ts";
-import { conventionFor, DEPRECIATION_NOTE, depreciationForYear, type DepreciationItem } from "./depreciation.ts";
 import { listOwnerStays, occupancyRows, type OccupancyRow } from "./owner-stays.ts";
 import { compareOccupancyCalendar } from "./occupancy-calendar.ts";
 import { needsReceipt } from "./receipts.ts";
@@ -404,10 +403,24 @@ export function categoryMonths(db: DB, year: number, propertyId?: number) {
 
 // ======================= tax report =======================
 
-export { depreciationForYear };
-
-/** Depreciation-tagged entries are left out of the expense totals (see services/depreciation.ts). */
-const untagged = isNull(t.depreciationClassYears);
+/** MACRS straight-line, mid-month convention, for residential (27.5y) or nonresidential (39y) real property. */
+export function depreciationForYear(basis: number, placedInService: string, recoveryYears: number, year: number) {
+  const [py, pm] = placedInService.split("-").map(Number) as [number, number];
+  if (year < py) return { amount: 0, accumulated_before: 0 };
+  const annual = basis / recoveryYears;
+  const firstYearFraction = (12 - pm + 0.5) / 12;
+  const yearAmount = (y: number) => {
+    if (y < py) return 0;
+    if (y === py) return annual * firstYearFraction;
+    const elapsed = firstYearFraction + (y - py - 1); // full years before y, in years of depreciation
+    const remaining = recoveryYears - elapsed;
+    if (remaining <= 0) return 0;
+    return annual * Math.min(1, remaining);
+  };
+  let accumulated = 0;
+  for (let y = py; y < year; y++) accumulated += yearAmount(y);
+  return { amount: r2(yearAmount(year)), accumulated_before: r2(accumulated) };
+}
 
 export function taxReport(db: DB, year: number, propertyRef?: number | string) {
   const propertyId = resolvePropertyId(db, propertyRef);
@@ -434,9 +447,9 @@ export function taxReport(db: DB, year: number, propertyRef?: number | string) {
       .all();
 
   const income = grouped(isIncome);
-  const direct = grouped(and(isExpense, untagged, eq(t.allocation, "direct")), true);
-  const indirect = grouped(and(isExpense, untagged, eq(t.allocation, "indirect")), true);
-  const unallocated = grouped(and(isExpense, untagged, isNull(t.allocation)), true);
+  const direct = grouped(and(isExpense, eq(t.allocation, "direct")), true);
+  const indirect = grouped(and(isExpense, eq(t.allocation, "indirect")), true);
+  const unallocated = grouped(and(isExpense, isNull(t.allocation)), true);
   const sum = (xs: { amount: number }[]) => r2(xs.reduce((a, x) => a + x.amount, 0));
 
   const payer = sql<string>`CASE WHEN ${t.vendor} = '' THEN '(unspecified)' ELSE ${t.vendor} END`;
@@ -510,59 +523,6 @@ export function taxReport(db: DB, year: number, propertyRef?: number | string) {
       allocated: r2(d.amount * rentalPct),
     };
     if (d.amount) lineFor("18").indirect += d.amount;
-  }
-
-  // depreciation-tagged expenses: each on its own schedule, so every item placed in service by year end counts, whatever
-  // date its entry has. Direct items skip the rental-use split, like the other direct expenses.
-  const taggedRows = db
-    .select({
-      id: t.id,
-      date: t.date,
-      vendor: t.vendor,
-      description: t.description,
-      category: c.name,
-      allocation: t.allocation,
-      class_years: t.depreciationClassYears,
-      basis_cents: t.depreciationBasisCents,
-      placed_in_service: t.depreciationPlacedInService,
-    })
-    .from(t)
-    .innerJoin(c, eq(c.id, t.categoryId))
-    .where(
-      and(
-        txInPortfolio(db),
-        eq(t.propertyId, propertyId),
-        isNull(t.deletedAt),
-        isNotNull(t.depreciationClassYears),
-        lte(t.depreciationPlacedInService, `${year}-12-31`),
-      ),
-    )
-    .orderBy(t.depreciationPlacedInService, t.id)
-    .all();
-  const depreciationItems: DepreciationItem[] = [];
-  for (const r of taggedRows) {
-    const classYears = r.class_years!;
-    const placed = r.placed_in_service!;
-    const convention = conventionFor(classYears);
-    const d = depreciationForYear(r.basis_cents! / 100, placed, classYears, year, convention);
-    if (!d.amount) continue;
-    const allocation = r.allocation === "direct" ? "direct" : "indirect";
-    lineFor("18")[allocation] += d.amount;
-    depreciationItems.push({
-      transaction_id: r.id,
-      date: r.date,
-      vendor: r.vendor,
-      category: r.category,
-      description: r.description,
-      class_years: classYears,
-      convention,
-      basis: r.basis_cents! / 100,
-      placed_in_service: placed,
-      this_year: d.amount,
-      accumulated_before: d.accumulated_before,
-      allocation,
-      deductible: allocation === "direct" ? d.amount : r2(d.amount * rentalPct),
-    });
   }
 
   const scheduleE = [...lines.values()]
@@ -673,22 +633,40 @@ export function taxReport(db: DB, year: number, propertyRef?: number | string) {
       message: `Average guest stay is ${occ.avg_stay} nights (7 or fewer). Under the passive activity rules this is generally not a "rental activity"; material participation may allow losses to offset other income, and substantial services could make it Schedule C. Confirm treatment with your preparer.`,
     });
   const bigFurnishing = idsWhere(
-    and(isExpense, untagged, sql`${t.amountCents} <= -250000`, sql`${c.scheduleELine} IN ('15','19','14')`),
+    and(isExpense, sql`${t.amountCents} <= -250000`, sql`${c.scheduleELine} IN ('15','19','14')`),
   );
   if (bigFurnishing.length)
     checks.push({
       level: "info",
       code: "capitalize",
-      message: `${bigFurnishing.length} expense(s) are $2,500 or more. Items over the de minimis safe-harbor limit, and improvements (vs. repairs), may need to be depreciated instead of expensed. Tag them for depreciation if so.`,
+      message: `${bigFurnishing.length} expense(s) are $2,500 or more. Items over the de minimis safe-harbor limit, and improvements (vs. repairs), may need to be depreciated instead of expensed.`,
       ids: bigFurnishing,
     });
-  if (depreciationItems.length)
+  // Expenses flagged for the preparer to decide on depreciation. Their amounts stay in the totals above.
+  const possibleDepreciation = db
+    .select({
+      id: t.id,
+      date: t.date,
+      vendor: t.vendor,
+      description: t.description,
+      category: c.name,
+      allocation: t.allocation,
+      amount: sql<number>`-${t.amountCents} / 100.0`,
+      note: t.depreciationNote,
+    })
+    .from(t)
+    .innerJoin(c, eq(c.id, t.categoryId))
+    .where(and(live, isExpense, eq(t.possibleDepreciation, true)))
+    .orderBy(t.date, t.id)
+    .all();
+  if (possibleDepreciation.length)
     checks.push({
       level: "info",
-      code: "depreciation_tags",
-      message: `${depreciationItems.length} expense(s) are tagged for depreciation and left out of the direct and indirect totals; their yearly amounts go on Schedule E line 18. ${DEPRECIATION_NOTE}`,
+      code: "possible_depreciation",
+      message: `${possibleDepreciation.length} expense(s) are flagged as possibly depreciable. Their amounts are still in the totals; the preparer decides whether to depreciate them.`,
+      ids: possibleDepreciation.map((r) => r.id),
     });
-  if (!depreciation && !depreciationItems.length)
+  if (!depreciation)
     checks.push({
       level: "info",
       code: "no_depreciation",
@@ -728,8 +706,8 @@ export function taxReport(db: DB, year: number, propertyRef?: number | string) {
     },
     mortgage: { payments_recorded: mortgagePaid, interest_1098: inputs.mortgage_interest },
     depreciation,
-    /** Expenses tagged for depreciation with a yearly amount this year (see services/depreciation.ts) */
-    depreciation_items: depreciationItems,
+    /** Expenses flagged as possibly depreciable (preparer to decide); amounts are included in the totals */
+    possible_depreciation: possibleDepreciation,
     schedule_e: scheduleE,
     totals: {
       gross_income: grossIncome,
@@ -764,19 +742,12 @@ export function taxReportCsv(r: ReturnType<typeof taxReport>) {
   push("Indirect expenses", "Total", r.expenses.indirect.total);
   push("Indirect expenses", "Deductible (× rental use %)", r.allocation.indirect_deductible);
   for (const l of r.expenses.unallocated.by_category) push("Unallocated expenses", l.category, l.amount);
-  if (r.depreciation)
+  for (const e of r.possible_depreciation)
     push(
-      "Depreciation (building)",
-      `${r.depreciation.recovery_years}-year straight line, this year`,
-      r.depreciation.full_year,
-      `basis ${r.depreciation.basis}; placed in service ${r.depreciation.placed_in_service}; earlier years ${r.depreciation.accumulated_before}; allocated ${r.depreciation.allocated}`,
-    );
-  for (const d of r.depreciation_items)
-    push(
-      "Depreciation (tagged)",
-      `${d.description || d.vendor || d.category} (#${d.transaction_id})`,
-      d.this_year,
-      `${d.class_years}-year ${d.convention}; placed in service ${d.placed_in_service}; basis ${d.basis}; earlier years ${d.accumulated_before}; ${d.allocation}, deductible ${d.deductible}`,
+      "Possibly depreciable (preparer to decide)",
+      `${e.description || e.vendor || e.category} (#${e.id})`,
+      e.amount,
+      [e.date, e.category, e.allocation ?? "unallocated", e.note].filter(Boolean).join("; "),
     );
   for (const l of r.schedule_e)
     push(

@@ -21,7 +21,6 @@ import * as library from "../services/files.ts";
 import * as manager from "../services/manager-statement.ts";
 import * as docs from "../services/manager-documents.ts";
 import * as csvImport from "../services/csv-import.ts";
-import { depreciationInput } from "../services/depreciation.ts";
 import { listAudit } from "../services/audit.ts";
 import { currentPortfolio } from "../services/portfolios.ts";
 import type { Env } from "./middleware.ts";
@@ -115,11 +114,13 @@ const txShape = {
   subcategory: z.string().optional(),
   vendor: z.string().optional().describe("Payee for expenses, payer for income (e.g. Airbnb, VRBO)"),
   allocation: z.enum(["direct", "indirect"]).nullable().optional().describe("Defaults from the category"),
-  depreciation: depreciationInput
+  possible_depreciation: z
+    .boolean()
     .optional()
     .describe(
-      "Depreciate this expense instead of expensing it: {class_years: 3|5|7|10|15|20|27.5|39, basis?, placed_in_service?}. null removes the tag. Tagged expenses leave the direct/indirect totals and get a yearly amount on Schedule E line 18 (an estimate for the preparer).",
+      "Flag an expense for the preparer to decide whether to depreciate it instead of expensing it. The totals don't change.",
     ),
+  depreciation_note: z.string().optional().describe("Why it's flagged, for the preparer"),
   description: z.string().optional(),
   account: z.string().optional(),
   reference: z.string().optional().describe("Bank description / transaction id"),
@@ -215,6 +216,7 @@ export function buildMcpServer(actor: Actor) {
         vendor: z.string().optional(),
         q: z.string().optional().describe("Free-text search"),
         needs_review: z.boolean().optional(),
+        possible_depreciation: z.boolean().optional().describe("true = expenses flagged as possibly depreciable"),
         has_attachment: z.boolean().optional(),
         needs_receipt: z
           .boolean()
@@ -322,7 +324,7 @@ export function buildMcpServer(actor: Actor) {
         subcategory: z.string().optional(),
         vendor: z.string().optional(),
         allocation: z.enum(["direct", "indirect"]).nullable().optional(),
-        depreciation: depreciationInput.optional().describe("Tag for depreciation, or null to remove the tag"),
+        possible_depreciation: z.boolean().optional().describe("Flag for the preparer, or false to clear"),
         account: z.string().optional(),
         needs_review: z.boolean().optional(),
         review_note: z.string().optional(),

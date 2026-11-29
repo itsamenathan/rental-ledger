@@ -91,10 +91,8 @@ export interface Transaction {
   subcategory: string;
   vendor: string;
   allocation: Allocation;
-  /** Depreciation tag: all three set, or all null for an ordinary expense (server/services/depreciation.ts) */
-  depreciation_class_years: number | null;
-  depreciation_basis: number | null;
-  depreciation_placed_in_service: string | null;
+  possible_depreciation: boolean;
+  depreciation_note: string;
   description: string;
   account: string;
   reference: string;
