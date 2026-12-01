@@ -34,6 +34,7 @@ dismiss_owner_stay_candidate, compare_occupancy_calendar, apply_calendar_to_occu
 get_calendar, list_calendar_feeds, add_calendar_feed, refresh_calendar_feeds,
 add_category, update_category, delete_category, add_subcategory, rename_subcategory,
 remove_subcategory, set_subcategory_receipt_rule, list_receipt_exclusions, add_receipt_exclusion, remove_receipt_exclusion,
+get_state_tax, mark_state_tax_paid, link_state_tax_expense, clear_state_tax_paid, set_state_tax_location_id,
 month_summary, category_by_month, year_totals, get_todo, get_recurring, dismiss_recurring, recent_changes, undo_change.
 
 ## Data model
