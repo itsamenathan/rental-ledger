@@ -7,6 +7,7 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "rental-test-"));
 
 const { openDb } = await import("./db.ts");
 const { seedDefaults } = await import("./seed.ts");
+const { TEST_CATEGORIES } = await import("./test-categories.ts");
 const { users } = await import("./db/schema.ts");
 const ledger = await import("./services/ledger.ts");
 const files = await import("./services/attachments.ts");
@@ -19,7 +20,7 @@ const { undoAudit } = await import("./services/undo.ts");
 
 function setup() {
   const db = openDb(":memory:");
-  seedDefaults(db);
+  seedDefaults(db, TEST_CATEGORIES);
   const user = db.insert(users).values({ email: "t@example.com", role: "admin" }).returning().get();
   const actor = { user: { ...user, role: "admin" as const }, apiKeyId: null, canWrite: true, via: "web" as const };
   const add = (category: string, amount: number, extra: Record<string, unknown> = {}) =>
@@ -28,6 +29,47 @@ function setup() {
   const needing = () => receipts.missingReceiptIds(db);
   return { db, actor, add, cat, needing };
 }
+
+describe("transaction list", () => {
+  it("marks each entry that still needs a receipt", () => {
+    const { db, add, needing } = setup();
+    const big = add("Maintenance", -200);
+    const small = add("Maintenance", -10);
+    const income = add("Rental Income", 500);
+    const flag = () =>
+      Object.fromEntries(ledger.listTransactions(db, { month: "2026-06" }).items.map((i) => [i.id, i.needs_receipt]));
+    expect(flag()).toEqual({ [big]: true, [small]: false, [income]: false });
+    expect(needing()).toEqual([big]);
+  });
+
+  it("counts each quick filter under the other filters, whichever one is picked", () => {
+    const { db, add } = setup();
+    add("Maintenance", -200, { needs_review: true });
+    add("Maintenance", -10);
+    add("Rental Income", 500, { needs_review: true });
+    add("Maintenance", -300, { date: "2025-06-01" });
+    const want = { all: 3, income: 1, expense: 2, needs_review: 2, needs_receipt: 1 };
+    expect(ledger.listTransactions(db, { year: "2026", counts: "true" }).counts).toEqual(want);
+    const picked = ledger.listTransactions(db, { year: "2026", kind: "income", counts: "true" });
+    expect(picked.total).toBe(1);
+    expect(picked.counts).toEqual(want);
+    expect(ledger.listTransactions(db, { year: "2026" })).not.toHaveProperty("counts");
+  });
+
+  it("can list just the given entries", () => {
+    const { db, add } = setup();
+    const a = add("Maintenance", -20);
+    add("Maintenance", -30);
+    const c = add("Rental Income", 100);
+    const ids = (q: Record<string, unknown>) =>
+      ledger
+        .listTransactions(db, q)
+        .items.map((i) => i.id)
+        .sort((x, y) => x - y);
+    expect(ids({ ids: `${a},${c}` })).toEqual([a, c].sort((x, y) => x - y));
+    expect(ids({ ids: [c] })).toEqual([c]);
+  });
+});
 
 describe("receipt policy", () => {
   it("defaults to the $75 threshold, and mortgage (line 12) to never", () => {

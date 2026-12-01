@@ -1,10 +1,45 @@
+import { apiUrl, PORTFOLIO_LOST_EVENT } from "./portfolio.ts";
+
 export type Allocation = "direct" | "indirect" | null;
+
+export type Role = "admin" | "member" | "viewer";
 
 export interface User {
   id: number;
   email: string;
   name: string;
-  role: "admin" | "member" | "viewer";
+  /** the role in this page's portfolio */
+  role: Role;
+  /** Runs the server: backups and restores (they hold every portfolio) */
+  instance_admin?: boolean;
+}
+
+/** A person's own preferences (GET auth/me, PATCH auth/settings); see server/services/user-settings.ts. */
+export interface UserSettings {
+  /** First day of the calendar week: 0 = Sunday, 1 = Monday, 6 = Saturday */
+  week_start: 0 | 1 | 6;
+}
+
+export const DEFAULT_SETTINGS: UserSettings = { week_start: 0 };
+
+/** A portfolio (several properties together) a login belongs to. */
+export interface PortfolioRef {
+  id: number;
+  slug: string;
+  name: string;
+  archived: boolean;
+  role: Role;
+}
+
+/** GET auth/me */
+export interface Me {
+  user: User | null;
+  can_write: boolean;
+  settings?: UserSettings | null;
+  /** this page's portfolio; `viewing` = the server's administrator looking in read-only */
+  portfolio?: { slug: string; name: string; role: Role; viewing: boolean } | null;
+  portfolio_error?: string | null;
+  portfolios?: PortfolioRef[];
 }
 
 export interface Category {
@@ -33,6 +68,8 @@ export interface ReceiptExclusion {
 export interface Property {
   id: number;
   name: string;
+  /** Web address within the portfolio: /<portfolio>/<slug>/… */
+  slug: string;
   address: string;
   placed_in_service: string | null;
   building_basis: number | null;
@@ -54,6 +91,8 @@ export interface Transaction {
   subcategory: string;
   vendor: string;
   allocation: Allocation;
+  possible_depreciation: boolean;
+  depreciation_note: string;
   description: string;
   account: string;
   reference: string;
@@ -62,6 +101,8 @@ export interface Transaction {
   source: string;
   external_id: string | null;
   attachment_count: number;
+  /** Only in lists: an expense that should have a receipt and doesn't. */
+  needs_receipt?: boolean;
   created_at: string;
   created_by: string | null;
   updated_at: string;
@@ -79,10 +120,20 @@ export interface Attachment {
   has_preview?: boolean;
 }
 
+/** How many entries each quick filter would show under the other filters (`counts=true` on the list). */
+export interface TxCounts {
+  all: number;
+  income: number;
+  expense: number;
+  needs_review: number;
+  needs_receipt: number;
+}
 export interface TxList {
   items: Transaction[];
   total: number;
   totals: { net: number; income: number; expense: number };
+  /** only when asked for with counts=true */
+  counts?: TxCounts;
   limit: number;
   offset: number;
 }
@@ -107,11 +158,14 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T = unknown>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
-  const { json, ...rest } = init;
+export async function api<T = unknown>(
+  path: string,
+  init: RequestInit & { json?: unknown; portfolio?: string | null } = {},
+): Promise<T> {
+  const { json, portfolio, ...rest } = init;
   const headers = new Headers(rest.headers);
   if (json !== undefined) headers.set("content-type", "application/json");
-  const res = await fetch(path.startsWith("/") ? path : `/api/${path}`, {
+  const res = await fetch(portfolio === undefined ? apiUrl(path) : apiUrl(path, portfolio), {
     credentials: "same-origin",
     ...rest,
     headers,
@@ -123,6 +177,9 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
     const body = data as { error?: string; details?: unknown } | null;
     const msg = body?.error ?? `${res.status} ${res.statusText}`;
     if (res.status === 401 && !path.includes("/auth/")) window.dispatchEvent(new Event("auth:expired"));
+    // Removed from this portfolio (or it was archived) while the page was open.
+    if (res.status === 403 && (body?.details as { code?: string } | undefined)?.code === "no_access")
+      window.dispatchEvent(new Event(PORTFOLIO_LOST_EVENT));
     throw new ApiError(res.status, msg, body?.details);
   }
   return data as T;

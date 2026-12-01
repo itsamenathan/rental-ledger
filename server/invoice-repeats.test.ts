@@ -322,7 +322,7 @@ describe("explained, 'this recurs' and the To do count", () => {
       ["2026-09", "2061", "October 6, 2026"],
     ] as const) {
       await save(m, invoice(n, issued, ["Repairs 1 $80.00 $80.00\nFixed porch gate"]));
-      ledger.createTransaction(db, null, { date: `${m}-30`, amount: -80, category: "Maintenance" });
+      ledger.createTransaction(db, null, { date: `${m}-30`, amount: -80, category: "Repairs" });
       for (const c of review(m).checks.filter((x) => x.key && /No owner statement/.test(x.text)))
         ms.acknowledgeCheck(db, actor, { month: m, key: c.key! });
     }

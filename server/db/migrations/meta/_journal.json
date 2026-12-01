@@ -117,8 +117,29 @@
     {
       "idx": 16,
       "version": "6",
-      "when": 1795270830916,
-      "tag": "0016_invoice-repeat-dismissals",
+      "when": 1795499214029,
+      "tag": "0016_user-settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1795810840534,
+      "tag": "0017_portfolios",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1795973722528,
+      "tag": "0018_expense-depreciation-flag",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1796083504422,
+      "tag": "0019_invoice-repeat-dismissals",
       "breakpoints": true
     }
   ]

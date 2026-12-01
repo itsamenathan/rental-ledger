@@ -87,6 +87,16 @@ function summaryText(r: ReturnType<typeof taxReport>, receipts: number) {
       "",
     );
 
+  if (r.possible_depreciation.length) {
+    L.push("POSSIBLY DEPRECIABLE (for the preparer to decide; still included in the totals above)");
+    for (const e of r.possible_depreciation) {
+      L.push(`  ${e.date}  ${e.description || e.vendor || e.category} (#${e.id})`);
+      L.push(row(`${e.category}, ${e.allocation ?? "unallocated"}`, usd(e.amount), 40));
+      if (e.note) L.push(`    Note: ${e.note}`);
+    }
+    L.push("");
+  }
+
   L.push("SCHEDULE E (estimate)");
   for (const l of r.schedule_e) L.push(row(`Line ${l.line} ${l.label}`, usd(l.total)));
   L.push(row("Total deductible expenses", usd(r.totals.deductible_expenses)));

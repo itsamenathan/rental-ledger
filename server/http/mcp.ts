@@ -23,6 +23,7 @@ import * as docs from "../services/manager-documents.ts";
 import * as repeats from "../services/invoice-repeats.ts";
 import * as csvImport from "../services/csv-import.ts";
 import { listAudit } from "../services/audit.ts";
+import { currentPortfolio } from "../services/portfolios.ts";
 import type { Env } from "./middleware.ts";
 
 const INSTRUCTIONS = `
@@ -45,7 +46,9 @@ Rental property bookkeeping. Data model:
   list_owner_stay_candidates suggests blocks that may be owner stays and compare_occupancy_calendar compares guest
   nights; ask the user before add_owner_stay / apply_calendar_to_occupancy.
 - properties: each rental is separate. Transactions, occupancy, booking calendars, tax-year inputs and manager
-  paperwork all belong to one property; users, categories, receipt rules and import profiles are shared.
+  paperwork all belong to one property; categories, receipt rules and import profiles are shared by the properties
+  of the portfolio. This API key only ever sees its own portfolio (get_overview names it); "all" means all of its
+  properties. Someone with several portfolios has a separate key for each.
 Picking a property:
 - get_overview lists the properties. Pass \`property\` (name or id) to every tool that takes one. It may be left
   out only while there is a single active property; with several, a missing property is an error, never a guess.
@@ -115,6 +118,13 @@ const txShape = {
   subcategory: z.string().optional(),
   vendor: z.string().optional().describe("Payee for expenses, payer for income (e.g. Airbnb, VRBO)"),
   allocation: z.enum(["direct", "indirect"]).nullable().optional().describe("Defaults from the category"),
+  possible_depreciation: z
+    .boolean()
+    .optional()
+    .describe(
+      "Flag an expense for the preparer to decide whether to depreciate it instead of expensing it. The totals don't change.",
+    ),
+  depreciation_note: z.string().optional().describe("Why it's flagged, for the preparer"),
   description: z.string().optional(),
   account: z.string().optional(),
   reference: z.string().optional().describe("Bank description / transaction id"),
@@ -147,14 +157,16 @@ export function buildMcpServer(actor: Actor) {
     "get_overview",
     {
       description:
-        "Properties, categories (with kind/default allocation/Schedule E line), years with data, and each active property's to-do counts (flagged = review queue). Call this first, and pick the property to work on from here.",
+        "Which portfolio this key works in, its properties, categories (with kind/default allocation/Schedule E line), years with data, and each active property's to-do counts (flagged = review queue). Call this first, and pick the property to work on from here.",
       inputSchema: {},
       annotations: ro,
     },
     wrap(() => {
       const properties = ledger.listProperties(db);
       return {
-        you: { email: actor.user.email, can_write: actor.canWrite },
+        you: { email: actor.user.email, role: actor.user.role, can_write: actor.canWrite },
+        /** The portfolio this API key belongs to; everything below is in it only. */
+        portfolio: { name: currentPortfolio(db).name },
         properties,
         categories: ledger.listCategories(db, false),
         years: reports.availableYears(db),
@@ -201,12 +213,14 @@ export function buildMcpServer(actor: Actor) {
         from: z.string().optional(),
         to: z.string().optional(),
         property: scope,
+        ids: z.array(z.number().int()).max(500).optional().describe("Only these entries"),
         category: z.string().optional(),
         kind: z.enum(["income", "expense"]).optional(),
         allocation: z.enum(["direct", "indirect", "none"]).optional(),
         vendor: z.string().optional(),
         q: z.string().optional().describe("Free-text search"),
         needs_review: z.boolean().optional(),
+        possible_depreciation: z.boolean().optional().describe("true = expenses flagged as possibly depreciable"),
         has_attachment: z.boolean().optional(),
         needs_receipt: z
           .boolean()
@@ -219,6 +233,12 @@ export function buildMcpServer(actor: Actor) {
         min_amount: z.number().optional(),
         max_amount: z.number().optional(),
         sort: z.enum(["date_desc", "date_asc", "amount_desc", "amount_asc", "updated_desc"]).optional(),
+        counts: z
+          .boolean()
+          .optional()
+          .describe(
+            "true = also return counts (all/income/expense/needs_review/needs_receipt) under the other filters",
+          ),
         limit: z.number().int().max(1000).optional(),
         offset: z.number().int().optional(),
       },
@@ -308,6 +328,7 @@ export function buildMcpServer(actor: Actor) {
         subcategory: z.string().optional(),
         vendor: z.string().optional(),
         allocation: z.enum(["direct", "indirect"]).nullable().optional(),
+        possible_depreciation: z.boolean().optional().describe("Flag for the preparer, or false to clear"),
         account: z.string().optional(),
         needs_review: z.boolean().optional(),
         review_note: z.string().optional(),
@@ -942,7 +963,7 @@ export function buildMcpServer(actor: Actor) {
     "apply_manager_month",
     {
       description:
-        "Write what preview_manager_month proposed. Takes the same inputs plus which missing income rows (create_income: reservation ids) and invoice lines (create_lines: line keys from the preview) to create; overrides sets a category for a line the preview couldn't categorize. Matched income rows get the reservation id noted in an empty description. Already-recorded items are never duplicated. With only `month`, the saved documents are used and attached to the entries. Ask the user before creating income rows.",
+        "Write what preview_manager_month proposed. Takes the same inputs plus which missing income rows (create_income: reservation ids) and invoice lines (create_lines: line keys from the preview) to create; overrides sets a category for a line the preview couldn't categorize. Matched income rows get the reservation id noted in an empty description; a deposit that differs from the statement is flagged for review (once). Already-recorded items are never duplicated. With only `month`, the saved documents are used and attached to the entries. Ask the user before creating income rows.",
       inputSchema: {
         statement_csv: z.string().optional(),
         invoice_text: z.string().optional(),

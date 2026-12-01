@@ -7,6 +7,7 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "rental-test-"));
 
 const { openDb } = await import("./db.ts");
 const { seedDefaults } = await import("./seed.ts");
+const { TEST_CATEGORIES } = await import("./test-categories.ts");
 const { users } = await import("./db/schema.ts");
 const ledger = await import("./services/ledger.ts");
 const { recurring, monthChecklist, dismiss } = await import("./services/recurring.ts");
@@ -16,7 +17,7 @@ const TODAY = "2026-11-11";
 
 function setup() {
   const db = openDb(":memory:");
-  seedDefaults(db);
+  seedDefaults(db, TEST_CATEGORIES);
   const user = db.insert(users).values({ email: "t@example.com", role: "admin" }).returning().get();
   const actor = { user: { ...user, role: "admin" as const }, apiKeyId: null, canWrite: true, via: "web" as const };
   const add = (date: string, amount: number, category: string, extra: Record<string, unknown> = {}) =>
@@ -31,19 +32,39 @@ const months = (from: string, n: number) =>
   });
 
 describe("recurring detection", () => {
+  it("names a series like its entries, without repeating a vendor that is also the subcategory", () => {
+    const { db, add } = setup();
+    for (const m of months("2025-11", 13))
+      add(`${m}-28`, -900, "Management Fee", { subcategory: "Acme PM", vendor: "Acme PM" });
+    expect(recurring(db, { today: TODAY }).series.map((s) => s.label)).toEqual(["Acme PM"]);
+  });
+
+  it("names a series vendor first, then subcategory, and by its category when it has neither", () => {
+    const { db, add } = setup();
+    for (const m of months("2025-11", 13)) {
+      add(`${m}-05`, -79.99, "Utilities", { subcategory: "Internet", vendor: "Example Fiber" });
+      add(`${m}-12`, -500, "Insurance");
+    }
+    expect(
+      recurring(db, { today: TODAY })
+        .series.map((s) => s.label)
+        .sort(),
+    ).toEqual(["Example Fiber · Internet", "Insurance"]);
+  });
+
   it("learns a monthly bill and flags a missing month", () => {
     const { db, add } = setup();
     for (const m of months("2025-11", 13))
       if (m !== "2026-08") add(`${m}-01`, -69.95, "Utilities", { subcategory: "Internet" });
     const r = recurring(db, { today: TODAY });
-    const internet = r.series.find((s) => s.label === "Utilities: Internet")!;
+    const internet = r.series.find((s) => s.label === "Internet")!;
     expect(internet).toMatchObject({ cadence: 1, typical_amount: -69.95, fixed_amount: true, status: "missing" });
     expect(internet.missing_months).toEqual(["2026-08"]);
     expect(internet.next_due).toBe("2026-12-01");
     expect(r.alerts).toEqual([expect.objectContaining({ type: "missing", month: "2026-08" })]);
 
     const aug = monthChecklist(db, "2026-08", { today: TODAY });
-    expect(aug.items).toEqual([expect.objectContaining({ label: "Utilities: Internet", state: "missing" })]);
+    expect(aug.items).toEqual([expect.objectContaining({ label: "Internet", state: "missing" })]);
     const nov = monthChecklist(db, "2026-11", { today: TODAY });
     expect(nov.items[0]).toMatchObject({ state: "paid", amount: -69.95 });
   });

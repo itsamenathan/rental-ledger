@@ -14,6 +14,7 @@ import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { invoiceRepeatDismissals } from "../db/schema.ts";
 import { audit, badRequest, notFound, requireWrite, type Actor } from "../context.ts";
+import { propertyScope } from "../portfolio.ts";
 import { resolvePropertyId } from "./ledger.ts";
 import type { InvoiceLine } from "./manager-statement.ts";
 
@@ -337,7 +338,11 @@ export function dismissRepeat(db: DB, actor: Actor, raw: unknown) {
 export function undismissRepeat(db: DB, actor: Actor, id: number) {
   requireWrite(actor);
   return tx(db, () => {
-    const before = db.select().from(invoiceRepeatDismissals).where(eq(invoiceRepeatDismissals.id, id)).get();
+    const before = db
+      .select()
+      .from(invoiceRepeatDismissals)
+      .where(and(eq(invoiceRepeatDismissals.id, id), propertyScope(db, invoiceRepeatDismissals.propertyId)))
+      .get();
     if (!before) throw notFound("Remembered phrase");
     db.delete(invoiceRepeatDismissals).where(eq(invoiceRepeatDismissals.id, id)).run();
     audit(db, actor, "delete", "invoice_repeat_dismissal", id, {

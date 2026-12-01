@@ -592,6 +592,24 @@ label.check {
 .btn.block {
   width: 100%;
 }
+.btn.danger {
+  background: var(--neg);
+  border-color: var(--neg);
+  color: #fff;
+}
+.btn.danger:hover {
+  background: color-mix(in srgb, var(--neg) 85%, #000);
+}
+.confirm-text {
+  margin: 0 0 1rem;
+  white-space: pre-line;
+}
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
 .btn.danger-outline {
   color: var(--neg);
   border-color: color-mix(in srgb, var(--neg) 40%, var(--border));
@@ -648,6 +666,32 @@ label.check {
   box-shadow:
     var(--shadow),
     0 0 0 1px var(--border);
+}
+.segmented button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+/* a preference: name and help on the left, its choices on the right (wraps under on a narrow screen) */
+.pref {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem 1.25rem;
+  padding: 0.85rem 0;
+}
+.pref + .pref {
+  border-top: 1px solid var(--border);
+}
+.pref-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 12rem;
+  flex: 1;
+}
+.pref-text strong {
+  font-weight: 550;
 }
 .kind-toggle {
   margin-bottom: 1rem;
@@ -965,25 +1009,6 @@ tr.dirty td {
   cursor: pointer;
   padding: 0;
 }
-.tx-table tbody tr {
-  cursor: pointer;
-}
-.tx-table tbody tr:hover td {
-  background: var(--surface-2);
-}
-.tx-table tr.flagged td:first-child {
-  box-shadow: inset 3px 0 0 var(--warning);
-}
-.tx-table .sel {
-  width: 36px;
-}
-.tx-table .date {
-  white-space: nowrap;
-  color: var(--text-2);
-}
-.tx-table .desc {
-  max-width: 420px;
-}
 .desc {
   overflow-wrap: anywhere;
 }
@@ -999,56 +1024,6 @@ tr.dirty td {
 .cell-input.wide {
   width: 9rem;
   text-align: left;
-}
-
-@media (max-width: 720px) {
-  .tx-table thead {
-    display: none;
-  }
-  .tx-table,
-  .tx-table tbody {
-    display: block;
-  }
-  .tx-table tr {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    grid-template-areas: "sel cat amt" "sel desc tax" "sel date date";
-    gap: 0.1rem 0.6rem;
-    padding: 0.7rem 0.9rem;
-    border-bottom: 1px solid var(--grid);
-  }
-  .tx-table td {
-    padding: 0;
-    border: 0;
-  }
-  .tx-table td.sel {
-    grid-area: sel;
-    width: auto;
-    align-self: center;
-  }
-  .tx-table td:nth-last-child(5) {
-    grid-area: date;
-    font-size: 0.78rem;
-  }
-  .tx-table td:nth-last-child(4) {
-    grid-area: cat;
-    font-weight: 600;
-  }
-  .tx-table td:nth-last-child(3) {
-    grid-area: desc;
-    font-size: 0.85rem;
-  }
-  .tx-table td:nth-last-child(2) {
-    grid-area: tax;
-    text-align: right;
-  }
-  .tx-table td:last-child {
-    grid-area: amt;
-    font-weight: 600;
-  }
-  .tx-table td.empty {
-    grid-column: 1 / -1;
-  }
 }
 
 .filters {
@@ -1736,6 +1711,391 @@ tr.dirty td {
   white-space: nowrap;
 }
 
+.bill-summary {
+  margin: 0.4rem 0 0.25rem;
+}
+.tx-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+  margin: 0.6rem 0 0.75rem;
+}
+.tx-toolbar-end {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.tx-toolbar-end > .btn {
+  min-height: 30px;
+}
+.tx-toolbar .chip {
+  min-height: 30px;
+  padding: 0.2rem 0.7rem;
+}
+.tx-toolbar .chip small {
+  opacity: 0.7;
+}
+/* the flat list adds a category column (hidden on a narrow screen, where it sits under the name) */
+.tx-flat .row-btn {
+  /* every column but the name has a fixed width: each row is its own grid, so an `auto` badge column (a narrow "—"
+     versus "Indirect") would shift the category column from row to row */
+  grid-template-columns: 7.5rem 1fr 11rem 5.5rem 7rem;
+}
+.tx-flat .row-btn > .badge {
+  justify-self: end;
+}
+.tx-flat li:first-child {
+  border-top: 1px solid var(--border);
+}
+
+.tx-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+.tx-search {
+  flex: 1 1 14rem;
+  width: auto;
+  min-height: 34px;
+  padding: 0.3rem 0.7rem;
+}
+.tx-tools select {
+  min-height: 34px;
+  padding: 0.3rem 0.6rem;
+  max-width: 100%;
+}
+.tx-flat .tx-cat {
+  display: flex;
+  flex-direction: column;
+}
+/* an entry: its row button, then flag / receipt icons that each open a small popover */
+.tx-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4.4rem;
+  align-items: center;
+  gap: 0.25rem;
+}
+.row-btn .tx-note {
+  display: block;
+  color: #c98300;
+}
+.tx-row .tx-meta {
+  display: none;
+}
+.tx-row .tx-sub::before {
+  content: " · ";
+  white-space: pre;
+}
+/* a narrow screen: name and amount share the first line; date, category and property go on one line under the name */
+@media (max-width: 640px) {
+  .tx-row {
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tx-row .row-btn,
+  .tx-flat .row-btn {
+    grid-template-columns: minmax(0, 1fr) minmax(4.6rem, auto);
+    align-items: start;
+    gap: 0.5rem;
+    padding: 0.7rem 0;
+    min-height: 5rem; /* room for the icons under the amount when the entry has no memo line */
+  }
+  .tx-row .row-btn > .tx-date,
+  .tx-row .row-btn > .tx-cat,
+  .tx-row .row-btn > .badge,
+  .tx-row .tx-where {
+    display: none;
+  }
+  .tx-row .row-btn > .tx-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .tx-row .tx-sub {
+    display: block;
+  }
+  .tx-row .tx-sub::before {
+    content: none;
+  }
+  .tx-row .tx-meta {
+    display: block;
+    margin-top: 0.1rem;
+    font-size: 0.78rem;
+  }
+  .tx-row .row-btn > :last-child {
+    white-space: nowrap;
+  }
+  /* flag and receipt sit under the amount instead of taking a column of their own */
+  .tx-row .row-actions {
+    position: absolute;
+    right: 0;
+    bottom: 0.2rem;
+    gap: 0;
+  }
+  .tx-row .row-actions .act-btn {
+    min-width: 36px;
+    min-height: 36px;
+  }
+}
+/* a picker row (no flag/receipt buttons) */
+.tx-row.no-actions {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 640px) {
+  .tx-row.no-actions .row-btn {
+    min-height: 0;
+  }
+}
+/* select mode: a checkbox column before the row */
+.tx-row.selectable {
+  grid-template-columns: 2rem minmax(0, 1fr) 4.4rem;
+}
+@media (max-width: 640px) {
+  .tx-row.selectable {
+    grid-template-columns: 2rem minmax(0, 1fr);
+  }
+}
+.tx-check {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+}
+.tx-check input {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+}
+.tx-row.selected {
+  background: var(--accent-soft);
+}
+.row-btn .tx-pending {
+  display: block;
+  color: var(--text-2);
+  font-style: italic;
+}
+.row-actions {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.1rem;
+}
+.act-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0.2rem;
+  font: inherit;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+}
+button.act-btn {
+  cursor: pointer;
+}
+.act-btn small {
+  font-size: 0.72rem;
+}
+.act-btn.idle {
+  opacity: 0.4;
+}
+.tx-row:hover .act-btn.idle,
+.act-btn.idle:focus-visible,
+.act-btn.idle.open {
+  opacity: 0.85;
+}
+button.act-btn:hover,
+.act-btn.open {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.act-btn.has {
+  color: var(--pos);
+}
+.act-btn.need,
+.act-btn.flagged {
+  color: #c98300;
+}
+.row-pop {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 18rem;
+  max-width: calc(100vw - 2rem);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.75rem;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+}
+.row-pop p,
+.row-pop label {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.pop-files {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.pop-files li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.2rem 0;
+}
+.pop-files li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pop-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+/* the tiles above the list are filter shortcuts */
+.tile-btn {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tile-btn:hover {
+  border-color: var(--accent);
+}
+.tile-btn.on {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 1px var(--accent),
+    var(--shadow);
+}
+.compare-toggle {
+  display: none;
+}
+@media (max-width: 640px) {
+  /* on a phone the three tiles sit in one row with just their totals; the comparisons open on request */
+  .tiles.tiles-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+  .tiles-3 .tile {
+    padding: 0.6rem 0.65rem;
+  }
+  .tiles-3 .tile-value {
+    font-size: 1.05rem;
+  }
+  .tiles-3:not(.tiles-open) .tile-sub {
+    display: none;
+  }
+  .tiles.tiles-3.tiles-open {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .compare-toggle {
+    display: block;
+    margin: -0.4rem 0 0.75rem;
+  }
+}
+
+.month-picker {
+  position: relative;
+}
+.month-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  padding: 0 0.3rem;
+  cursor: pointer;
+}
+.month-title:hover {
+  background: var(--surface-2);
+}
+.month-title span {
+  font-size: 0.65em;
+  color: var(--muted);
+}
+.month-pop {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: 17rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+}
+.month-pop-year {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+}
+.month-pop-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.3rem;
+  width: 100%;
+}
+.month-pop-grid a {
+  text-align: center;
+  padding: 0.45rem 0;
+  color: var(--text);
+  text-decoration: none;
+  border-radius: 8px;
+}
+.month-pop-grid a:hover {
+  background: var(--surface-2);
+}
+.month-pop-grid a.now {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.month-pop-grid a.on {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* recurring bills reduced to one line when nothing needs attention */
+.recur-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding-top: 0.7rem;
+  padding-bottom: 0.7rem;
+}
+.recur-line p {
+  flex: 1 1 20rem;
+  margin: 0;
+}
+
 .group-title {
   display: flex;
   justify-content: space-between;
@@ -1757,18 +2117,20 @@ tr.dirty td {
   gap: 0.75rem;
   align-items: center;
   padding: 0.6rem 0;
-  cursor: pointer;
-  list-style: none;
 }
-.cat-group summary::-webkit-details-marker {
-  display: none;
+/* a grid summary: the marker goes on the name, not as a grid item of its own (beats `details[open] > summary::before`) */
+.cat-group > summary::before,
+.cat-group[open] > summary::before {
+  content: none;
 }
 .cat-group summary .cat-name::before {
-  content: "▸ ";
+  content: "▸";
+  display: inline-block;
+  width: 1.1em;
   color: var(--muted);
 }
 .cat-group[open] summary .cat-name::before {
-  content: "▾ ";
+  content: "▾";
 }
 .cat-group summary .amount {
   text-align: right;
@@ -1955,7 +2317,7 @@ tr.dirty td {
 .cat-tree-head,
 .cat-tree-row {
   display: grid;
-  grid-template-columns: 1.5rem minmax(0, 1fr) 6.5rem minmax(13rem, 17rem);
+  grid-template-columns: 1.5rem minmax(0, 1fr) 6.5rem 12rem minmax(13rem, 17rem);
   gap: 0.75rem;
   align-items: center;
 }
@@ -2084,6 +2446,9 @@ tr.dirty td {
   .cat-tree-row > .receipt-control,
   .cat-tree-row > .receipt-text {
     grid-column: 2 / -1;
+  }
+  .cat-tree-row > .alloc-none {
+    display: none;
   }
 }
 .cat-list-group + .cat-list-group {
@@ -2333,6 +2698,28 @@ a.todo-main {
     grid-column: 1 / -1;
     justify-content: flex-start;
   }
+}
+/* ---------- folding sections: one look for <details> and the toggle buttons that act like them ---------- */
+summary {
+  cursor: pointer;
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary::before,
+.fold-mark {
+  content: "▸";
+  display: inline-block;
+  width: 1.1em;
+  color: var(--muted);
+  font-weight: 400;
+}
+details[open] > summary::before {
+  content: "▾";
+}
+.section-toggle .fold-title {
+  font-weight: 650;
 }
 .section-toggle {
   display: flex;
@@ -2637,19 +3024,9 @@ dl.details dd {
   gap: 1rem;
   flex-wrap: wrap;
   padding: 0.9rem 1.2rem;
-  cursor: pointer;
-  list-style: none;
-}
-.ms-block > summary::-webkit-details-marker {
-  display: none;
 }
 .ms-block > summary::before {
-  content: "▸";
-  color: var(--muted);
-  margin-right: 0.5rem;
-}
-.ms-block[open] > summary::before {
-  content: "▾";
+  margin-right: -0.5rem; /* the flex gap already spaces it */
 }
 .ms-title {
   font-weight: 650;
@@ -2701,11 +3078,6 @@ dl.details dd {
   gap: 0.8rem;
   align-items: end;
   margin-bottom: 0.9rem;
-}
-.ms-year {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
 }
 .ms-drop {
   display: grid;
@@ -2810,23 +3182,12 @@ dl.details dd {
   margin-top: 1.25rem;
 }
 .file-list,
-.file-links,
-.file-missing {
+.file-links {
   list-style: none;
   margin: 0;
   padding: 0;
 }
-.file-missing li {
-  display: grid;
-  grid-template-columns: 1fr auto auto;
-  gap: 0.4rem 1rem;
-  align-items: center;
-  padding: 0.6rem 0.5rem;
-  margin: 0 -0.5rem;
-  border-top: 1px solid var(--grid);
-  border-radius: 8px;
-}
-.file-missing li.drop-over {
+.tx-row.drop-over {
   outline: 2px dashed var(--accent);
   outline-offset: -2px;
   background: var(--surface-2);
@@ -2910,13 +3271,6 @@ dl.details dd {
     height: 48px;
   }
   .file-actions {
-    grid-column: 1 / -1;
-    justify-content: flex-start;
-  }
-  .file-missing li {
-    grid-template-columns: 1fr auto;
-  }
-  .file-missing .todo-actions {
     grid-column: 1 / -1;
     justify-content: flex-start;
   }
@@ -3045,7 +3399,6 @@ a.section-toggle:hover span:last-child {
   margin-top: 0.8rem;
 }
 .imp-advanced summary {
-  cursor: pointer;
   font-size: 0.88rem;
   font-weight: 550;
   color: var(--text-2);
@@ -3321,7 +3674,6 @@ select.imp-need {
   margin-top: 0.6rem;
 }
 .imp-errors summary {
-  cursor: pointer;
   font-weight: 550;
 }
 .imp-errors ul {
@@ -3562,17 +3914,66 @@ table.conflict thead th {
 }
 
 /* ---------- booking calendar ---------- */
+.cal-info-btn {
+  margin-right: auto;
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  font-style: italic;
+  font-family: Georgia, serif;
+  line-height: 1;
+  cursor: pointer;
+}
+.cal-info-btn:hover,
+.cal-info-btn[aria-expanded="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.cal-help {
+  font-size: 0.85rem;
+  color: var(--text-2);
+}
+.cal-help ul {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+/* month summary: small, above the grid */
+.cal-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.5rem;
+  margin: 0;
+}
+.cal-stats > div {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+.cal-stats dd {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.cal-stats dt {
+  font-size: 0.78rem;
+  color: var(--text-2);
+}
 .cal-nav {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   flex-wrap: wrap;
-}
-.cal-nav h2 {
-  margin: 0;
-  min-width: 9.5rem;
-  text-align: center;
-  font-size: 1.15rem;
 }
 .cal-legend {
   display: flex;
@@ -3606,8 +4007,7 @@ table.conflict thead th {
   background: color-mix(in srgb, var(--cal) 35%, var(--surface));
   border-color: var(--cal);
 }
-.cal-swatch.k-blocked,
-.cal-day.k-blocked {
+.cal-swatch.k-blocked {
   background: repeating-linear-gradient(
     135deg,
     color-mix(in srgb, var(--cal) 28%, var(--surface)) 0 4px,
@@ -3618,9 +4018,17 @@ table.conflict thead th {
   padding: 0.6rem;
 }
 .cal-grid {
+  display: flex;
+  flex-direction: column;
+}
+.cal-wds,
+.cal-week {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  row-gap: 4px;
+}
+.cal-week {
+  position: relative;
+  border-top: 1px solid var(--border);
 }
 .cal-wd {
   font-size: 0.75rem;
@@ -3630,66 +4038,70 @@ table.conflict thead th {
   padding: 0.2rem 0 0.35rem;
 }
 .cal-day {
-  font: inherit;
-  position: relative;
   min-height: 4.6rem;
-  border: 0;
-  margin: 0 2px;
-  border-radius: 7px;
-  background: var(--surface-2);
-  color: var(--text);
-  text-align: left;
   padding: 0.3rem 0.4rem;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0.15rem;
-  cursor: pointer;
-  overflow: hidden;
+  background: var(--surface-2);
 }
-.cal-day:disabled {
-  cursor: default;
-}
-.cal-day:not(:disabled):hover {
-  outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
-}
-.cal-day[class*="k-"] {
-  background: color-mix(in srgb, var(--cal) 24%, var(--surface));
-  box-shadow: inset 0 3px 0 var(--cal);
-}
-/* consecutive nights of one stay join into a bar */
-.cal-day.join-l {
-  margin-left: 0;
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
-}
-.cal-day.join-r {
-  margin-right: 0;
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
+.cal-day + .cal-day {
+  border-left: 1px solid var(--border);
 }
 .cal-day.out {
-  opacity: 0.4;
+  opacity: 0.5;
 }
 .cal-day.past:not(.out) {
-  opacity: 0.8;
+  opacity: 0.85;
 }
 .cal-day.today .cal-num {
   background: var(--accent);
   color: var(--on-accent);
   border-radius: 999px;
   padding: 0 0.4rem;
-  align-self: flex-start;
 }
 .cal-num {
   font-size: 0.8rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.cal-label {
+/* a stay: one bar from the middle of the check-in day to the middle of the checkout day */
+.cal-bar {
+  --slant: 0.7rem;
+  --l: 0px;
+  --r: 0px;
+  position: absolute;
+  top: 1.9rem;
+  height: 1.7rem;
+  border: 0;
+  padding: 0 0.5rem 0 calc(var(--l) + 0.4rem);
+  font: inherit;
   font-size: 0.75rem;
-  line-height: 1.2;
-  color: var(--text-2);
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+  background: color-mix(in srgb, var(--cal) 38%, var(--surface));
+  clip-path: polygon(var(--l) 0, 100% 0, calc(100% - var(--r)) 100%, 0 100%);
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+.cal-bar.starts {
+  --l: var(--slant);
+}
+.cal-bar.ends {
+  --r: var(--slant);
+}
+.cal-bar.k-blocked {
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--cal) 32%, var(--surface)) 0 4px,
+    var(--surface) 4px 8px
+  );
+}
+.cal-bar:hover,
+.cal-bar:focus-visible {
+  background-color: color-mix(in srgb, var(--cal) 55%, var(--surface));
+  outline: none;
+}
+.cal-label {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3729,15 +4141,45 @@ table.conflict thead th {
 }
 @media (max-width: 640px) {
   .cal-day {
-    min-height: 2.9rem;
+    min-height: 3.6rem;
     padding: 0.25rem;
   }
-  .cal-label {
-    display: none;
+  .cal-bar {
+    --slant: 0.5rem;
+    top: 1.55rem;
+    height: 1.4rem;
+    font-size: 0.7rem;
   }
   .cal-legend {
     width: 100%;
   }
+}
+.cal-stay {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin: 0 0 1rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.cal-stay > div {
+  display: flex;
+  flex-direction: column;
+}
+.cal-stay-arrow {
+  color: var(--muted);
+}
+.cal-stay-nights {
+  margin-left: auto;
+  font-weight: 600;
+}
+.cal-stay-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
 }
 .cal-kv {
   margin: 0 0 1rem;
@@ -4165,4 +4607,278 @@ table.conflict thead th {
   100% {
     opacity: 0;
   }
+}
+
+/* ---------- Transactions page (same list as the Month page, filtered and paged by the server) ---------- */
+.tx-card .section-head {
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+.tx-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1rem;
+}
+.tx-summary strong {
+  font-weight: 650;
+}
+.tx-card .tx-toolbar > .btn {
+  min-height: 30px;
+}
+.btn .count {
+  display: inline-block;
+  min-width: 1.25rem;
+  margin-left: 0.4rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  text-align: center;
+}
+.tx-more {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.6rem 0.75rem;
+  margin: -0.25rem 0 0.9rem;
+  padding: 0.75rem;
+  background: var(--surface-2);
+  border-radius: 9px;
+}
+.tx-more label {
+  margin: 0;
+  font-size: 0.78rem;
+}
+.tx-more select,
+.tx-more input {
+  min-height: 34px;
+  padding: 0.3rem 0.6rem;
+  width: 100%;
+}
+.tx-link-filters {
+  grid-column: 1 / -1;
+}
+.tx-bulk {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 6;
+  margin: 0 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 9px;
+  box-shadow: var(--shadow);
+}
+.tx-bulk label.check {
+  margin: 0;
+}
+.tx-group + .tx-group .group-title {
+  margin-top: 1.1rem;
+}
+.tx-group .group-title a {
+  color: inherit;
+  text-decoration: none;
+}
+.tx-group .group-title a:hover {
+  color: var(--accent);
+}
+.tx-card .loading {
+  opacity: 0.6;
+}
+.tx-card .pager {
+  padding-bottom: 0;
+}
+@media (max-width: 640px) {
+  .tx-card {
+    padding: 0.9rem 0.9rem 0.6rem;
+  }
+  /* the chips scroll sideways in one line, with Select kept beside them */
+  .tx-card .tx-toolbar {
+    flex-wrap: nowrap;
+  }
+  .tx-card .tx-toolbar .chips {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: -2px 0;
+    padding: 2px 0;
+  }
+  /* fade the right edge so a cut-off chip reads as "scroll for more" */
+  .tx-card .tx-toolbar .chips {
+    mask-image: linear-gradient(to right, #000 calc(100% - 1.5rem), transparent);
+    padding-right: 1.25rem;
+  }
+  /* "Clear filters" gets its own line so the menus keep their width */
+  .tx-card .tx-tools > .link {
+    flex-basis: 100%;
+    text-align: left;
+  }
+  .tx-card .tx-toolbar .chips::-webkit-scrollbar {
+    display: none;
+  }
+  .tx-card .tx-toolbar .chip {
+    flex: none;
+    white-space: nowrap;
+  }
+  /* the bulk actions stay one line (scrolling sideways) so the sticky bar doesn't cover the list */
+  .tx-bulk {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tx-bulk > * {
+    flex: none;
+    white-space: nowrap;
+  }
+  .tx-bulk select {
+    width: auto;
+    min-height: 32px;
+    padding: 0.2rem 0.5rem;
+  }
+  /* search takes its own line; year, order and Filters share the next */
+  .tx-card .tx-tools .tx-search {
+    flex-basis: 100%;
+  }
+  .tx-card .tx-tools select {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .tx-more {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---------------- Settings: grouped by whom a page affects (You / this portfolio / Server) ---------------- */
+.settings-layout {
+  display: grid;
+  grid-template-columns: 13.5rem minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  position: sticky;
+  top: 1rem;
+}
+.settings-group {
+  display: flex;
+  flex-direction: column;
+}
+.settings-group-head {
+  display: flex;
+  flex-direction: column;
+  padding: 0 0.7rem 0.3rem;
+}
+.settings-group-title {
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings-group-note {
+  font-size: 0.75rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.settings-group a {
+  padding: 0.4rem 0.7rem;
+  border-radius: 7px;
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 500;
+}
+.settings-group a:hover {
+  background: var(--surface-2);
+}
+.settings-group a.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+/* The server group stands apart: it's about everyone on the server, not this portfolio. */
+.settings-group.server {
+  border-top: 1px dashed var(--border);
+  padding-top: 0.9rem;
+}
+.settings-group.server .settings-group-title {
+  color: var(--serious);
+}
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+.server-note {
+  background: color-mix(in srgb, var(--serious) 10%, var(--surface));
+  border-color: color-mix(in srgb, var(--serious) 35%, transparent);
+}
+.table-card > h2 {
+  padding: 1rem 1rem 0;
+}
+.card-pad-x {
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+@media (max-width: 900px) {
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+  /* On a phone the three groups become wrapping rows of chips above the page. */
+  .settings-nav {
+    position: static;
+    gap: 0.6rem;
+  }
+  .settings-group {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem;
+  }
+  .settings-group-head {
+    flex-direction: row;
+    gap: 0.4rem;
+    align-items: baseline;
+    width: 100%;
+    padding: 0 0.1rem;
+  }
+  .settings-group a {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    padding: 0.3rem 0.65rem;
+    font-size: 0.9rem;
+  }
+  .settings-group.server {
+    padding-top: 0.6rem;
+  }
+}
+
+/* A web address field: the fixed part of the URL, then the editable slug. */
+.slug-input {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.slug-input > .muted {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 55%;
+}
+.slug-input > input {
+  flex: 1;
+  min-width: 6em;
 }

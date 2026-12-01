@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "6d61980f-4682-471d-8587-89b3a2db321f",
+  "id": "9046186a-f73e-408b-8e1b-e887f37ded84",
   "prevId": "46c17cf8-989a-4077-b5c9-751025935238",
   "tables": {
     "api_keys": {
@@ -709,85 +709,6 @@
         }
       },
       "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "invoice_repeat_dismissals": {
-      "name": "invoice_repeat_dismissals",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "property_id": {
-          "name": "property_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "phrase": {
-          "name": "phrase",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "''"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "invoice_repeat_dismissals_unique": {
-          "name": "invoice_repeat_dismissals_unique",
-          "columns": ["property_id", "phrase"],
-          "isUnique": true
-        }
-      },
-      "foreignKeys": {
-        "invoice_repeat_dismissals_property_id_properties_id_fk": {
-          "name": "invoice_repeat_dismissals_property_id_properties_id_fk",
-          "tableFrom": "invoice_repeat_dismissals",
-          "tableTo": "properties",
-          "columnsFrom": ["property_id"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "invoice_repeat_dismissals_created_by_users_id_fk": {
-          "name": "invoice_repeat_dismissals_created_by_users_id_fk",
-          "tableFrom": "invoice_repeat_dismissals",
-          "tableTo": "users",
-          "columnsFrom": ["created_by"],
-          "columnsTo": ["id"],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
@@ -2204,6 +2125,14 @@
           "notNull": true,
           "autoincrement": false,
           "default": false
+        },
+        "settings": {
+          "name": "settings",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'{}'"
         },
         "created_at": {
           "name": "created_at",

@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { api, ApiError, type Allocation, type Attachment, type Transaction } from "../api.ts";
 import { fmtDate, money, today } from "../format.ts";
-import { useApi, useSession, useProperty } from "../hooks.ts";
+import { useApi, useSession, useProperty, useConfirm } from "../hooks.ts";
 import {
   asText,
   editQueued,
@@ -73,6 +73,8 @@ type Seed = Pick<
   | "property_id"
   | "needs_review"
   | "review_note"
+  | "possible_depreciation"
+  | "depreciation_note"
 >;
 
 /** A waiting entry's saved payload, in the shape the form starts from. */
@@ -90,6 +92,8 @@ function seedFromPayload(p: Record<string, unknown>, kindOf: (categoryId: number
     property_id: Number(p.property_id),
     needs_review: !!p.needs_review,
     review_note: asText(p.review_note),
+    possible_depreciation: !!p.possible_depreciation,
+    depreciation_note: asText(p.depreciation_note),
   };
 }
 
@@ -105,6 +109,8 @@ const PATCH_KEYS = [
   "account",
   "needs_review",
   "review_note",
+  "possible_depreciation",
+  "depreciation_note",
 ] as const;
 
 /** Only the fields that differ from the entry as loaded, so a later "keep mine" can't undo other changes. */
@@ -122,6 +128,7 @@ function changedFields(before: Seed, payload: Record<string, unknown>) {
 
 export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueued, onDelete, compact }: Props) {
   const { overview, user } = useSession();
+  const confirm = useConfirm();
   const sugg = useApi<Suggestions>("suggestions");
   const currentProperty = useProperty().single;
   const [seed] = useState<Seed | undefined>(() =>
@@ -148,6 +155,8 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
   const [refund, setRefund] = useState(seed ? (seed.kind === "expense" ? seed.amount > 0 : seed.amount < 0) : false);
   const [needsReview, setNeedsReview] = useState(seed?.needs_review ?? false);
   const [reviewNote, setReviewNote] = useState(seed?.review_note ?? "");
+  const [flagged, setFlagged] = useState(seed?.possible_depreciation ?? false);
+  const [depNote, setDepNote] = useState(seed?.depreciation_note ?? "");
   const receipts = useReceiptUploads({ stage: !queued });
   const [attachments, setAttachments] = useState<Attachment[]>(existing?.attachments ?? []);
   const [showMore, setShowMore] = useState((!!seed && !compact) || !!prefill.vendor);
@@ -248,6 +257,8 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
       refund,
       needs_review: needsReview,
       review_note: needsReview ? reviewNote : "",
+      possible_depreciation: kind === "expense" && flagged,
+      depreciation_note: kind === "expense" && flagged ? depNote : "",
     };
     const label = `${category?.name ?? "Entry"}${vendor ? ` (${vendor})` : ""} · ${money(sign * value)}`;
     const resetForAnother = () => {
@@ -259,6 +270,8 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
       setRefund(false);
       setNeedsReview(false);
       setReviewNote("");
+      setFlagged(false);
+      setDepNote("");
       amountRef.current?.focus();
     };
     setBusy(true);
@@ -345,7 +358,15 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
   };
 
   const removeAttachment = async (id: number) => {
-    if (!confirm("Delete this attachment?")) return;
+    if (
+      !(await confirm({
+        title: "Delete this receipt?",
+        message: "The file is removed from this entry.",
+        confirm: "Delete",
+        danger: true,
+      }))
+    )
+      return;
     await api(`attachments/${id}`, { method: "DELETE" });
     setAttachments((a) => a.filter((x) => x.id !== id));
   };
@@ -517,6 +538,22 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
             setAllocTouched(true);
           }}
         />
+      )}
+
+      {kind === "expense" && (
+        <div className="possible-depreciation">
+          <label className="check">
+            <input type="checkbox" checked={flagged} onChange={(e) => setFlagged(e.target.checked)} />
+            Possibly depreciable: let the preparer decide
+          </label>
+          {flagged && (
+            <input
+              placeholder="Why? e.g. couch for the rental, carpet replacement"
+              value={depNote}
+              onChange={(e) => setDepNote(e.target.value)}
+            />
+          )}
+        </div>
       )}
 
       {!showMore ? (

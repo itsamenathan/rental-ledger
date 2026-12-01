@@ -2,9 +2,8 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { api } from "../api.ts";
 import { monthTitle } from "../format.ts";
-import { useApi, useSession, useToast } from "../hooks.ts";
+import { useApi, useConfirm, usePropertyPath, useSession, useToast } from "../hooks.ts";
 import TodoRow from "./TodoRow.tsx";
-import { scopePath } from "../scope.ts";
 import {
   dayLabel,
   kindLabel,
@@ -19,7 +18,7 @@ import {
 } from "../owner-stays.ts";
 
 /** Who stayed: one tap instead of a dropdown. */
-function KindToggle({
+export function KindToggle({
   value,
   onChange,
   small = false,
@@ -73,6 +72,7 @@ export function CandidateList({
   const toast = useToast();
   const run = useRun(onChange);
   const [kinds, setKinds] = useState<Record<string, StayKind>>({});
+  const inProperty = usePropertyPath();
   const keyOf = (c: { property_id: number; start_date: string; end_date: string }) =>
     `${c.property_id}/${c.start_date}/${c.end_date}`;
   return (
@@ -82,7 +82,7 @@ export function CandidateList({
           key={keyOf(c)}
           title={rangeLabel(c)}
           property={c.property}
-          to={scopePath(String(c.property_id), `/calendar?month=${c.start_date.slice(0, 7)}`)}
+          to={inProperty(c.property_id, `/calendar?month=${c.start_date.slice(0, 7)}`)}
           note={
             showReason ? c.reason : `Blocked on ${c.blocked_on.join(" and ")} with no guest. Was this a personal stay?`
           }
@@ -170,12 +170,15 @@ function GuestNightRow({ m, onChange }: { m: GuestMonth; onChange: () => void })
   const [note, setNote] = useState("");
   const cal = m.calendar!;
 
-  const apply = () => {
+  const confirm = useConfirm();
+  const apply = async () => {
     if (
       m.calendar_lower &&
-      !confirm(
-        `The calendar has fewer nights than you entered for ${monthTitle(m.month)}. Direct bookings aren't on the calendar. Use the calendar's numbers anyway?`,
-      )
+      !(await confirm({
+        title: "Use the calendar's numbers?",
+        message: `The calendar has fewer nights than you entered for ${monthTitle(m.month)}. Direct bookings aren't on the calendar.`,
+        confirm: "Use the calendar's",
+      }))
     )
       return;
     void run(async () => {
@@ -270,7 +273,8 @@ function GuestNightRow({ m, onChange }: { m: GuestMonth; onChange: () => void })
 /** The reservations behind a month's calendar numbers, with links to see the month in full. */
 function CountedStays({ m }: { m: GuestMonth }) {
   const month = m.month.slice(5);
-  const at = (to: string) => scopePath(String(m.property_id), to);
+  const inProperty = usePropertyPath();
+  const at = (to: string) => inProperty(m.property_id, to);
   return (
     <ul className="todo-sub">
       {m.stays.map((s) => {
@@ -346,10 +350,27 @@ export function OwnerStaysPanel({
       setStart("");
       setEnd("");
     });
-  const remove = (s: OwnerStay) => {
-    if (confirm(`Delete the owner stay ${rangeLabel(s)}?`))
-      void run(() => api(`owner-stays/${s.id}`, { method: "DELETE" }));
-  };
+  // no question: Undo saves the same stay again
+  const remove = (s: OwnerStay) =>
+    run(async () => {
+      await api(`owner-stays/${s.id}`, { method: "DELETE" });
+      toast({
+        text: `Deleted the owner stay ${rangeLabel(s)}`,
+        kind: "ok",
+        action: {
+          label: "Undo",
+          run: () =>
+            void run(() =>
+              saveOwnerStay(toast, {
+                property_id: propertyId,
+                start_date: s.start_date,
+                end_date: s.end_date,
+                kind: s.kind ?? "owner",
+              }),
+            ),
+        },
+      });
+    });
 
   return (
     <section className="card" aria-labelledby="owner-stays-h">

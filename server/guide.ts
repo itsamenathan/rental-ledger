@@ -45,6 +45,9 @@ month_summary, category_by_month, year_totals, get_todo, get_recurring, dismiss_
 - **allocation** — \`direct\` (only for the rental activity: cleaning, commissions, management fees, guest
   supplies) or \`indirect\` (whole property: mortgage, insurance, property tax, utilities shared with personal
   use). Indirect expenses are prorated by rental-use % in the tax report.
+- **possible_depreciation** / **depreciation_note** — flags an expense for the preparer to decide whether it should be
+  depreciated instead of expensed (\`depreciation_note\` says why). The amount stays in the totals; the tax report
+  lists flagged entries under "Possibly depreciable". Nothing is calculated; the app doesn't pick a class or method.
 - **vendor** — payee for expenses, payer for income (Airbnb, VRBO, …). Used for 1099-K reconciliation.
 - **reference / external_id** — source identifiers used for duplicate detection.
 - **client_id** — optional idempotency key for a single create: retrying with the same client_id returns the entry
@@ -68,7 +71,7 @@ manager paperwork belong to one property. Users, API keys, categories, receipt r
 - Reads that total things up (transactions, files, occupancy, calendar feeds, reports/summary, reports/month,
   reports/years, reports/categories, todo, recurring) also take \`property=all\` to add up every property. The tax
   report, tax package, calendar, tax years and manager paperwork are always for one property.
-- In the web app the property is in the URL: \`/p/<id>/transactions\`, and \`/p/all/\` for the totals view.
+- In the web app the portfolio and property are in the URL: \`/<portfolio>/<property>/transactions\` (readable slugs, e.g. \`/alexs-portfolio/harbor-view/transactions\`), and \`/<portfolio>/all/\` for the totals view.
 
 ## REST endpoints (JSON)
 
