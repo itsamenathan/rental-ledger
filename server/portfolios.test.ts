@@ -23,6 +23,7 @@ const rental = await import("./services/rental.ts");
 const calendar = await import("./services/calendar.ts");
 const ownerStays = await import("./services/owner-stays.ts");
 const occCal = await import("./services/occupancy-calendar.ts");
+const invoiceRepeats = await import("./services/invoice-repeats.ts");
 const receipts = await import("./services/receipts.ts");
 const recurring = await import("./services/recurring.ts");
 const csvImport = await import("./services/csv-import.ts");
@@ -162,6 +163,11 @@ async function seedPortfolio(actor: Actor, tag: string, amount: number) {
   db.insert(schema.managerAcknowledgements)
     .values({ propertyId: property.id, month: "2026-03", checkKey: "w:abc", note: `${tag} ack` })
     .run();
+  const repeatDismissal = invoiceRepeats.dismissRepeat(db, actor, {
+    property_id: property.id,
+    phrase: `${tag} light bulbs`,
+    note: `${tag} recurs`,
+  });
   const key = auth.createApiKey(db, actor, { name: `${tag}Key`, scope: "write" });
   const invite = invites.createInvite(db, actor, { role: "member", note: `${tag} invitee` });
   const audit = db.select({ id: schema.auditLog.id }).from(schema.auditLog).all().at(-1)!;
@@ -182,6 +188,7 @@ async function seedPortfolio(actor: Actor, tag: string, amount: number) {
     stayDismissal: stayDismissal.id!,
     keep: keep.id,
     doc: doc.id,
+    repeatDismissal: repeatDismissal.id,
     key: key.key,
     keyId: key.id,
     audit: audit.id,
@@ -371,6 +378,7 @@ function idsFor(path: string): number[] {
     "/api/calendar/feeds": [B.feed],
     "/api/import/profiles": [B.profile],
     "/api/manager/documents": [B.doc],
+    "/api/manager/repeat-dismissals": [B.repeatDismissal],
     "/api/receipt-exclusions": [B.exclusion],
     "/api/recurring/dismissals": [B.dismissal],
     "/api/uploads": [B.pending],
