@@ -317,38 +317,38 @@ export function generate(today: Date) {
   const money = (n: number) => `$${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   type InvoiceRow = [item: string, amount: number, detail: string[], category: string];
   const extraLines: InvoiceRow[][] = [
-    [["Repairs and Maintenance", 185, ["Replaced smoke detector batteries", "Tightened deck railing"], "Maintenance"]],
+    [["Repairs and Maintenance", 185, ["Replaced smoke detector batteries", "Tightened deck railing"], "Repairs"]],
     [
-      ["Repairs and Maintenance", 240, ["Installed washing machine door latch", "Light bulbs"], "Maintenance"],
-      ["Linens", 62, ["Queen flat sheet $32", "Bath towels $30"], "Cleaning"],
+      ["Repairs and Maintenance", 240, ["Installed washing machine door latch", "Light bulbs"], "Repairs"],
+      ["Linens", 62, ["Queen flat sheet $32", "Bath towels $30"], "Cleaning and maintenance"],
     ],
     [
-      ["Deep Clean", 540, [`Was scheduled in ${monthName(prev2[1])}`], "Cleaning"],
+      ["Deep Clean", 540, [`Was scheduled in ${monthName(prev2[1])}`], "Cleaning and maintenance"],
       [
         "Repairs and Maintenance",
         310,
         ["Installed washing machine door latch", "Light bulbs", "Re-lit upstairs fireplace"],
-        "Maintenance",
+        "Repairs",
       ],
-      ["Linens", 56, ["Queen flat sheet $32", "(2) Pillow protectors $24"], "Cleaning"],
+      ["Linens", 56, ["Queen flat sheet $32", "(2) Pillow protectors $24"], "Cleaning and maintenance"],
     ],
   ];
   months.slice(-4, -1).forEach(([y, m], k) => {
     const month = ymOf(y, m);
     const [iy, im] = m === 12 ? [y + 1, 1] : [y, m + 1];
     const lines: InvoiceRow[] = [
-      ["Management", managementFee.get(month)!, [], "Management Fee"],
+      ["Management", managementFee.get(month)!, [], "Management fees"],
       [
         "Minut",
         15,
         ["Monitor for noise, parties, excessive occupancy, hot or freezing temps, and humidity."],
-        "Services",
+        "Cleaning and maintenance",
       ],
       [
         "Hot tub service (monthly)",
         400,
         ["includes chemicals, drains/refills as needed, balancing at each checkout"],
-        "Cleaning",
+        "Cleaning and maintenance",
       ],
       ...extraLines[k]!,
     ];
