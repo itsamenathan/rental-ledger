@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # --- build stage: official Vite+ toolchain image ---
-FROM ghcr.io/voidzero-dev/vite-plus:1.6.0 AS build
+FROM ghcr.io/voidzero-dev/vite-plus:1.8.0 AS build
 WORKDIR /app
 COPY --chown=vp:vp package.json pnpm-lock.yaml pnpm-workspace.yaml .node-version ./
 RUN vp install --frozen-lockfile
@@ -16,7 +16,7 @@ RUN vp build
 RUN vp env install && cp "$(vp env which node | head -1)" /tmp/node
 
 # --- production dependencies only ---
-FROM ghcr.io/voidzero-dev/vite-plus:1.6.0 AS deps
+FROM ghcr.io/voidzero-dev/vite-plus:1.8.0 AS deps
 WORKDIR /app
 COPY --chown=vp:vp package.json pnpm-lock.yaml pnpm-workspace.yaml .node-version ./
 RUN vp install --frozen-lockfile --prod
