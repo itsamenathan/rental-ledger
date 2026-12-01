@@ -12,7 +12,7 @@ import { audit, AppError, badRequest, notFound, requireWrite, type Actor } from 
 import * as ledger from "./ledger.ts";
 import { deleteOccupancy, upsertOccupancy } from "./rental.ts";
 import { dismiss, undismiss } from "./recurring.ts";
-import { dismissRepeat, listRepeatDismissals, undismissRepeat } from "./invoice-repeats.ts";
+import { dismissRepeat, repeatDismissalExists, undismissRepeat } from "./invoice-repeats.ts";
 import { addReceiptExclusion, listReceiptExclusions, removeReceiptExclusion } from "./receipts.ts";
 import { setSubcategoryReceiptRule } from "./categories.ts";
 import { addOwnerStay, deleteOwnerStay } from "./owner-stays.ts";
@@ -292,8 +292,7 @@ function plan(r: Row): Plan | null {
         ? {
             describe: `Flag "${c.phrase}" on invoices again`,
             run: (db, a) => {
-              if (listRepeatDismissals(db, { property: c.property_id as number }).some((x) => x.id === id))
-                undismissRepeat(db, a, id);
+              if (repeatDismissalExists(db, id)) undismissRepeat(db, a, id);
             },
           }
         : null;

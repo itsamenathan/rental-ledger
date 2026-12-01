@@ -122,6 +122,10 @@ describe("normalizePhrase", () => {
     ["Cleaning - Sept. 2026", "cleaning"],
     ["Cleaning (Dec 2025)", "cleaning"],
     ["Repaired gate 8/14", "repaired gate"],
+    // "may" is a month only next to a day or year
+    ["Tenant may need new mat", "tenant may need new mat"],
+    ["May Cleaning", "cleaning"],
+    ["Cleaned 3 may 2026", "cleaned 3"],
     ["(2) King duvet covers", "king duvet covers"],
     ["2 x King duvet covers", "king duvet covers"],
     ["2x light bulbs", "light bulbs"],
@@ -257,6 +261,17 @@ describe("cross-month repeats", () => {
       invoice_text: invoice("2061", "October 6, 2026", ["Repairs 1 $80.00 $80.00\nReplaced porch light"]),
     });
     expect(direct.checks.filter((c) => c.phrase)).toEqual([]);
+    // ...even when the typed-in text has no invoice number to match on
+    const unnumbered = ms.previewManagerMonth(db, {
+      month: "2026-09",
+      invoice_text: [
+        "ITEM QUANTITY PRICE TOTAL",
+        "Repairs 1 $80.00 $80.00",
+        "Replaced porch light",
+        "Total: $80.00",
+      ].join("\n"),
+    });
+    expect(unnumbered.checks.filter((c) => c.phrase)).toEqual([]);
   });
 
   it("still keeps equal-amount lines in one month apart", () => {

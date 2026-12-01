@@ -47,7 +47,11 @@ const ABBREV: Record<string, number> = {
   dec: 12,
 };
 const MONTH_ALT = `${MONTH_NAMES.join("|")}|${Object.keys(ABBREV).join("|")}`;
-const MONTH_WORD = new RegExp(`\\b(?:${MONTH_ALT})\\b\\.?`, "g");
+/** "may" is also a verb: it is dropped only next to a day or year ("may 3", "2026 may"); a capitalized "May" is stripped before lower-casing. */
+const MONTH_WORD = new RegExp(
+  `\\b(?:${MONTH_ALT.replace("|may|", "|")})\\b\\.?|\\bmay\\b(?=\\s*\\d)|(?<=\\d\\s*)\\bmay\\b`,
+  "g",
+);
 /** "scheduled in August", "from July": a pointer to an earlier month, not an item. */
 const MONTH_REF = new RegExp(`\\b(?:in|from|since|for|during|of)\\s+(${MONTH_ALT})\\b`, "gi");
 /** Words left over from a pointer like "Was scheduled in August"; a sub-item made only of these isn't compared. */
@@ -69,6 +73,7 @@ const toCents = (n: number) => Math.round(n * 100);
  */
 export function normalizePhrase(raw: string): string {
   return raw
+    .replace(/\bMay\b\.?/g, " ")
     .toLowerCase()
     .trim()
     .replace(/^\(\d+\)\s*/, "")
@@ -135,7 +140,8 @@ export function invoiceEntries(lines: InvoiceLine[]): { entries: Entry[]; info: 
       if (!sub) continue;
       for (const m of sub.matchAll(MONTH_REF)) hints.push({ month: monthNumber(m[1]!), text: sub });
       const priced = sub.match(/^(.*?)[\s:–-]*\$\s?([\d,]+(?:\.\d{1,2})?)\s*$/);
-      const text = priced ? priced[1]! : sub;
+      // "in May" is a pointer whatever "may" means elsewhere, so the month goes before the text is normalized
+      const text = (priced ? priced[1]! : sub).replace(MONTH_REF, (ref) => ref.replace(/\s+\S+$/, ""));
       const phrase = normalizePhrase(text);
       if (!phrase || phrase.split(" ").every((w) => FILLER.has(w))) continue;
       compared++;
@@ -184,10 +190,14 @@ export function findInvoiceRepeats(opts: {
   dismissed: Set<string>;
 }): { warnings: RepeatWarning[]; suppressed: string[] } {
   const { month, current } = opts;
+  // The same invoice as one under review: its document, its number, or (for text typed in without either) the same
+  // lines in the same month.
+  const sig = (i: RepeatInvoice) => JSON.stringify([i.month, i.lines.map((l) => [l.item, l.amount, l.description])]);
+  const currentSigs = new Set(current.filter((c) => c.documentId == null && !c.number).map(sig));
   const isCurrent = (s: RepeatInvoice) =>
     current.some(
       (c) => (c.documentId != null && c.documentId === s.documentId) || (!!c.number && c.number === s.number),
-    );
+    ) || currentSigs.has(sig(s));
   const pool = [...current, ...opts.saved.filter((s) => s.month <= month && !isCurrent(s))].sort((a, b) =>
     order(a).localeCompare(order(b)),
   );
@@ -282,6 +292,15 @@ export function listRepeatDismissals(db: DB, raw: { property?: number | string }
     .where(eq(d.propertyId, propertyId))
     .orderBy(asc(d.phrase))
     .all();
+}
+
+/** Whether the mark still exists in the current portfolio (even if its property has since been archived). */
+export function repeatDismissalExists(db: DB, id: number): boolean {
+  return !!db
+    .select({ id: invoiceRepeatDismissals.id })
+    .from(invoiceRepeatDismissals)
+    .where(and(eq(invoiceRepeatDismissals.id, id), propertyScope(db, invoiceRepeatDismissals.propertyId)))
+    .get();
 }
 
 export function dismissedPhrases(db: DB, propertyId: number): Map<string, number> {

@@ -414,7 +414,7 @@ function docTexts(db: DB, propertyId: number) {
 
 /** Parse every saved statement once (bad ones are skipped: they show their error when their month is opened). */
 export function savedStatements(db: DB, propertyId: number) {
-  return parseSaved(db, propertyId).statements;
+  return parseSaved(db, propertyId, false).statements;
 }
 
 export interface SavedInvoice {
@@ -423,14 +423,15 @@ export interface SavedInvoice {
   invoice: Invoice;
 }
 
-function parseSaved(db: DB, propertyId: number) {
+/** Statements and (when asked) invoices, each parsed once; callers that only need statements skip the invoices. */
+function parseSaved(db: DB, propertyId: number, withInvoices = true) {
   const statements: { docId: number; month: string; statement: ParsedStatement }[] = [];
   const invoices: SavedInvoice[] = [];
   for (const d of docTexts(db, propertyId)) {
     try {
       if (d.kind === "statement")
         statements.push({ docId: d.id, month: d.month, statement: parseStatementCsv(d.text) });
-      else invoices.push({ docId: d.id, month: d.month, invoice: parseInvoiceText(d.text) });
+      else if (withInvoices) invoices.push({ docId: d.id, month: d.month, invoice: parseInvoiceText(d.text) });
     } catch {
       // ignored here
     }
