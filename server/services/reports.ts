@@ -642,6 +642,30 @@ export function taxReport(db: DB, year: number, propertyRef?: number | string) {
       message: `${bigFurnishing.length} expense(s) are $2,500 or more. Items over the de minimis safe-harbor limit, and improvements (vs. repairs), may need to be depreciated instead of expensed.`,
       ids: bigFurnishing,
     });
+  // Expenses flagged for the preparer to decide on depreciation. Their amounts stay in the totals above.
+  const possibleDepreciation = db
+    .select({
+      id: t.id,
+      date: t.date,
+      vendor: t.vendor,
+      description: t.description,
+      category: c.name,
+      allocation: t.allocation,
+      amount: sql<number>`-${t.amountCents} / 100.0`,
+      note: t.depreciationNote,
+    })
+    .from(t)
+    .innerJoin(c, eq(c.id, t.categoryId))
+    .where(and(live, isExpense, eq(t.possibleDepreciation, true)))
+    .orderBy(t.date, t.id)
+    .all();
+  if (possibleDepreciation.length)
+    checks.push({
+      level: "info",
+      code: "possible_depreciation",
+      message: `${possibleDepreciation.length} expense(s) are flagged as possibly depreciable. Their amounts are still in the totals; the preparer decides whether to depreciate them.`,
+      ids: possibleDepreciation.map((r) => r.id),
+    });
   if (!depreciation)
     checks.push({
       level: "info",
@@ -682,6 +706,8 @@ export function taxReport(db: DB, year: number, propertyRef?: number | string) {
     },
     mortgage: { payments_recorded: mortgagePaid, interest_1098: inputs.mortgage_interest },
     depreciation,
+    /** Expenses flagged as possibly depreciable (preparer to decide); amounts are included in the totals */
+    possible_depreciation: possibleDepreciation,
     schedule_e: scheduleE,
     totals: {
       gross_income: grossIncome,
@@ -716,6 +742,13 @@ export function taxReportCsv(r: ReturnType<typeof taxReport>) {
   push("Indirect expenses", "Total", r.expenses.indirect.total);
   push("Indirect expenses", "Deductible (× rental use %)", r.allocation.indirect_deductible);
   for (const l of r.expenses.unallocated.by_category) push("Unallocated expenses", l.category, l.amount);
+  for (const e of r.possible_depreciation)
+    push(
+      "Possibly depreciable (preparer to decide)",
+      `${e.description || e.vendor || e.category} (#${e.id})`,
+      e.amount,
+      [e.date, e.category, e.allocation ?? "unallocated", e.note].filter(Boolean).join("; "),
+    );
   for (const l of r.schedule_e)
     push(
       "Schedule E",

@@ -45,6 +45,9 @@ month_summary, category_by_month, year_totals, get_todo, get_recurring, dismiss_
 - **allocation** — \`direct\` (only for the rental activity: cleaning, commissions, management fees, guest
   supplies) or \`indirect\` (whole property: mortgage, insurance, property tax, utilities shared with personal
   use). Indirect expenses are prorated by rental-use % in the tax report.
+- **possible_depreciation** / **depreciation_note** — flags an expense for the preparer to decide whether it should be
+  depreciated instead of expensed (\`depreciation_note\` says why). The amount stays in the totals; the tax report
+  lists flagged entries under "Possibly depreciable". Nothing is calculated; the app doesn't pick a class or method.
 - **vendor** — payee for expenses, payer for income (Airbnb, VRBO, …). Used for 1099-K reconciliation.
 - **reference / external_id** — source identifiers used for duplicate detection.
 - **client_id** — optional idempotency key for a single create: retrying with the same client_id returns the entry

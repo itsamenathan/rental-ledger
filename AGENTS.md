@@ -103,6 +103,8 @@ release. Add a tool name to select part of the graph. For example, run
   on API calls; the shell's `PropertySwitcher` is the only property picker (hidden with one active property). Old
   URLs redirect to the last property used. `/settings` is the login's and the portfolio's (Account, Preferences,
   People, Server…); `/<property slug>/settings` is the property's own.
+- Possibly depreciable flag (`possible_depreciation` + `depreciation_note` on an expense, `docs/depreciation.md`): a reminder
+  for the preparer only. It changes no totals and calculates nothing; the tax report and preparer package list flagged entries.
 - Starter categories (`DEFAULT_CATEGORIES` in `server/seed.ts`) are the lines of the tax preparer's rental worksheet,
   each with a Schedule E line and a direct/indirect `default_allocation` that a new entry takes unless it names one
   (any entry can override it). Tests of ledger logic seed the fixed `TEST_CATEGORIES` (`server/test-categories.ts`)

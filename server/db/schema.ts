@@ -254,6 +254,10 @@ export const transactions = sqliteTable(
     subcategory: text("subcategory").notNull().default(""),
     vendor: text("vendor").notNull().default(""),
     allocation: text("allocation", { enum: ["direct", "indirect"] }),
+    /** Flagged for the preparer to decide whether it should be depreciated rather than expensed. Totals don't change. */
+    possibleDepreciation: integer("possible_depreciation", { mode: "boolean" }).notNull().default(false),
+    /** Why it was flagged, for the preparer. "" = no note. */
+    depreciationNote: text("depreciation_note").notNull().default(""),
     description: text("description").notNull().default(""),
     account: text("account").notNull().default(""),
     reference: text("reference").notNull().default(""),

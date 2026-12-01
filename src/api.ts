@@ -91,6 +91,8 @@ export interface Transaction {
   subcategory: string;
   vendor: string;
   allocation: Allocation;
+  possible_depreciation: boolean;
+  depreciation_note: string;
   description: string;
   account: string;
   reference: string;

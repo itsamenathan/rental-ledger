@@ -437,6 +437,11 @@ const txFields = {
   subcategory: z.string().trim().max(100).default(""),
   vendor: z.string().trim().max(200).default(""),
   allocation: allocation.optional().describe("direct | indirect (expenses). Defaults from category"),
+  possible_depreciation: z
+    .boolean()
+    .default(false)
+    .describe("Flag an expense for the preparer to decide whether to depreciate it. Doesn't change the totals"),
+  depreciation_note: z.string().trim().max(500).default("").describe("Why it's flagged, for the preparer"),
   description: z.string().max(2000).default(""),
   account: z.string().trim().max(100).default("").describe("Payment account, e.g. 'Checking', 'Amex'"),
   reference: z.string().max(500).default("").describe("Bank memo / external reference, used for de-duplication"),
@@ -477,6 +482,8 @@ export const transactionPatch = z.object({
   subcategory: z.string().trim().max(100).optional(),
   vendor: z.string().trim().max(200).optional(),
   allocation: allocation.optional(),
+  possible_depreciation: z.boolean().optional(),
+  depreciation_note: z.string().trim().max(500).optional(),
   description: z.string().max(2000).optional(),
   account: z.string().trim().max(100).optional(),
   reference: z.string().max(500).optional(),
@@ -516,6 +523,8 @@ function selectTx(db: DB) {
       subcategory: transactions.subcategory,
       vendor: transactions.vendor,
       allocation: transactions.allocation,
+      possible_depreciation: transactions.possibleDepreciation,
+      depreciation_note: transactions.depreciationNote,
       description: transactions.description,
       account: transactions.account,
       reference: transactions.reference,
@@ -570,6 +579,10 @@ export const transactionQuery = z.object({
   vendor: z.string().optional(),
   q: z.string().optional().describe("Search description, vendor, subcategory, reference"),
   needs_review: z.preprocess((v) => (v === "true" ? true : v === "false" ? false : v), z.boolean()).optional(),
+  possible_depreciation: z
+    .preprocess((v) => (v === "true" ? true : v === "false" ? false : v), z.boolean())
+    .optional()
+    .describe("true = expenses flagged as possibly depreciable"),
   has_attachment: z.preprocess((v) => (v === "true" ? true : v === "false" ? false : v), z.boolean()).optional(),
   needs_receipt: z
     .preprocess((v) => (v === "true" ? true : v === "false" ? false : v), z.boolean())
@@ -660,6 +673,7 @@ function transactionFilters(db: DB, q: TransactionQuery): SQL | undefined {
     );
   }
   if (q.needs_review != null) where.push(eq(t.needsReview, q.needs_review));
+  if (q.possible_depreciation != null) where.push(eq(t.possibleDepreciation, q.possible_depreciation));
   if (q.has_attachment != null) {
     const has = exists(
       db
@@ -750,6 +764,11 @@ function transactionCounts(db: DB, q: TransactionQuery) {
     .get()!;
 }
 
+/** Only expenses can be flagged: a depreciation flag on income means nothing. */
+function assertFlagOk(kind: Category["kind"], flagged: boolean | undefined) {
+  if (flagged && kind === "income") throw badRequest("Only an expense can be flagged for depreciation");
+}
+
 function checkSign(category: Category, amountCents: number, refund: boolean) {
   if (amountCents === 0 || refund) return;
   const expected = category.kind === "income" ? 1 : -1;
@@ -774,6 +793,7 @@ function prepareRow(db: DB, raw: unknown, opts: CreateOptions) {
   const category = resolveCategory(db, (v.category_id ?? v.category)!);
   const amountCents = cents(v.amount);
   if (!opts.trustSign) checkSign(category, amountCents, v.refund);
+  assertFlagOk(category.kind, v.possible_depreciation);
   const alloc =
     v.allocation !== undefined ? v.allocation : category.kind === "expense" ? category.default_allocation : null;
   return {
@@ -785,6 +805,8 @@ function prepareRow(db: DB, raw: unknown, opts: CreateOptions) {
     subcategory: v.subcategory,
     vendor: v.vendor,
     allocation: category.kind === "income" ? null : alloc,
+    possibleDepreciation: v.possible_depreciation,
+    depreciationNote: v.possible_depreciation ? v.depreciation_note : "",
     description: v.description,
     account: v.account,
     reference: v.reference,
@@ -874,6 +896,8 @@ export function updateTransaction(db: DB, actor: Actor, id: number, raw: unknown
   if (category.kind === "income") alloc = null;
   else if (category.id !== before.category_id && p.allocation === undefined && alloc == null)
     alloc = category.default_allocation;
+  const flagged = p.possible_depreciation ?? before.possible_depreciation;
+  assertFlagOk(category.kind, flagged);
 
   return tx(db, () => {
     db.update(t)
@@ -886,6 +910,8 @@ export function updateTransaction(db: DB, actor: Actor, id: number, raw: unknown
         subcategory: p.subcategory,
         vendor: p.vendor,
         allocation: alloc,
+        possibleDepreciation: p.possible_depreciation,
+        depreciationNote: p.depreciation_note ?? (p.possible_depreciation === false ? "" : undefined),
         description: p.description,
         account: p.account,
         reference: p.reference,

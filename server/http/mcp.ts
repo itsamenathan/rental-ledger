@@ -114,6 +114,13 @@ const txShape = {
   subcategory: z.string().optional(),
   vendor: z.string().optional().describe("Payee for expenses, payer for income (e.g. Airbnb, VRBO)"),
   allocation: z.enum(["direct", "indirect"]).nullable().optional().describe("Defaults from the category"),
+  possible_depreciation: z
+    .boolean()
+    .optional()
+    .describe(
+      "Flag an expense for the preparer to decide whether to depreciate it instead of expensing it. The totals don't change.",
+    ),
+  depreciation_note: z.string().optional().describe("Why it's flagged, for the preparer"),
   description: z.string().optional(),
   account: z.string().optional(),
   reference: z.string().optional().describe("Bank description / transaction id"),
@@ -209,6 +216,7 @@ export function buildMcpServer(actor: Actor) {
         vendor: z.string().optional(),
         q: z.string().optional().describe("Free-text search"),
         needs_review: z.boolean().optional(),
+        possible_depreciation: z.boolean().optional().describe("true = expenses flagged as possibly depreciable"),
         has_attachment: z.boolean().optional(),
         needs_receipt: z
           .boolean()
@@ -316,6 +324,7 @@ export function buildMcpServer(actor: Actor) {
         subcategory: z.string().optional(),
         vendor: z.string().optional(),
         allocation: z.enum(["direct", "indirect"]).nullable().optional(),
+        possible_depreciation: z.boolean().optional().describe("Flag for the preparer, or false to clear"),
         account: z.string().optional(),
         needs_review: z.boolean().optional(),
         review_note: z.string().optional(),
