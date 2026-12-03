@@ -52,6 +52,7 @@ export const RESERVED_PORTFOLIO_SLUGS = new Set([
   "calendar",
   "occupancy",
   "reports",
+  "state-tax",
   "import",
   "files",
   "statement",
