@@ -148,15 +148,14 @@ describe("test harness data", () => {
 });
 
 describe("starter categories", () => {
-  it("are the preparer's worksheet lines, each with a Schedule E line and a direct/indirect default", async () => {
+  it("are the preparer's worksheet lines, each with a direct/indirect default", async () => {
     const { DEFAULT_CATEGORIES } = await import("./seed.ts");
-    const { SCHEDULE_E_LINES } = await import("./services/ledger.ts");
     const names = DEFAULT_CATEGORIES.map((c) => c.name);
     expect(new Set(names).size).toBe(names.length);
     for (const c of DEFAULT_CATEGORIES) {
-      expect(SCHEDULE_E_LINES[c.schedule_e_line]).toBeDefined();
       expect(c.default_allocation === null).toBe(c.kind === "income");
     }
-    expect(names).toEqual(expect.arrayContaining(["Supplies", "Repairs", "Utilities", "Management fees"]));
+    const { WORKSHEET_LINES } = await import("./worksheet.ts");
+    expect(DEFAULT_CATEGORIES.filter((c) => c.kind === "expense").map((c) => c.name)).toEqual([...WORKSHEET_LINES]);
   });
 });

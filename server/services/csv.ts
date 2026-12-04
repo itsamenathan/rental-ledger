@@ -20,7 +20,6 @@ export const TRANSACTION_COLUMNS = [
   "subcategory",
   "vendor",
   "allocation",
-  "schedule_e_line",
   "description",
   "account",
   "reference",

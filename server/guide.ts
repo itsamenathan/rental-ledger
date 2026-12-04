@@ -41,11 +41,10 @@ month_summary, category_by_month, year_totals, get_todo, get_recurring, dismiss_
 
 - **amount** is signed dollars: income positive, expenses negative. Creating an expense with a positive
   amount is rejected unless \`refund: true\` (money returned to you on an expense category).
-- **category** — name or id. Each category has a \`kind\` (income/expense), a default **allocation**, and a
-  Schedule E line.
+- **category** — name or id. Each category has a \`kind\` (income/expense) and a default **allocation**.
 - **allocation** — \`direct\` (only for the rental activity: cleaning, commissions, management fees, guest
   supplies) or \`indirect\` (whole property: mortgage, insurance, property tax, utilities shared with personal
-  use). Indirect expenses are prorated by rental-use % in the tax report.
+  use). The tax report shows both at full amounts; the tax preparer splits indirect ones.
 - **possible_depreciation** / **depreciation_note** — flags an expense for the preparer to decide whether it should be
   depreciated instead of expensed (\`depreciation_note\` says why). The amount stays in the totals; the tax report
   lists flagged entries under "Possibly depreciable". Nothing is calculated; the app doesn't pick a class or method.
@@ -97,6 +96,7 @@ manager paperwork belong to one property. Users, API keys, categories, receipt r
     POST   /api/subcategories/receipt-rule     {category, name, receipt_policy: always|threshold|never|inherit, receipt_min?}
     GET    /api/receipt-exclusions             vendors that never need a receipt; POST {name, note?}; DELETE /:id
     GET    /api/properties | POST | PATCH /:id
+                                               (for the preparer's worksheet: city, state, zip, property_type 1-7)
     GET    /api/occupancy?year=                PUT /api/occupancy {month, nights_booked, owner_nights, check_ins}
                                                owner_nights is ignored for months with owner stays (derived from them)
     GET    /api/occupancy/calendar?year=       calendar vs saved guest nights per month (ended months with calendar data)
@@ -108,7 +108,8 @@ manager paperwork belong to one property. Users, API keys, categories, receipt r
     GET    /api/calendar/feeds | POST {name, url?} | PATCH /:id | DELETE /:id (removes its events)
     POST   /api/calendar/feeds/:id/refresh     download the iCal link now; /import takes .ics text as the body
     POST   /api/calendar/refresh               {stale_minutes?} refresh every linked feed
-    GET    /api/tax-years/:year                PUT {mortgage_interest, rental_days_override, personal_days_override}
+    GET    /api/tax-years/:year                PUT {mortgage_interest, escrow_property_tax, escrow_insurance,
+                                               rental_days_override, personal_days_override, notes}
     GET    /api/reports/summary?year=
     GET    /api/reports/month?month=YYYY-MM    month totals vs last month/last year/12-mo avg, per category, bill checklist
     GET    /api/reports/years                  totals per year
@@ -116,8 +117,10 @@ manager paperwork belong to one property. Users, API keys, categories, receipt r
     GET    /api/todo                           to-do counts (flagged, unallocated, recurring alerts, missing receipts)
     GET    /api/recurring                      learned recurring bills + alerts (missing, duplicate, amount changed)
     POST   /api/recurring/dismissals           {series_key, month?} "fine this month" / stop tracking; DELETE /:id undoes
-    GET    /api/reports/tax-package.zip?year=  for the tax preparer: Summary.txt, tax CSV, transactions CSV, receipts
-    GET    /api/reports/tax?year=              JSON; /api/reports/tax.csv for CSV
+    GET    /api/reports/tax-package.zip?year=  for the tax preparer: filled worksheet PDF, Summary.txt, CSVs, receipts
+    GET    /api/reports/tax?year=              the preparer's rental worksheet: general, income, worksheet.lines
+                                               ({line, direct, indirect}, full amounts), worksheet.other, mortgage,
+                                               checks; /api/reports/tax.csv for CSV
     GET    /api/export/transactions.csv?year=
     GET    /api/audit?entity=transaction&entity_id=   each entry has "undo" (what undo does) and "undone"
     POST   /api/audit/:id/undo                reverse one change

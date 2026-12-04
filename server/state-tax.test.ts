@@ -190,7 +190,7 @@ describe("paying a quarter", () => {
     st.markStateTaxPaid(db, actor, { ...input, quarter: 2, paid_date: "2026-07-15", category: "Miscellaneous" });
     expect(ledger.listTransactions(db, { category: "Miscellaneous", limit: 50 }).items).toHaveLength(1);
     // with neither name and none given, creating is refused with the way out; linking still works
-    const bare = setup([{ name: "Rental Income", kind: "income", schedule_e_line: "3", default_allocation: null }]);
+    const bare = setup([{ name: "Rental Income", kind: "income", default_allocation: null }]);
     expect(() => st.markStateTaxPaid(bare.db, bare.actor, input)).toThrow(/pass category/);
   });
 

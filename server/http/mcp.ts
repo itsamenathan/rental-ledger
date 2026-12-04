@@ -33,10 +33,15 @@ Rental property bookkeeping. Data model:
   category (see list_categories), optional subcategory, vendor/payee, allocation ("direct" | "indirect"), description,
   account, reference (bank memo, used for de-duplication), needs_review flag + review_note.
 - Direct expenses relate only to guests/rental activity (cleaning, commissions, management fees, supplies).
-  Indirect expenses benefit the whole property (mortgage, insurance, property tax, whole-home repairs) and are
-  prorated by rental-use % at tax time. Each expense category has a default allocation; follow it unless the
-  user says otherwise.
-- occupancy: per-month nights booked, owner (personal) nights, check-ins; drives the rental-use % for taxes. It is
+  Indirect expenses benefit the whole property (mortgage, insurance, property tax, whole-home repairs). Each
+  expense category has a default allocation; follow it unless the user says otherwise.
+- tax report (get_tax_report): the tax preparer's rental worksheet for one property and year, with Direct and
+  Indirect columns at full amounts (the preparer does the tax math). A category goes on the worksheet line it's
+  named after, others are listed under "Other". Mortgage payment categories (named "Mortgage", "Mortgage payments"
+  or "Mortgage interest") are replaced by the Form 1098 interest,
+  and the property tax and insurance paid from escrow are added to their lines (set_tax_year_inputs; don't also add
+  entries for bills escrow paid).
+- occupancy: per-month nights booked, owner (personal) nights, check-ins; gives the days rented and days of personal use for taxes. It is
   the record: nothing writes to it on its own.
 - owner stays: personal-use stays by date (owner, family, below-market; end_date = checkout day, not counted). For
   a month with any stay night, owner_nights comes from the stays (owner_nights_source "stays") and a typed
@@ -106,7 +111,7 @@ const receiptFields = {
     .enum(["always", "threshold", "never"])
     .optional()
     .describe(
-      "When to ask for a receipt: always (any amount), threshold (at least receipt_min, default) or never. New Schedule E line 12 (mortgage) categories default to never.",
+      "When to ask for a receipt: always (any amount), threshold (at least receipt_min, default) or never. New mortgage categories default to never.",
     ),
   receipt_min: z
     .number()
@@ -162,7 +167,7 @@ export function buildMcpServer(actor: Actor) {
     "get_overview",
     {
       description:
-        "Which portfolio this key works in, its properties, categories (with kind/default allocation/Schedule E line), years with data, and each active property's to-do counts (flagged = review queue). Call this first, and pick the property to work on from here.",
+        "Which portfolio this key works in, its properties, categories (with kind/default allocation), years with data, and each active property's to-do counts (flagged = review queue). Call this first, and pick the property to work on from here.",
       inputSchema: {},
       annotations: ro,
     },
@@ -463,7 +468,7 @@ export function buildMcpServer(actor: Actor) {
     "get_tax_report",
     {
       description:
-        "Year-end tax report: direct vs indirect expenses, rental-use allocation, Schedule E lines, depreciation estimate, and data-quality checks.",
+        "Year-end figures for the tax preparer's rental worksheet: general information, rents received, every expense line with Direct and Indirect amounts, other categories, mortgage and escrow, possibly depreciable entries and data-quality checks.",
       inputSchema: { year: z.number().int(), property: one },
       annotations: ro,
     },
@@ -795,13 +800,16 @@ export function buildMcpServer(actor: Actor) {
   server.registerTool(
     "set_tax_year_inputs",
     {
-      description: "Set per-year tax inputs: Form 1098 mortgage interest, and optional rental/personal day overrides.",
+      description:
+        "Set per-year tax inputs: Form 1098 mortgage interest, property tax and insurance paid from escrow, and optional rental/personal day overrides.",
       inputSchema: {
         year: z.number().int(),
         property: one,
         mortgage_interest: z.number().nullable().optional(),
         rental_days_override: z.number().int().nullable().optional(),
         personal_days_override: z.number().int().nullable().optional(),
+        escrow_property_tax: rental.taxYearInput.shape.escrow_property_tax,
+        escrow_insurance: rental.taxYearInput.shape.escrow_insurance,
         notes: z.string().optional(),
       },
     },
@@ -816,15 +824,6 @@ export function buildMcpServer(actor: Actor) {
         name: z.string(),
         kind: z.enum(["income", "expense"]),
         default_allocation: z.enum(["direct", "indirect"]).nullable().optional(),
-        schedule_e_line: z
-          .string()
-          .nullable()
-          .optional()
-          .describe(
-            `Schedule E line: ${Object.entries(ledger.SCHEDULE_E_LINES)
-              .map(([k, v]) => `${k}=${v}`)
-              .join(", ")}`,
-          ),
         description: z.string().optional(),
         ...receiptFields,
       },
@@ -911,12 +910,11 @@ export function buildMcpServer(actor: Actor) {
     "update_category",
     {
       description:
-        "Rename a category or change its default tax treatment / Schedule E line / archived flag / receipt rule. Ask the user first.",
+        "Rename a category or change its default tax treatment / archived flag / receipt rule. Ask the user first.",
       inputSchema: {
         category: ref.describe("Category name or id"),
         name: z.string().optional(),
         default_allocation: z.enum(["direct", "indirect"]).nullable().optional(),
-        schedule_e_line: z.string().nullable().optional(),
         description: z.string().optional(),
         archived: z.boolean().optional(),
         ...receiptFields,

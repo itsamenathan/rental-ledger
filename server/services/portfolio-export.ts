@@ -26,11 +26,11 @@ const safe = (s: string) =>
 const README = (name: string, when: string) => `${name}: exported from Rental Ledger on ${when}.
 
 Transactions.csv       every entry (signed amounts: income positive, expenses negative)
-Properties.csv         the properties, with placed-in-service date and depreciable basis
-Categories.csv         categories and their subcategories, with receipt rules and Schedule E lines
+Properties.csv         the properties, with their address and type
+Categories.csv         categories and their subcategories, with receipt rules
 Occupancy.csv          nights booked, owner nights and check-ins per property and month
 Owner stays.csv        personal-use stays by date (checkout day not counted)
-Tax years.csv          per-year inputs such as Form 1098 mortgage interest
+Tax years.csv          per-year inputs such as Form 1098 mortgage interest and escrow amounts
 Receipts/              every receipt, named by property, date, vendor and amount (#entry id)
 Manager paperwork/     saved owner statements and invoices, by property and month
 `;
@@ -121,7 +121,6 @@ export function portfolioExport(db: DB, actor: Actor | null) {
             category: c.name,
             subcategory: "",
             kind: c.kind,
-            schedule_e_line: c.schedule_e_line,
             default_allocation: c.default_allocation,
             receipt_policy: c.receipt_policy,
             receipt_min: c.receipt_min,
@@ -149,6 +148,8 @@ export function portfolioExport(db: DB, actor: Actor | null) {
             mortgage_interest: dollars(t.mortgageInterestCents),
             rental_days_override: t.rentalDaysOverride,
             personal_days_override: t.personalDaysOverride,
+            escrow_property_tax: dollars(t.escrowPropertyTaxCents),
+            escrow_insurance: dollars(t.escrowInsuranceCents),
             notes: t.notes,
           })),
       ),

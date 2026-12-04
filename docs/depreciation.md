@@ -8,6 +8,7 @@ depreciation, pick a class, or change any totals. **The flag is a reminder for t
 
 - The entry keeps its normal category, allocation and amount. The direct, indirect and unallocated totals are the
   same whether it is flagged or not.
+- The worksheet line an entry is on notes how much of it is flagged.
 - The tax report lists flagged entries in a "Possibly depreciable" check (with links to them), and the preparer
   package lists them in `Summary.txt` under "POSSIBLY DEPRECIABLE" with their note. The tax CSV has a
   "Possibly depreciable (preparer to decide)" row for each.

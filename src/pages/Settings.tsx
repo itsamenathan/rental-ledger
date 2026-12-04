@@ -8,7 +8,7 @@ import CategorySettings from "./CategorySettings.tsx";
 import { PropertyCalendars } from "../components/CalendarFeeds.tsx";
 import { propertySettingsPath } from "../scope.ts";
 import { slugTyping } from "../../server/slugs.ts";
-import { fmtDate } from "../format.ts";
+import { PROPERTY_TYPES } from "../../server/worksheet.ts";
 import {
   DownloadPortfolio,
   People,
@@ -422,7 +422,7 @@ function Properties() {
       <div className="section-head">
         <h2>Properties</h2>
         {canWrite && (
-          <button className="btn" onClick={() => setEditing({ recovery_years: 27.5 })}>
+          <button className="btn" onClick={() => setEditing({})}>
             + Add property
           </button>
         )}
@@ -437,8 +437,6 @@ function Properties() {
           <tr>
             <th>Name</th>
             <th className="hide-sm">Address</th>
-            <th className="hide-sm">In service</th>
-            <th className="num hide-sm">Building basis</th>
             <th />
           </tr>
         </thead>
@@ -450,10 +448,6 @@ function Properties() {
                 {p.archived && <small className="muted"> archived</small>}
               </td>
               <td className="hide-sm">{p.address}</td>
-              <td className="hide-sm nowrap">{p.placed_in_service ? fmtDate(p.placed_in_service) : "—"}</td>
-              <td className="num hide-sm">
-                {p.building_basis?.toLocaleString("en-US", { style: "currency", currency: "USD" }) ?? "—"}
-              </td>
               <td className="num">
                 {canWrite && (
                   <button className="link" onClick={() => setEditing(p)}>
@@ -497,12 +491,10 @@ export function PropertySettings() {
         <dl className="details">
           <dt>Address</dt>
           <dd>{p.address || "—"}</dd>
-          <dt>Placed in service</dt>
-          <dd>{p.placed_in_service ? fmtDate(p.placed_in_service) : "—"}</dd>
-          <dt>Building basis</dt>
-          <dd>{p.building_basis?.toLocaleString("en-US", { style: "currency", currency: "USD" }) ?? "—"}</dd>
-          <dt>Recovery period</dt>
-          <dd>{p.recovery_years} years</dd>
+          <dt>City, state, ZIP</dt>
+          <dd>{[p.city, p.state, p.zip].filter(Boolean).join(", ") || "—"}</dd>
+          <dt>Type of property</dt>
+          <dd>{(p.property_type && PROPERTY_TYPES[p.property_type]) || "—"}</dd>
           <dt>State tax Location ID</dt>
           <dd>{p.state_tax_location_id || "—"}</dd>
           {p.notes && (
@@ -545,12 +537,10 @@ function PropertyModal({
       name: p.name,
       ...(slugChanged ? { slug: p.slug } : {}),
       address: p.address ?? "",
-      placed_in_service: p.placed_in_service || null,
-      building_basis:
-        p.building_basis === undefined || p.building_basis === null || String(p.building_basis) === ""
-          ? null
-          : Number(p.building_basis),
-      recovery_years: Number(p.recovery_years ?? 27.5),
+      city: p.city ?? "",
+      state: p.state ?? "",
+      zip: p.zip ?? "",
+      property_type: p.property_type ?? null,
       notes: p.notes ?? "",
       archived: !!p.archived,
       state_tax_location_id: p.state_tax_location_id ?? "",
@@ -579,8 +569,36 @@ function PropertyModal({
           />
         </label>
         <label>
-          Address
+          Street address
           <input value={editing.address ?? ""} onChange={(e) => setEditing({ ...editing, address: e.target.value })} />
+        </label>
+        <div className="row-3">
+          {(
+            [
+              ["city", "City"],
+              ["state", "State"],
+              ["zip", "ZIP code"],
+            ] as const
+          ).map(([key, label]) => (
+            <label key={key}>
+              {label}
+              <input value={editing[key] ?? ""} onChange={(e) => setEditing({ ...editing, [key]: e.target.value })} />
+            </label>
+          ))}
+        </div>
+        <label>
+          Type of property
+          <select
+            value={editing.property_type ?? ""}
+            onChange={(e) => setEditing({ ...editing, property_type: e.target.value ? Number(e.target.value) : null })}
+          >
+            <option value="">—</option>
+            {Object.entries(PROPERTY_TYPES).map(([k, v]) => (
+              <option key={k} value={k}>
+                {v}
+              </option>
+            ))}
+          </select>
         </label>
         {before && (
           <label>
@@ -604,38 +622,6 @@ function PropertyModal({
             </span>
           </label>
         )}
-        <div className="row-3">
-          <label>
-            Placed in service
-            <input
-              type="date"
-              value={editing.placed_in_service ?? ""}
-              onChange={(e) => setEditing({ ...editing, placed_in_service: e.target.value })}
-            />
-          </label>
-          <label>
-            Building basis ($, excl. land)
-            <input
-              inputMode="decimal"
-              value={editing.building_basis ?? ""}
-              onChange={(e) => setEditing({ ...editing, building_basis: e.target.value as unknown as number })}
-            />
-          </label>
-          <label>
-            Recovery period (years)
-            <select
-              value={editing.recovery_years ?? 27.5}
-              onChange={(e) => setEditing({ ...editing, recovery_years: Number(e.target.value) })}
-            >
-              <option value={27.5}>27.5 (residential rental)</option>
-              <option value={39}>39 (nonresidential, e.g. avg stay ≤ 7 days)</option>
-            </select>
-          </label>
-        </div>
-        <p className="muted small">
-          Basis and in-service date are used to estimate depreciation on the tax report. Your preparer's depreciation
-          schedule is authoritative.
-        </p>
         <label>
           State sales tax Location ID
           <input
@@ -887,10 +873,13 @@ function details(r: AuditRow) {
   if (r.entity === "download") return `${show(c.transactions)} transactions, ${show(c.receipts)} receipts`;
   // field diffs look like { field: [before, after] }
   if (r.action === "update" && Object.values(c).every((v) => Array.isArray(v) && v.length === 2))
-    return Object.entries(c as Record<string, [unknown, unknown]>)
-      .filter(([k]) => !["category", "kind", "schedule_e_line", "property"].includes(k) || !("category_id" in c))
-      .map(([k, [a, b]]) => `${k.replace(/_/g, " ")}: ${show(a)} → ${show(b)}`)
-      .join(" · ");
+    return (
+      Object.entries(c as Record<string, [unknown, unknown]>)
+        // schedule_e_line is no longer recorded, but older history entries have it
+        .filter(([k]) => !["category", "kind", "schedule_e_line", "property"].includes(k) || !("category_id" in c))
+        .map(([k, [a, b]]) => `${k.replace(/_/g, " ")}: ${show(a)} → ${show(b)}`)
+        .join(" · ")
+    );
   if (r.entity === "transaction" && "amount" in c)
     return [c.date, c.category, c.subcategory || c.vendor, show(c.amount)].filter(Boolean).join(" · ");
   if (r.entity === "subcategory" && r.action === "rename")

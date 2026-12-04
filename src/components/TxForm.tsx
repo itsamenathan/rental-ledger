@@ -655,9 +655,8 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
 }
 
 const TAX_TEXT = {
-  direct: "Direct: only for the rental (guests, cleaning, booking fees), so it's deducted in full.",
-  indirect:
-    "Indirect: benefits the whole property (mortgage, insurance, property tax), so it's split by rental vs personal days.",
+  direct: "Direct: only for the rental (guests, cleaning, booking fees).",
+  indirect: "Indirect: benefits the whole property (mortgage, insurance, property tax), so your preparer splits it.",
 };
 
 /** Direct/indirect, shown as a sentence set from the category, with a one-click switch. */

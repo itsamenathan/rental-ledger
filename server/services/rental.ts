@@ -109,6 +109,13 @@ export const taxYearInput = z.object({
   mortgage_interest: z.number().min(0).nullable().optional().describe("Mortgage interest from Form 1098"),
   rental_days_override: z.number().int().min(0).max(366).nullable().optional(),
   personal_days_override: z.number().int().min(0).max(366).nullable().optional(),
+  escrow_property_tax: z
+    .number()
+    .min(0)
+    .nullable()
+    .optional()
+    .describe("Property tax paid from mortgage escrow (0 if none)"),
+  escrow_insurance: z.number().min(0).nullable().optional().describe("Insurance paid from mortgage escrow (0 if none)"),
   notes: z.string().max(5000).optional(),
 });
 
@@ -118,6 +125,8 @@ export interface TaxYear {
   mortgage_interest: number | null;
   rental_days_override: number | null;
   personal_days_override: number | null;
+  escrow_property_tax: number | null;
+  escrow_insurance: number | null;
   notes: string;
 }
 
@@ -133,6 +142,8 @@ export function getTaxYear(db: DB, propertyId: number, year: number): TaxYear {
     mortgage_interest: dollars(r?.mortgageInterestCents),
     rental_days_override: r?.rentalDaysOverride ?? null,
     personal_days_override: r?.personalDaysOverride ?? null,
+    escrow_property_tax: dollars(r?.escrowPropertyTaxCents),
+    escrow_insurance: dollars(r?.escrowInsuranceCents),
     notes: r?.notes ?? "",
   };
 }
@@ -142,13 +153,16 @@ export function setTaxYear(db: DB, actor: Actor | null, raw: unknown) {
   const i = taxYearInput.parse(raw);
   const propertyId = resolvePropertyId(db, i.property_id ?? i.property);
   const before = getTaxYear(db, propertyId, i.year);
-  const mortgage = i.mortgage_interest !== undefined ? i.mortgage_interest : before.mortgage_interest;
+  const next = <K extends keyof TaxYear & keyof typeof i>(k: K) =>
+    (i[k] !== undefined ? i[k] : before[k]) as TaxYear[K];
+  const amount = (n: number | null) => (n == null ? null : cents(n));
   const values = {
-    mortgageInterestCents: mortgage == null ? null : cents(mortgage),
-    rentalDaysOverride: i.rental_days_override !== undefined ? i.rental_days_override : before.rental_days_override,
-    personalDaysOverride:
-      i.personal_days_override !== undefined ? i.personal_days_override : before.personal_days_override,
-    notes: i.notes ?? before.notes,
+    mortgageInterestCents: amount(next("mortgage_interest")),
+    rentalDaysOverride: next("rental_days_override"),
+    personalDaysOverride: next("personal_days_override"),
+    escrowPropertyTaxCents: amount(next("escrow_property_tax")),
+    escrowInsuranceCents: amount(next("escrow_insurance")),
+    notes: next("notes"),
   };
   db.insert(taxYears)
     .values({ propertyId, year: i.year, ...values })

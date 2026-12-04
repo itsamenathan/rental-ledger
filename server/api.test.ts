@@ -9,7 +9,6 @@ const { openDb, setDb } = await import("./db.ts");
 const { seedDefaults } = await import("./seed.ts");
 const { TEST_CATEGORIES } = await import("./test-categories.ts");
 const { createApp } = await import("./app.ts");
-const { depreciationForYear } = await import("./services/reports.ts");
 
 const db = openDb(":memory:");
 setDb(db);
@@ -216,35 +215,57 @@ describe("transactions", () => {
 });
 
 describe("tax report", () => {
-  it("allocates indirect expenses by rental-use percentage", async () => {
+  it("lays out the preparer's worksheet at full amounts, with the mortgage replaced by 1098 and escrow", async () => {
     await call("PUT", "/api/occupancy", [
       { month: "2026-01", nights_booked: 20, owner_nights: 5, check_ins: 6 },
       { month: "2026-02", nights_booked: 25, owner_nights: 0, check_ins: 8 },
     ]);
     await call("POST", "/api/transactions", { date: "2026-01-01", amount: -1000, category: "Mortgage" });
     await call("POST", "/api/transactions", { date: "2026-02-01", amount: -300, category: "Insurance" });
-    await call("PUT", "/api/tax-years/2026", { mortgage_interest: 600 });
-    const r = await call("GET", "/api/reports/tax?year=2026");
-    expect(r.status).toBe(200);
-    const t = r.json;
-    expect(t.use).toMatchObject({ rental_days: 45, personal_days: 5, rental_pct: 0.9 });
-    // indirect: mortgage 1000 + insurance 300 (+ restored Costco item 50.25 marked indirect)
-    expect(t.expenses.indirect.total).toBeCloseTo(1350.25);
-    const line12 = t.schedule_e.find((l: any) => l.line === "12");
-    expect(line12.indirect).toBe(600); // uses 1098 interest, not payments
-    expect(line12.total).toBe(540);
-    const line9 = t.schedule_e.find((l: any) => l.line === "9");
-    expect(line9.total).toBe(270);
-    expect(t.checks.map((c: any) => c.code)).toContain("needs_review");
+    await call("POST", "/api/transactions", { date: "2026-02-02", amount: -90, category: "Cleaning" });
+    const report = async () => (await call("GET", "/api/reports/tax?year=2026")).json;
+    const line = (t: any, name: string) => t.worksheet.lines.find((l: any) => l.line === name);
+
+    const before = await report();
+    expect(line(before, "Mortgage interest")).toMatchObject({ direct: null, indirect: null });
+    expect(before.checks.find((c: any) => c.code === "mortgage_interest").level).toBe("error");
+    expect(before.checks.map((c: any) => c.code)).toContain("escrow");
+
+    await call("PUT", "/api/tax-years/2026", { mortgage_interest: 600, escrow_property_tax: 150, escrow_insurance: 0 });
+    const t = await report();
+    expect(t.use).toMatchObject({ rental_days: 45, personal_days: 5 });
+    expect(t.worksheet.lines).toHaveLength(24);
+    expect(line(t, "Mortgage interest").indirect).toBe(600); // 1098 interest, not payments
+    expect(line(t, "Insurance").indirect).toBe(300); // in full: nothing is split by rental days
+    expect(line(t, "Taxes - real estate").indirect).toBe(150);
+    expect(t.worksheet.other.map((l: any) => l.line)).not.toContain("Mortgage");
+    expect(t.mortgage).toMatchObject({ payments_recorded: 1000, categories: ["Mortgage"], remainder: 250 });
+    // a category that isn't named after a line is listed under Other
+    expect(t.worksheet.other.map((l: any) => l.line)).toContain("Cleaning");
+    expect(t.checks.map((c: any) => c.code)).toEqual(expect.arrayContaining(["needs_review", "other_categories"]));
+    expect(t.checks.map((c: any) => c.code)).not.toContain("escrow");
     const csv = await call("GET", "/api/reports/tax.csv?year=2026");
     expect(csv.res.headers.get("content-type")).toContain("text/csv");
+    expect(csv.json).toContain("Expenses,Taxes - real estate,,,150");
   });
 
-  it("computes mid-month MACRS depreciation", () => {
-    // $275,000 placed in service in July: (12 - 7 + 0.5)/12 * 10,000 = 4,583.33
-    expect(depreciationForYear(275000, "2025-07-15", 27.5, 2025).amount).toBe(4583.33);
-    expect(depreciationForYear(275000, "2025-07-15", 27.5, 2026).amount).toBe(10000);
-    expect(depreciationForYear(275000, "2025-07-15", 27.5, 2024).amount).toBe(0);
+  it("keeps the worksheet's general information, and clears a box again", async () => {
+    const id = (await call("GET", "/api/properties")).json[0].id;
+    const set = await call("PATCH", `/api/properties/${id}`, { city: "Springfield", property_type: 3 });
+    expect(set.json).toMatchObject({ city: "Springfield", property_type: 3 });
+    const more = await call("PATCH", `/api/properties/${id}`, { state: "CO" });
+    expect(more.json).toMatchObject({ city: "Springfield", state: "CO", property_type: 3 });
+    const general = (await call("GET", "/api/reports/tax?year=2026")).json.general;
+    expect(general).toEqual(
+      expect.arrayContaining([
+        { label: "City", value: "Springfield" },
+        { label: "Type of property", value: "3 - Vacation / short-term rental" },
+        { label: "State", value: "CO" },
+        { label: "Number of days rented", value: "45" },
+      ]),
+    );
+    const cleared = await call("PATCH", `/api/properties/${id}`, { city: "", property_type: null });
+    expect(cleared.json).toMatchObject({ city: "", state: "CO", property_type: null });
   });
 });
 

@@ -143,11 +143,11 @@ describe("several properties", () => {
   });
 
   it("goes back to the single-property shortcut when the other is archived", async () => {
-    await call("PATCH", `/api/properties/${second}`, { address: "1 Lake Rd", building_basis: 1000 });
+    await call("PATCH", `/api/properties/${second}`, { address: "1 Lake Rd", zip: "00001" });
     const archived = await call("PATCH", `/api/properties/${second}`, { archived: true });
     expect(archived.status).toBe(200);
     // A PATCH changes only what it sends.
-    expect(archived.json).toMatchObject({ address: "1 Lake Rd", building_basis: 1000, archived: true });
+    expect(archived.json).toMatchObject({ address: "1 Lake Rd", zip: "00001", archived: true });
     expect((await call("GET", "/api/transactions")).json.total).toBe(1);
     expect((await call("PATCH", `/api/properties/${second}`, { archived: false })).status).toBe(200);
   });
@@ -161,7 +161,6 @@ describe("PATCH", () => {
     expect(r.json).toMatchObject({
       receipt_policy: "always",
       default_allocation: "direct",
-      schedule_e_line: supplies.schedule_e_line,
     });
   });
 });

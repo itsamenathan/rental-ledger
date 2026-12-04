@@ -105,8 +105,20 @@ release. Add a tool name to select part of the graph. For example, run
   People, Server…); `/<property slug>/settings` is the property's own.
 - Possibly depreciable flag (`possible_depreciation` + `depreciation_note` on an expense, `docs/depreciation.md`): a reminder
   for the preparer only. It changes no totals and calculates nothing; the tax report and preparer package list flagged entries.
-- Starter categories (`DEFAULT_CATEGORIES` in `server/seed.ts`) are the lines of the tax preparer's rental worksheet,
-  each with a Schedule E line and a direct/indirect `default_allocation` that a new entry takes unless it names one
+- Tax report = the tax preparer's rental worksheet (`server/worksheet.ts`, `taxReport` in `reports.ts`), nothing
+  more: no Schedule E math, rental-% split, depreciation or net; the preparer does the tax work. Direct and Indirect
+  columns at full amounts. A category goes on the worksheet line it's named after (`WORKSHEET_LINES`, no mapping
+  column, so renaming moves it); the rest are listed under "Other". Mortgage payment categories (`isMortgagePayments`)
+  are never copied: the "Mortgage interest" line is the 1098 figure from `tax_years`, and escrow-paid property tax and
+  insurance are added to their lines. The sheet's general information is `properties.worksheet_details` (flat fields
+  in the API); the yearly 1098 and escrow amounts are `tax_years` columns. Categories have no tax-line field:
+  mortgage payments are recognised by name (`isMortgagePayments`), which also sets a new category's default receipt
+  rule. Only collect what the owner asked for: the sheet's other general-information boxes print blank. The
+  preparer zip also holds the sheet filled in (`server/services/worksheet-pdf.ts`): our own drawing of organizer sheet
+  18 (never commit the preparer's blank PDF; the repo is public), with a notes page for what the boxes can't say.
+  Boxes the app has no data for stay blank. Look at a rendered page (`pdftoppm`) after changing the layout.
+- Starter categories (`DEFAULT_CATEGORIES` in `server/seed.ts`) are the worksheet's lines (a test keeps them equal),
+  each with a direct/indirect `default_allocation` that a new entry takes unless it names one
   (any entry can override it). Tests of ledger logic seed the fixed `TEST_CATEGORIES` (`server/test-categories.ts`)
   instead, so changing the starters doesn't touch them.
 - PATCH bodies go through `parsePatch` in `ledger.ts`: zod 4 fills `.default()` values even inside `.partial()`.
@@ -208,7 +220,8 @@ release. Add a tool name to select part of the graph. For example, run
   `SCANNER_ASSETS`, cached on first use in `scanner-v1`. The build writes `.gz` copies of scripts/styles that
   `server/main.ts` serves (`precompressed`). tesseract.js 7 can't take the model as data (its init uses `data` as
   the language name), so `ocr.ts` passes the hashed model URL as `langPath` with a `#` on the end. These packages
-  are devDependencies: they only feed the build, not the server.
+  are devDependencies: they only feed the build, not the server. The exception is pdf-lib, a dependency because the
+  server also draws the preparer's worksheet with it.
 - The Files page (`server/services/files.ts`) lists one item per stored file (sha256) with every entry it's attached
   to: receipts by their entry's date, manager paperwork by the month it covers. Trashed entries are left out.
 - "Needs a receipt" is decided only by `needsReceipt()` in `server/services/receipts.ts`: the subcategory's rule

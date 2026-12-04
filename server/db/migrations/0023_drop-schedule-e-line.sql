@@ -1,0 +1,1 @@
+ALTER TABLE `categories` DROP COLUMN `schedule_e_line`;
