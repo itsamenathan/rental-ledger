@@ -18,9 +18,10 @@ export interface User {
 export interface UserSettings {
   /** First day of the calendar week: 0 = Sunday, 1 = Monday, 6 = Saturday */
   week_start: 0 | 1 | 6;
+  striped_rows: boolean;
 }
 
-export const DEFAULT_SETTINGS: UserSettings = { week_start: 0 };
+export const DEFAULT_SETTINGS: UserSettings = { week_start: 0, striped_rows: true };
 
 /** A portfolio (several properties together) a login belongs to. */
 export interface PortfolioRef {

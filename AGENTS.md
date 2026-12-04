@@ -128,7 +128,9 @@ release. Add a tool name to select part of the graph. For example, run
   them, so a bad value mustn't look like being signed out). `PATCH /api/auth/settings` merges only the sent keys, is
   browser-session only (viewers allowed, API keys 403) and REST only like uploads, and audits before/after. Client:
   `useSession().settings` / `updateSettings`, edited in Settings → Preferences. `week_start` (Sun/Mon/Sat, default
-  Sunday) drives the Calendar grid via `monthWeeks`/`weekdayNames` in `src/calendar.ts`.
+  Sunday) drives the Calendar grid via `monthWeeks`/`weekdayNames` in `src/calendar.ts`. `striped_rows` (default on)
+  puts `striped` on `<html>` (`SessionProvider`); the rules are one block in `index.css`, painted inside `:where()` so
+  row and cell state colours win. A new kind of list that should stripe goes in that block.
 - Month page (`src/pages/Month.tsx`, `src/components/MonthTransactions.tsx`): the Transactions card's filter chips,
   search, category, date order and List/By category layout live in the URL (`show`, `q`, `cat`, `sort`, `view`;
   `src/month-view.ts`, defaults left out) and are applied in the browser to the month's entries. The search and
@@ -155,7 +157,7 @@ release. Add a tool name to select part of the graph. For example, run
   one remembered year (`useWorkingYear`, key `dash-year`); the tax report keeps its own on purpose. Anything that can
   be undone acts at once and offers Undo in the toast (entry delete, bulk delete, owner stays, unlink); anything else
   asks with `useConfirm()` (the app's dialog, `ConfirmProvider` in lib.tsx; focus on Cancel when `danger`), never
-  `window.confirm`. Folding sections use `<details>`/`<summary>` (shared ▸/▾ marker in index.css) or a
+  `window.confirm`. Folding sections use `<details>`/`<summary>` (shared triangle marker, drawn in index.css; never a typed ▸/▾, which is tiny) or a
   `.section-toggle` button with a `.fold-mark`.
 - Recurring-bill detection (`server/services/recurring.ts`) is computed from history on each request; the only stored
   state is user feedback in `recurring_dismissals` (month = '' means stop tracking the series). Tests in

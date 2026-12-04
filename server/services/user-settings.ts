@@ -12,11 +12,13 @@ import { audit, badRequest, diff, type Actor } from "../context.ts";
 const fields = {
   /** First day of the week on the calendar: 0 = Sunday, 1 = Monday, 6 = Saturday (the choices Google Calendar offers) */
   week_start: z.literal([0, 1, 6]),
+  /** Shade every other row in lists and tables */
+  striped_rows: z.boolean(),
 };
 
 export type UserSettings = { [K in keyof typeof fields]: z.output<(typeof fields)[K]> };
 
-export const DEFAULTS: UserSettings = { week_start: 0 };
+export const DEFAULTS: UserSettings = { week_start: 0, striped_rows: true };
 
 /** Fields have no `.default()`, so `.partial()` leaves unsent keys out (zod 4 would fill defaults inside it). */
 export const userSettingsPatch = z.strictObject(fields).partial();

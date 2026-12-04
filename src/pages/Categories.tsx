@@ -110,7 +110,7 @@ export default function Categories() {
       </header>
       <p className="muted small">
         Each {kind === "expense" ? "expense" : "income"} category by month for {year}. Click an amount to see the
-        transactions; click a category with ▸ to split it by subcategory.
+        transactions; click a category with an arrow to split it by subcategory.
       </p>
       {error && <div className="alert error">{error}</div>}
       <div className={`card table-card pivot-wrap ${loading ? "loading" : ""}`}>
@@ -138,9 +138,7 @@ export default function Categories() {
                     <th scope="row" className="sticky-col">
                       {splittable ? (
                         <button className="th-btn" onClick={() => toggle(g.category_id)} aria-expanded={isOpen}>
-                          <span className="fold-mark" aria-hidden="true">
-                            {isOpen ? "▾" : "▸"}
-                          </span>
+                          <span className="fold-mark" aria-hidden="true" />
                           {g.category}
                         </button>
                       ) : (
