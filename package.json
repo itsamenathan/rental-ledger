@@ -31,7 +31,7 @@
     "@opentelemetry/semantic-conventions": "^1.45.0",
     "better-sqlite3": "^13.0.3",
     "drizzle-orm": "0.45.4",
-    "hono": "^4.13.17",
+    "hono": "^4.13.23",
     "openid-client": "^6.8.9",
     "pdf-lib": "^1.17.1",
     "pino": "^10.4.0",
