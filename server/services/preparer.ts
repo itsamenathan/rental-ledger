@@ -74,9 +74,7 @@ function summaryText(r: ReturnType<typeof taxReport>, receipts: number, stateTax
     L.push(`  Personal use: ${ranges.text} (${ranges.nights} days; first night to checkout day)`);
     if (ranges.nights !== r.use.personal_days)
       L.push(
-        r.use.source === "override"
-          ? `  (the ${r.use.personal_days} days above were entered for the year by hand and replace these dates)`
-          : `  (the other ${r.use.personal_days - ranges.nights} days were entered by hand for months without dated stays)`,
+        `  (the other ${r.use.personal_days - ranges.nights} days were entered by hand for months without dated stays)`,
       );
     L.push("");
   }
@@ -127,6 +125,12 @@ function summaryText(r: ReturnType<typeof taxReport>, receipts: number, stateTax
 }
 
 /** Build the preparer package for a year. Any signed-in user can download it. */
+/** The filled worksheet on its own, as in the preparer zip. */
+export async function preparerWorksheet(db: DB, year: number, propertyRef?: number | string) {
+  const data = await worksheetPdf(taxReport(db, year, propertyRef));
+  return { filename: worksheetFile(year), data };
+}
+
 export async function preparerPackage(db: DB, actor: Actor | null, year: number, propertyRef?: number | string) {
   const r = taxReport(db, year, propertyRef);
   const t = transactions;

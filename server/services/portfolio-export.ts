@@ -146,8 +146,6 @@ export function portfolioExport(db: DB, actor: Actor | null) {
             property: propName.get(t.propertyId),
             year: t.year,
             mortgage_interest: dollars(t.mortgageInterestCents),
-            rental_days_override: t.rentalDaysOverride,
-            personal_days_override: t.personalDaysOverride,
             escrow_property_tax: dollars(t.escrowPropertyTaxCents),
             escrow_insurance: dollars(t.escrowInsuranceCents),
             notes: t.notes,

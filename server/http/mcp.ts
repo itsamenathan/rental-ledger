@@ -801,13 +801,11 @@ export function buildMcpServer(actor: Actor) {
     "set_tax_year_inputs",
     {
       description:
-        "Set per-year tax inputs: Form 1098 mortgage interest, property tax and insurance paid from escrow, and optional rental/personal day overrides.",
+        "Set per-year tax inputs: Form 1098 mortgage interest, property tax and insurance paid from escrow, and notes for the preparer. Days rented and personal use days come from occupancy (set_occupancy, owner stays).",
       inputSchema: {
         year: z.number().int(),
         property: one,
         mortgage_interest: z.number().nullable().optional(),
-        rental_days_override: z.number().int().nullable().optional(),
-        personal_days_override: z.number().int().nullable().optional(),
         escrow_property_tax: rental.taxYearInput.shape.escrow_property_tax,
         escrow_insurance: rental.taxYearInput.shape.escrow_insurance,
         notes: z.string().optional(),

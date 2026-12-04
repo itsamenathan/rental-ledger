@@ -107,8 +107,6 @@ export const taxYearInput = z.object({
   property_id: z.number().int().optional(),
   year: z.number().int().min(2000).max(2100),
   mortgage_interest: z.number().min(0).nullable().optional().describe("Mortgage interest from Form 1098"),
-  rental_days_override: z.number().int().min(0).max(366).nullable().optional(),
-  personal_days_override: z.number().int().min(0).max(366).nullable().optional(),
   escrow_property_tax: z
     .number()
     .min(0)
@@ -123,8 +121,6 @@ export interface TaxYear {
   property_id: number;
   year: number;
   mortgage_interest: number | null;
-  rental_days_override: number | null;
-  personal_days_override: number | null;
   escrow_property_tax: number | null;
   escrow_insurance: number | null;
   notes: string;
@@ -140,8 +136,6 @@ export function getTaxYear(db: DB, propertyId: number, year: number): TaxYear {
     property_id: propertyId,
     year,
     mortgage_interest: dollars(r?.mortgageInterestCents),
-    rental_days_override: r?.rentalDaysOverride ?? null,
-    personal_days_override: r?.personalDaysOverride ?? null,
     escrow_property_tax: dollars(r?.escrowPropertyTaxCents),
     escrow_insurance: dollars(r?.escrowInsuranceCents),
     notes: r?.notes ?? "",
@@ -158,8 +152,6 @@ export function setTaxYear(db: DB, actor: Actor | null, raw: unknown) {
   const amount = (n: number | null) => (n == null ? null : cents(n));
   const values = {
     mortgageInterestCents: amount(next("mortgage_interest")),
-    rentalDaysOverride: next("rental_days_override"),
-    personalDaysOverride: next("personal_days_override"),
     escrowPropertyTaxCents: amount(next("escrow_property_tax")),
     escrowInsuranceCents: amount(next("escrow_insurance")),
     notes: next("notes"),

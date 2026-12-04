@@ -108,8 +108,8 @@ manager paperwork belong to one property. Users, API keys, categories, receipt r
     GET    /api/calendar/feeds | POST {name, url?} | PATCH /:id | DELETE /:id (removes its events)
     POST   /api/calendar/feeds/:id/refresh     download the iCal link now; /import takes .ics text as the body
     POST   /api/calendar/refresh               {stale_minutes?} refresh every linked feed
-    GET    /api/tax-years/:year                PUT {mortgage_interest, escrow_property_tax, escrow_insurance,
-                                               rental_days_override, personal_days_override, notes}
+    GET    /api/tax-years/:year                PUT {mortgage_interest, escrow_property_tax, escrow_insurance, notes};
+                                               days rented and personal use come from occupancy
     GET    /api/reports/summary?year=
     GET    /api/reports/month?month=YYYY-MM    month totals vs last month/last year/12-mo avg, per category, bill checklist
     GET    /api/reports/years                  totals per year
@@ -117,6 +117,7 @@ manager paperwork belong to one property. Users, API keys, categories, receipt r
     GET    /api/todo                           to-do counts (flagged, unallocated, recurring alerts, missing receipts)
     GET    /api/recurring                      learned recurring bills + alerts (missing, duplicate, amount changed)
     POST   /api/recurring/dismissals           {series_key, month?} "fine this month" / stop tracking; DELETE /:id undoes
+    GET    /api/reports/tax-worksheet.pdf?year= the filled worksheet alone; download=1 saves it, else it opens
     GET    /api/reports/tax-package.zip?year=  for the tax preparer: filled worksheet PDF, Summary.txt, CSVs, receipts
     GET    /api/reports/tax?year=              the preparer's rental worksheet: general, income, worksheet.lines
                                                ({line, direct, indirect}, full amounts), worksheet.other, mortgage,
