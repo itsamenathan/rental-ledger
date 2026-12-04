@@ -122,7 +122,7 @@ describe("test harness data", () => {
       "2026-09",
       "2026-10",
     ]);
-    // checks in Jun 29 (Q2), out Jul 2: on July's statement
+    // checks in Jun 29, out Jul 2: counted in Q3, on July's statement
     expect(data.directStays).toEqual([{ start: "2026-06-29", end: "2026-07-02", payout: 735 }]);
     const july = data.statements.find((s) => s.month === "2026-07")!.csv;
     expect(july).toContain("Booking Engine,2026-06-29,2026-07-02");

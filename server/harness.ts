@@ -106,7 +106,7 @@ export function generate(today: Date) {
   /** the management fee booked each month, which the manager's invoice bills */
   const managementFee = new Map<string, number>();
   // State sales tax: the last quarter that has ended is unpaid (overdue once past the 20th), the one before is paid.
-  // A direct booking crosses from the paid quarter into the unpaid one (it counts where it checks in).
+  // A direct booking crosses from the paid quarter into the unpaid one (it counts where it checks out).
   const lastQ = Math.floor((tm - 1) / 3) === 0 ? { y: ty - 1, q: 4 } : { y: ty, q: Math.floor((tm - 1) / 3) };
   const paidQ = lastQ.q === 1 ? { y: lastQ.y - 1, q: 4 } : { y: lastQ.y, q: lastQ.q - 1 };
   const boundary = [paidQ.y, paidQ.q * 3] as const;

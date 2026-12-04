@@ -35,7 +35,6 @@ interface StateTaxQuarter {
   missing_months: string[];
   complete: boolean;
   warnings: string[];
-  notes: string[];
   filing: null | {
     id: number;
     gross_filed: number | null;
@@ -123,7 +122,7 @@ export default function StateTax() {
           ))}
           <p className="muted small">
             The gross is what the manager paid you (the owner payout) for every stay not booked through Airbnb, which
-            collects and remits its own tax, counted in the quarter the guest checked in. It's read from the saved
+            collects and remits its own tax, counted in the quarter the guest checked out. It's read from the saved
             manager statements. The state works out the tax from the gross; enter what you paid when you mark a quarter
             paid, and it's added as a {data.category} expense (no subcategory, direct).
           </p>
@@ -250,7 +249,7 @@ function QuarterCard({
         )}
       </div>
       <p className="muted small st-sub">
-        Stays checking in {shortDate(q.start)} – {shortDate(q.end)}
+        Stays checking out {shortDate(q.start)} – {shortDate(q.end)}
         {" · "}
         {f ? `due ${fmtDate(q.due_date)}` : dueText(q)}
       </p>
@@ -303,12 +302,6 @@ function QuarterCard({
           )}
         </div>
       )}
-      {q.notes.map((n) => (
-        <p key={n} className="muted small">
-          {n}
-        </p>
-      ))}
-
       {f && (
         <div className="st-paid">
           <span>
