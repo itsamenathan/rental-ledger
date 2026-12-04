@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { api, ApiError, type Allocation, type Attachment, type Transaction } from "../api.ts";
-import { fmtDate, money, today } from "../format.ts";
+import { fmtDate, fmtDayDate, money, today } from "../format.ts";
 import { useApi, useSession, useProperty, useConfirm } from "../hooks.ts";
 import {
   asText,
@@ -34,6 +34,9 @@ interface Suggestions {
   category_use: { category_id: number; uses: number }[];
 }
 
+/** Category chips shown before "More…". */
+const CATEGORY_CHIPS = 6;
+
 export interface TxPrefill {
   kind?: "expense" | "income";
   amount?: number;
@@ -55,7 +58,6 @@ interface Props {
   /** Edit a new entry that is still waiting on this device (not yet on the server). */
   queued?: OutboxEntry;
   onDelete?: () => void;
-  compact?: boolean;
 }
 
 /** Fields the form edits, as sent to the server (also what an offline edit compares against). */
@@ -126,11 +128,16 @@ function changedFields(before: Seed, payload: Record<string, unknown>) {
   return patch;
 }
 
-export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueued, onDelete, compact }: Props) {
+export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueued, onDelete }: Props) {
   const { overview, user } = useSession();
   const confirm = useConfirm();
   const sugg = useApi<Suggestions>("suggestions");
   const currentProperty = useProperty().single;
+  /** The direct/indirect an expense in this category starts with. */
+  const defaultAllocation = (id: number | null | undefined): Allocation => {
+    const c = overview.categories.find((x) => x.id === id);
+    return c?.kind === "expense" ? c.default_allocation : null;
+  };
   const [seed] = useState<Seed | undefined>(() =>
     existing
       ? existing
@@ -141,14 +148,25 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
 
   const [kind, setKind] = useState<"expense" | "income">(seed?.kind ?? prefill.kind ?? "expense");
   const [amount, setAmount] = useState(
-    seed ? String(Math.abs(seed.amount)) : prefill.amount ? Math.abs(prefill.amount).toFixed(2) : "",
+    seed ? Math.abs(seed.amount).toFixed(2) : prefill.amount ? Math.abs(prefill.amount).toFixed(2) : "",
   );
   const [date, setDate] = useState(seed?.date ?? prefill.date ?? today());
   const [categoryId, setCategoryId] = useState<number | null>(seed?.category_id ?? prefill.category_id ?? null);
   const [vendor, setVendor] = useState(seed?.vendor ?? prefill.vendor ?? "");
   const [subcategory, setSubcategory] = useState(seed?.subcategory ?? prefill.subcategory ?? "");
-  const [allocation, setAllocation] = useState<Allocation>(seed?.allocation ?? prefill.allocation ?? null);
-  const [allocTouched, setAllocTouched] = useState(!!seed || prefill.allocation !== undefined);
+  const [allocation, setAllocation] = useState<Allocation>(
+    seed
+      ? seed.allocation
+      : prefill.allocation !== undefined
+        ? prefill.allocation
+        : defaultAllocation(prefill.category_id),
+  );
+  // Whether direct/indirect was chosen for this entry. Until it is, it follows the category's default.
+  const [allocTouched, setAllocTouched] = useState(() =>
+    seed
+      ? seed.allocation !== null && seed.allocation !== defaultAllocation(seed.category_id)
+      : prefill.allocation !== undefined && prefill.allocation !== defaultAllocation(prefill.category_id),
+  );
   const [description, setDescription] = useState(seed?.description ?? prefill.description ?? "");
   const [account, setAccount] = useState(seed?.account ?? "");
   const [propertyId, setPropertyId] = useState<number>(seed?.property_id ?? currentProperty);
@@ -159,7 +177,8 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
   const [depNote, setDepNote] = useState(seed?.depreciation_note ?? "");
   const receipts = useReceiptUploads({ stage: !queued });
   const [attachments, setAttachments] = useState<Attachment[]>(existing?.attachments ?? []);
-  const [showMore, setShowMore] = useState((!!seed && !compact) || !!prefill.vendor);
+  // "More" starts open only for what changes or flags the entry; the account shows in its closed row.
+  const [showMore, setShowMore] = useState(() => !!(seed?.needs_review || seed?.possible_depreciation || refund));
   const [queuedFiles, setQueuedFiles] = useState<OutboxFile[]>(queued?.files ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -168,6 +187,13 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
   // refused receipt returns the entry already saved) and renewed once it has been saved or queued.
   const clientIdRef = useRef(newClientId());
   const amountRef = useRef<HTMLInputElement>(null);
+  // The subcategory a known payee filled in: it goes again if another category is picked.
+  const filledSub = useRef("");
+  // After "Save & add another": the saved entry's payee, while its category is only carried over (not chosen for the
+  // new entry). A different payee then replaces the category.
+  const carried = useRef<string | null>(null);
+  // The date shows as words until someone types into it, when the field's own segments are needed.
+  const [typingDate, setTypingDate] = useState(false);
   const [scanRead, setScanRead] = useState<ScanRead | null>(null);
   // Bumped when the form is cleared for another entry, so a slow OCR result can't land in the next one.
   const scanSeq = useRef(0);
@@ -208,33 +234,71 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
     const use = new Map(sugg.data?.category_use.map((u) => [u.category_id, u.uses]));
     return [...categories].sort((a, b) => (use.get(b.id) ?? 0) - (use.get(a.id) ?? 0) || a.sort_order - b.sort_order);
   }, [categories, sugg.data]);
+  // The chosen category is always a chip, however rarely it's used.
+  const chips = ranked.filter((c, i) => i < CATEGORY_CHIPS || c.id === categoryId);
+  const otherCategories = ranked.filter((c) => !chips.includes(c));
   const category = overview.categories.find((c) => c.id === categoryId);
+  const severalProperties = overview.properties.filter((p) => !p.archived).length > 1;
+  const lastBy = existing?.updated_by ?? existing?.created_by;
   const subOptions =
     sugg.data?.subcategories.filter((s) => s.category === category?.name).map((s) => s.subcategory) ?? [];
 
   const pickCategory = (id: number) => {
+    carried.current = null;
     setCategoryId(id);
-    const c = overview.categories.find((x) => x.id === id);
-    if (c && !allocTouched) setAllocation(c.kind === "expense" ? c.default_allocation : null);
+    if (id !== categoryId && subcategory && subcategory === filledSub.current) setSubcategory("");
+    if (!allocTouched) setAllocation(defaultAllocation(id));
+  };
+
+  /** What a known payee's last entry says, if its category fits the Expense/Income side being entered. */
+  const payeeHistory = (v: string) => {
+    const hit = sugg.data?.vendors.find((x) => x.vendor.toLowerCase() === v.trim().toLowerCase());
+    const c = hit && overview.categories.find((x) => x.name === hit.category);
+    return hit && c && c.kind === kind ? { hit, category: c } : null;
   };
 
   const pickVendor = (v: string) => {
     setVendor(v);
-    const hit = sugg.data?.vendors.find((x) => x.vendor.toLowerCase() === v.toLowerCase());
-    if (hit && !seed) {
-      const c = overview.categories.find((x) => x.name === hit.category);
-      if (c && c.kind === kind && categoryId == null) {
-        setCategoryId(c.id);
-        if (!allocTouched) setAllocation(hit.allocation);
-        if (!subcategory) setSubcategory(hit.subcategory);
-      }
+    const known = payeeHistory(v);
+    const replace = carried.current !== null;
+    if (!known || seed || (categoryId != null && !replace)) return;
+    const { hit, category: c } = known;
+    setCategoryId(c.id);
+    if (replace) setAllocTouched(false);
+    if (replace || !allocTouched) setAllocation(hit.allocation ?? defaultAllocation(c.id));
+    if (replace || !subcategory) {
+      filledSub.current = hit.subcategory;
+      setSubcategory(hit.subcategory);
     }
+  };
+
+  /**
+   * Done typing the payee: if it's a different one from the entry just saved and nothing is known about it, drop the
+   * carried-over category. Says whether it did.
+   */
+  const settlePayee = () => {
+    const was = carried.current;
+    const now = vendor.trim().toLowerCase();
+    if (was === null || !now || now === was.trim().toLowerCase()) return false;
+    carried.current = null;
+    if (payeeHistory(vendor)) return false; // filled in as it was typed
+    setCategoryId(null);
+    setSubcategory("");
+    setAllocation(null);
+    setAllocTouched(false);
+    return true;
   };
 
   const switchKind = (k: "expense" | "income") => {
     setKind(k);
-    if (category && category.kind !== k) setCategoryId(null);
-    if (k === "income") setAllocation(null);
+    if (category && category.kind !== k) {
+      carried.current = null;
+      setCategoryId(null);
+    }
+    if (k === "income") {
+      setAllocation(null);
+      setAllocTouched(false);
+    }
   };
 
   const submit = async (e: FormEvent) => {
@@ -242,7 +306,8 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
     setError(null);
     const value = Number(amount.replace(/[$,\s]/g, ""));
     if (!value || value <= 0) return setError("Enter an amount greater than zero");
-    if (!categoryId) return setError("Pick a category");
+    // Enter in the payee field saves without leaving it.
+    if (settlePayee() || !categoryId) return setError("Pick a category");
     const sign = (kind === "expense" ? -1 : 1) * (refund ? -1 : 1);
     const payload = {
       property_id: propertyId,
@@ -272,6 +337,7 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
       setReviewNote("");
       setFlagged(false);
       setDepNote("");
+      carried.current = vendor;
       amountRef.current?.focus();
     };
     setBusy(true);
@@ -373,272 +439,280 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
 
   return (
     <form className="tx-form" onSubmit={submit}>
-      {error && <div className="alert error">{error}</div>}
-
-      <div className="segmented kind-toggle" role="radiogroup" aria-label="Type">
-        <button
-          type="button"
-          role="radio"
-          aria-checked={kind === "expense"}
-          className={kind === "expense" ? "on" : ""}
-          onClick={() => switchKind("expense")}
-        >
-          Expense
-        </button>
-        <button
-          type="button"
-          role="radio"
-          aria-checked={kind === "income"}
-          className={kind === "income" ? "on" : ""}
-          onClick={() => switchKind("income")}
-        >
-          Income
-        </button>
-      </div>
-
-      <div className="row-2">
-        <label className="amount-field">
-          Amount
-          <div className="input-prefix">
-            <span>$</span>
-            <input
-              ref={amountRef}
-              inputMode="decimal"
-              autoFocus={!seed}
-              required
-              placeholder="0.00"
-              value={amount}
-              onChange={(e) => {
-                setAmount(e.target.value);
-                if (scanRead?.status === "done" && scanRead.filled) setScanRead(null);
-              }}
-              aria-describedby="amount-hint"
-            />
-          </div>
-          {scanRead && (
-            <small className="hint scan-hint" role="status">
-              <ScanHint
-                read={scanRead}
-                amount={amount}
-                onUse={(total) => {
-                  setAmount(total.toFixed(2));
-                  if (scanRead.status === "done") setScanRead({ ...scanRead, filled: true });
-                }}
-              />
-            </small>
-          )}
-          {refund && (
-            <small id="amount-hint" className="hint">
-              Recorded as {money((kind === "expense" ? 1 : -1) * (Number(amount) || 0))} (
-              {kind === "expense" ? "refund" : "reversal"})
-            </small>
-          )}
+      <div className="ef-hero">
+        <div className="segmented accent" role="radiogroup" aria-label="Type">
+          {(["expense", "income"] as const).map((k) => (
+            <button
+              type="button"
+              role="radio"
+              key={k}
+              aria-checked={kind === k}
+              className={kind === k ? "on" : ""}
+              onClick={() => switchKind(k)}
+            >
+              {k === "expense" ? "Expense" : "Income"}
+            </button>
+          ))}
+        </div>
+        <label className="hero-amount">
+          <span>$</span>
+          <input
+            ref={amountRef}
+            inputMode="decimal"
+            autoFocus={!seed}
+            required
+            placeholder="0.00"
+            aria-label="Amount"
+            style={{ width: `${Math.max(4, amount.length) + 0.5}ch` }}
+            value={amount}
+            onChange={(e) => {
+              setAmount(e.target.value);
+              if (scanRead?.status === "done" && scanRead.filled) setScanRead(null);
+            }}
+          />
         </label>
-        <label>
-          Date
+        {scanRead && (
+          <small className="hint scan-hint" role="status">
+            <ScanHint
+              read={scanRead}
+              amount={amount}
+              onUse={(total) => {
+                setAmount(total.toFixed(2));
+                if (scanRead.status === "done") setScanRead({ ...scanRead, filled: true });
+              }}
+            />
+          </small>
+        )}
+        {refund && (
+          <small className="hint">
+            Recorded as {money((kind === "expense" ? 1 : -1) * (Number(amount) || 0))} (
+            {kind === "expense" ? "refund" : "reversal"})
+          </small>
+        )}
+        <label className="hero-date">
           <input
             type="date"
             required
+            aria-label="Date"
+            className={typingDate ? "typing" : ""}
+            onKeyDown={(e) => e.key !== "Tab" && e.key !== "Enter" && setTypingDate(true)}
+            onBlur={() => setTypingDate(false)}
             value={date}
+            onClick={(e) => {
+              try {
+                e.currentTarget.showPicker();
+              } catch {
+                // Not offered here: the field itself still takes typing.
+              }
+            }}
             onChange={(e) => {
               dateTouched.current = true;
               setDate(e.target.value);
             }}
           />
+          <span aria-hidden>{date ? fmtDayDate(date) : "Pick a date"} ▾</span>
         </label>
       </div>
 
-      <fieldset className="field">
-        <legend>Category</legend>
-        <div className="chips">
-          {ranked.slice(0, compact ? 8 : 12).map((c) => (
-            <button
-              type="button"
-              key={c.id}
-              className={`chip ${c.id === categoryId ? "on" : ""}`}
-              onClick={() => pickCategory(c.id)}
-              aria-pressed={c.id === categoryId}
-            >
-              {c.name}
-            </button>
-          ))}
-          {ranked.length > (compact ? 8 : 12) && (
-            <select
-              value={ranked.slice(compact ? 8 : 12).some((c) => c.id === categoryId) ? categoryId! : ""}
-              onChange={(e) => pickCategory(Number(e.target.value))}
-              aria-label="More categories"
-            >
-              <option value="">More…</option>
-              {ranked.slice(compact ? 8 : 12).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-      </fieldset>
+      <div className="ef-rows">
+        <label className="ef-row">
+          <span className="ef-k">{kind === "expense" ? "Paid to" : "Paid by"}</span>
+          <input
+            list="vendor-list"
+            value={vendor}
+            onChange={(e) => pickVendor(e.target.value)}
+            onBlur={settlePayee}
+            placeholder="Add"
+          />
+          <datalist id="vendor-list">
+            {sugg.data?.vendors.map((v) => (
+              <option key={v.vendor} value={v.vendor} />
+            ))}
+            {kind === "income" && ["Airbnb", "VRBO", "Direct booking"].map((v) => <option key={v} value={v} />)}
+          </datalist>
+        </label>
 
-      {category && (
-        <fieldset className="field">
-          <legend>
-            {category.name} type <span className="optional">optional</span>
-          </legend>
+        <div className="ef-row stack" role="group" aria-label="Category">
+          <span className="ef-k">Category</span>
           <div className="chips">
-            {subOptions.map((s) => (
+            {chips.map((c) => (
               <button
                 type="button"
-                key={s}
-                className={`chip small ${s === subcategory ? "on" : ""}`}
-                aria-pressed={s === subcategory}
-                onClick={() => setSubcategory(s === subcategory ? "" : s)}
+                key={c.id}
+                className={`chip ${c.id === categoryId ? "on" : ""}`}
+                onClick={() => pickCategory(c.id)}
+                aria-pressed={c.id === categoryId}
               >
-                {s}
+                {c.name}
               </button>
             ))}
-            <input
-              className="chip-input"
-              value={subOptions.includes(subcategory) ? "" : subcategory}
-              onChange={(e) => setSubcategory(e.target.value)}
-              placeholder={
-                subOptions.length
-                  ? "Other…"
-                  : kind === "income"
-                    ? "e.g. Cleaning fee, Pet fee"
-                    : "e.g. Electric, Hot tub"
-              }
-              aria-label="Subcategory"
-            />
-          </div>
-        </fieldset>
-      )}
-
-      <label>
-        <span>
-          Note <span className="optional">optional</span>
-        </span>
-        <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What was it for?" />
-      </label>
-
-      <ReceiptPicker
-        uploads={receipts}
-        attachments={attachments}
-        onRemoveAttachment={(id) => void removeAttachment(id)}
-        queuedFiles={queuedFiles}
-        onRemoveQueued={(i) => setQueuedFiles((q) => q.filter((_, j) => j !== i))}
-        onScanned={readScan}
-      />
-
-      {kind === "expense" && category && (
-        <TaxLine
-          value={allocation}
-          isDefault={allocation === category.default_allocation}
-          onChange={(a) => {
-            setAllocation(a);
-            setAllocTouched(true);
-          }}
-        />
-      )}
-
-      {kind === "expense" && (
-        <div className="possible-depreciation">
-          <label className="check">
-            <input type="checkbox" checked={flagged} onChange={(e) => setFlagged(e.target.checked)} />
-            Possibly depreciable: let the preparer decide
-          </label>
-          {flagged && (
-            <input
-              placeholder="Why? e.g. couch for the rental, carpet replacement"
-              value={depNote}
-              onChange={(e) => setDepNote(e.target.value)}
-            />
-          )}
-        </div>
-      )}
-
-      {!showMore ? (
-        <button type="button" className="link small more-toggle" onClick={() => setShowMore(true)}>
-          More options (paid to, account, refund, flag for review)
-        </button>
-      ) : (
-        <div className="more">
-          <label>
-            <span>
-              {kind === "expense" ? "Paid to" : "Paid by"} <span className="optional">optional</span>
-            </span>
-            <input
-              list="vendor-list"
-              value={vendor}
-              onChange={(e) => pickVendor(e.target.value)}
-              placeholder={kind === "expense" ? "e.g. Home Depot" : "e.g. Airbnb"}
-            />
-            <datalist id="vendor-list">
-              {sugg.data?.vendors.map((v) => (
-                <option key={v.vendor} value={v.vendor} />
-              ))}
-              {kind === "income" && ["Airbnb", "VRBO", "Direct booking"].map((v) => <option key={v} value={v} />)}
-            </datalist>
-          </label>
-          <label>
-            <span>
-              {kind === "expense" ? "Paid from" : "Deposited to"} <span className="optional">optional</span>
-            </span>
-            <input
-              list="account-list"
-              value={account}
-              onChange={(e) => setAccount(e.target.value)}
-              placeholder="e.g. Checking"
-            />
-            <datalist id="account-list">
-              {sugg.data?.accounts.map((a) => (
-                <option key={a.account} value={a.account} />
-              ))}
-            </datalist>
-          </label>
-          {overview.properties.filter((p) => !p.archived).length > 1 && (
-            <label>
-              Property
-              <select value={propertyId} onChange={(e) => setPropertyId(Number(e.target.value))}>
-                {overview.properties.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
+            {otherCategories.length > 0 && (
+              <select value="" onChange={(e) => pickCategory(Number(e.target.value))} aria-label="More categories">
+                <option value="">More…</option>
+                {otherCategories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
                   </option>
                 ))}
               </select>
-            </label>
-          )}
-          <label className="check">
-            <input type="checkbox" checked={refund} onChange={(e) => setRefund(e.target.checked)} />
-            {kind === "expense"
-              ? "This is a refund or reimbursement (money back)"
-              : "This is a reversal / chargeback (money out)"}
-          </label>
-          <label className="check">
-            <input type="checkbox" checked={needsReview} onChange={(e) => setNeedsReview(e.target.checked)} />
-            Needs review
-          </label>
-          {needsReview && (
-            <input
-              placeholder="What needs checking?"
-              value={reviewNote}
-              onChange={(e) => setReviewNote(e.target.value)}
-            />
-          )}
-          {existing && (
-            <p className="meta">
-              #{existing.id} · source {existing.source}
-              {existing.created_by ? ` · added by ${existing.created_by}` : ""}
-              {existing.updated_by ? ` · last edited by ${existing.updated_by}` : ""}
-            </p>
-          )}
+            )}
+          </div>
         </div>
-      )}
 
-      <div className="form-actions">
+        {category && (
+          <div className="ef-row stack" role="group" aria-label="Subcategory">
+            <span className="ef-k">Subcategory</span>
+            <div className="chips">
+              {subOptions.map((s) => (
+                <button
+                  type="button"
+                  key={s}
+                  className={`chip ${s === subcategory ? "on" : ""}`}
+                  aria-pressed={s === subcategory}
+                  onClick={() => {
+                    carried.current = null;
+                    setSubcategory(s === subcategory ? "" : s);
+                  }}
+                >
+                  {s}
+                </button>
+              ))}
+              <input
+                className="chip-input"
+                value={subOptions.includes(subcategory) ? "" : subcategory}
+                onChange={(e) => {
+                  carried.current = null;
+                  setSubcategory(e.target.value);
+                }}
+                placeholder={
+                  subOptions.length ? "Other…" : kind === "income" ? "e.g. Cleaning fee" : "e.g. Electric, Hot tub"
+                }
+                aria-label="Subcategory name"
+              />
+            </div>
+          </div>
+        )}
+
+        {kind === "expense" && category && (
+          <TaxChoice
+            value={allocation}
+            usual={category.default_allocation}
+            onChange={(a) => {
+              carried.current = null;
+              setAllocation(a);
+              setAllocTouched(a !== category.default_allocation);
+            }}
+          />
+        )}
+
+        <label className="ef-row">
+          <span className="ef-k">Note</span>
+          <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Add" />
+        </label>
+
+        <ReceiptPicker
+          uploads={receipts}
+          attachments={attachments}
+          onRemoveAttachment={(id) => void removeAttachment(id)}
+          queuedFiles={queuedFiles}
+          onRemoveQueued={(i) => setQueuedFiles((q) => q.filter((_, j) => j !== i))}
+          onScanned={readScan}
+        />
+
+        <details className="ef-more" open={showMore} onToggle={(e) => setShowMore(e.currentTarget.open)}>
+          <summary className="ef-row">
+            <span className="ef-k">More</span>
+            <span className="ef-more-list">
+              {account ? <span className="ef-more-value">{account} · </span> : null}
+              {account ? "" : kind === "expense" ? "Paid from, " : "Deposited to, "}
+              {severalProperties ? "property, " : ""}refund, review
+            </span>
+          </summary>
+          <div className="more-body">
+            <label>
+              {kind === "expense" ? "Paid from" : "Deposited to"}
+              <input
+                list="account-list"
+                value={account}
+                onChange={(e) => setAccount(e.target.value)}
+                placeholder="e.g. Checking"
+              />
+              <datalist id="account-list">
+                {sugg.data?.accounts.map((a) => (
+                  <option key={a.account} value={a.account} />
+                ))}
+              </datalist>
+            </label>
+            {severalProperties && (
+              <label>
+                Property
+                <select value={propertyId} onChange={(e) => setPropertyId(Number(e.target.value))}>
+                  {overview.properties.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className="check">
+              <input type="checkbox" checked={refund} onChange={(e) => setRefund(e.target.checked)} />
+              {kind === "expense"
+                ? "This is a refund or reimbursement (money back)"
+                : "This is a reversal / chargeback (money out)"}
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={needsReview} onChange={(e) => setNeedsReview(e.target.checked)} />
+              Needs review
+            </label>
+            {needsReview && (
+              <input
+                placeholder="What needs checking?"
+                value={reviewNote}
+                onChange={(e) => setReviewNote(e.target.value)}
+              />
+            )}
+            {kind === "expense" && (
+              <div className="possible-depreciation">
+                <label className="check">
+                  <input type="checkbox" checked={flagged} onChange={(e) => setFlagged(e.target.checked)} />
+                  Possibly depreciable: let the preparer decide
+                </label>
+                {flagged && (
+                  <input
+                    placeholder="Why? e.g. couch for the rental, carpet replacement"
+                    value={depNote}
+                    onChange={(e) => setDepNote(e.target.value)}
+                  />
+                )}
+              </div>
+            )}
+          </div>
+        </details>
+      </div>
+
+      <div className="form-actions ef-foot">
+        {error && <div className="alert error">{error}</div>}
         {onDelete && (
           <button type="button" className="btn danger-outline" onClick={onDelete}>
             Delete
           </button>
+        )}
+        {existing && (
+          <span
+            className="meta ef-meta"
+            title={[
+              existing.created_by && `added by ${existing.created_by}`,
+              existing.updated_by && `last edited by ${existing.updated_by}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          >
+            #{existing.id} · {existing.source}
+            {lastBy
+              ? ` · ${existing.updated_by ? "edited" : "added"} by ${lastBy === user.email ? "you" : lastBy}`
+              : ""}
+          </span>
         )}
         <span className="spacer" />
         {!seed && (
@@ -654,12 +728,6 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
   );
 }
 
-const TAX_TEXT = {
-  direct: "Direct: only for the rental (guests, cleaning, booking fees).",
-  indirect: "Indirect: benefits the whole property (mortgage, insurance, property tax), so your preparer splits it.",
-};
-
-/** Direct/indirect, shown as a sentence set from the category, with a one-click switch. */
 /** The line under the amount after a scan: what was read, and any date it set (the date picks the month). */
 function ScanHint({ read, amount, onUse }: { read: ScanRead; amount: string; onUse: (total: number) => void }) {
   if (read.status === "reading")
@@ -685,39 +753,49 @@ function ScanHint({ read, amount, onUse }: { read: ScanRead; amount: string; onU
   );
 }
 
-function TaxLine({
+const TAX_HELP = {
+  direct: "Only for the rental (guests, cleaning, booking fees).",
+  indirect: "Benefits the whole property (mortgage, insurance, property tax).",
+};
+
+/** Direct or indirect for this entry, starting from the category's default. */
+function TaxChoice({
   value,
-  isDefault,
+  usual,
   onChange,
 }: {
   value: Allocation;
-  isDefault: boolean;
+  usual: Allocation;
   onChange: (a: "direct" | "indirect") => void;
 }) {
-  if (!value)
-    return (
-      <div className="tax-line">
-        <span>Is this only for the rental, or for the whole property?</span>
-        <span className="tax-choices">
-          <button type="button" className="btn small" onClick={() => onChange("direct")}>
-            Only the rental (direct)
-          </button>
-          <button type="button" className="btn small" onClick={() => onChange("indirect")}>
-            Whole property (indirect)
-          </button>
-        </span>
-      </div>
-    );
-  const other = value === "direct" ? "indirect" : "direct";
   return (
-    <div className="tax-line">
-      <span>
-        <strong>Taxes:</strong> {TAX_TEXT[value]}
-        {isDefault && <span className="muted"> (usual for this category)</span>}
-      </span>
-      <button type="button" className="link small" onClick={() => onChange(other)}>
-        Make it {other}
-      </button>
+    <div className="ef-row stack">
+      <span className="ef-k">Tax</span>
+      <div className="ef-v">
+        <div className="chips" role="radiogroup" aria-label="Tax treatment">
+          {(["direct", "indirect"] as const).map((a) => (
+            <button
+              type="button"
+              role="radio"
+              key={a}
+              aria-checked={value === a}
+              className={`chip ${value === a ? "on" : ""}`}
+              onClick={() => onChange(a)}
+            >
+              {a === "direct" ? "Direct" : "Indirect"}
+              {usual === a && (
+                <>
+                  {" "}
+                  <span className="optional">default</span>
+                </>
+              )}
+            </button>
+          ))}
+        </div>
+        <small className="ef-help">
+          {value ? TAX_HELP[value] : "Not set: only for the rental, or the whole property?"}
+        </small>
+      </div>
     </div>
   );
 }

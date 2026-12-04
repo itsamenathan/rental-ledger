@@ -8,6 +8,7 @@ import { useToast } from "../hooks.ts";
 import { warmCamera } from "../scanner/camera-pick.ts";
 import { canUseCamera } from "../scanner/live-camera.ts";
 import type { ScanResult } from "../scanner/Scanner.tsx";
+import ReceiptViewer, { type ViewerItem } from "./ReceiptViewer.tsx";
 
 // The scanner and the photo camera are separate files, fetched while the form is open (`useModule`).
 const loadScanner = () => import("../scanner/Scanner.tsx");
@@ -98,7 +99,7 @@ export default function ReceiptPicker({
     setScan(null);
     setPhotoCam(false);
     toast({ text: "Couldn't load the camera. Check the connection and try again.", kind: "error" });
-  }, [toast]);
+  }, [toast, setScan, setPhotoCam]);
   const [Scanner, fetchScanner] = useModule(loadScanner, loadFailed);
   const [PhotoCamera, fetchPhotoCamera] = useModule(loadPhotoCamera, loadFailed);
   // Fetch them while the form is open (after it has settled), so tapping Scan or Photo shows them at once.
@@ -111,9 +112,22 @@ export default function ReceiptPicker({
     });
     return () => cancel(id as number);
   }, [fetchScanner, fetchPhotoCamera]);
-  useBackCloses(!!scan || photoCam, () => {
+  // A receipt opened full screen. `urls` are made for files only this device has, and dropped on closing.
+  const [viewer, setViewer] = useState<{ items: ViewerItem[]; start: number } | null>(null);
+  const urls = useRef<string[]>([]);
+  const dropUrls = () => urls.current.splice(0).forEach((u) => URL.revokeObjectURL(u));
+  useEffect(() => {
+    const made = urls.current; // one list for the form's life, emptied in place
+    return () => made.forEach((u) => URL.revokeObjectURL(u));
+  }, []);
+  const closeViewer = () => {
+    dropUrls();
+    setViewer(null);
+  };
+  useBackCloses(!!scan || photoCam || !!viewer, () => {
     setScan(null);
     setPhotoCam(false);
+    closeViewer();
   });
   const openLive = (which: "scan" | "photo") => {
     // The camera starts opening now, while the screen appears. (Not on touch-down: a touch that becomes a scroll
@@ -132,68 +146,156 @@ export default function ReceiptPicker({
     input.value = ""; // picking the same file again still fires change
     if (files.length) uploads.add(files);
   };
+  const localUrl = (blob: Blob) => {
+    const url = URL.createObjectURL(blob);
+    urls.current.push(url);
+    return url;
+  };
+  const view = (key: string) => {
+    dropUrls();
+    const items: ViewerItem[] = [
+      ...attachments.map((a): ViewerItem => {
+        const href = apiUrl(`/api/attachments/${a.id}`);
+        return {
+          key: `a${a.id}`,
+          name: a.filename,
+          image: attachmentPicture(a),
+          href,
+          pdf: a.content_type === "application/pdf",
+        };
+      }),
+      ...queuedFiles.map((f, i): ViewerItem => {
+        const url = canOpen(f.type) ? localUrl(new Blob([f.data], { type: f.type })) : null;
+        const pdf = f.type === "application/pdf";
+        return { key: queuedKey(f, i), name: f.name, image: pdf ? null : url, href: url, pdf };
+      }),
+      ...uploads.items.map((r): ViewerItem => ({
+        key: r.key,
+        name: r.file.name,
+        image: r.preview,
+        href: canOpen(r.file.type) ? localUrl(r.file) : null,
+        pdf: r.file.type === "application/pdf",
+      })),
+    ];
+    setViewer({
+      items,
+      start: Math.max(
+        0,
+        items.findIndex((i) => i.key === key),
+      ),
+    });
+  };
   const count = attachments.length + queuedFiles.length + uploads.items.length;
 
   return (
-    <div className="receipts">
-      <div className="receipts-head">
-        <span>
-          Receipt <span className="optional">optional</span>
-        </span>
-        {count > 0 && <span className="muted small">{count === 1 ? "1 file" : `${count} files`}</span>}
-      </div>
-      <div className="receipt-actions">
-        <button
-          type="button"
-          className="receipt-btn"
-          onClick={() => (canUseCamera() ? openLive("scan") : scanRef.current?.click())}
-          title="Photograph a receipt or document: the page is cropped, straightened and cleaned up, and the total is read"
-        >
-          <ScanIcon />
-          Scan
-        </button>
-        <button
-          type="button"
-          className="receipt-btn"
-          onClick={() => (canUseCamera() ? openLive("photo") : cameraRef.current?.click())}
-        >
-          <CameraIcon />
-          Photo
-        </button>
-        <button type="button" className="receipt-btn" onClick={() => fileRef.current?.click()}>
-          <FileIcon />
-          File
-        </button>
-        <input
-          ref={scanRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          hidden
-          onChange={(e) => {
-            const file = e.currentTarget.files?.[0];
-            e.currentTarget.value = "";
-            if (!file) return;
-            if (!Scanner) fetchScanner();
-            setScan({ initial: file });
-          }}
-        />
-        <input
-          ref={cameraRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          hidden
-          onChange={(e) => pick(e.currentTarget)}
-        />
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/*,application/pdf"
-          multiple
-          hidden
-          onChange={(e) => pick(e.currentTarget)}
-        />
+    <>
+      <div className="ef-row stack">
+        <span className="ef-k">Receipt</span>
+        <div className="ef-v">
+          {count > 0 && (
+            <ul className="receipt-tiles">
+              {attachments.map((a) => (
+                <Tile
+                  key={`a${a.id}`}
+                  name={a.filename}
+                  onOpen={() => view(`a${a.id}`)}
+                  thumb={attachmentPicture(a)}
+                  onRemove={onRemoveAttachment && (() => onRemoveAttachment(a.id))}
+                />
+              ))}
+              {queuedFiles.map((f, i) => (
+                <Tile
+                  key={queuedKey(f, i)}
+                  name={f.name}
+                  onOpen={() => view(queuedKey(f, i))}
+                  thumb={null}
+                  status={<span className="tile-status">Waiting to sync</span>}
+                  onRemove={onRemoveQueued && (() => onRemoveQueued(i))}
+                />
+              ))}
+              {uploads.items.map((r) => (
+                <Tile
+                  key={r.key}
+                  name={r.file.name}
+                  onOpen={() => view(r.key)}
+                  thumb={r.preview}
+                  busy={r.status === "uploading"}
+                  status={
+                    r.status === "uploading" ? (
+                      <span className="tile-status">Uploading…</span>
+                    ) : r.status === "local" ? (
+                      <span className="tile-status" title="No connection: it's sent with the entry">
+                        Sends on save
+                      </span>
+                    ) : r.status === "error" ? (
+                      <span className="tile-status bad" title={r.error}>
+                        Failed ·{" "}
+                        <button type="button" className="link" onClick={() => uploads.retry(r.key)}>
+                          retry
+                        </button>
+                      </span>
+                    ) : null
+                  }
+                  error={r.status === "error" ? r.error : undefined}
+                  onRemove={() => uploads.remove(r.key)}
+                />
+              ))}
+            </ul>
+          )}
+          <div className="receipt-actions">
+            <button
+              type="button"
+              className="receipt-btn"
+              onClick={() => (canUseCamera() ? openLive("scan") : scanRef.current?.click())}
+              title="Photograph a receipt or document: the page is cropped, straightened and cleaned up, and the total is read"
+            >
+              <ScanIcon />
+              Scan
+            </button>
+            <button
+              type="button"
+              className="receipt-btn"
+              onClick={() => (canUseCamera() ? openLive("photo") : cameraRef.current?.click())}
+            >
+              <CameraIcon />
+              Photo
+            </button>
+            <button type="button" className="receipt-btn" onClick={() => fileRef.current?.click()}>
+              <FileIcon />
+              File
+            </button>
+            <input
+              ref={scanRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              hidden
+              onChange={(e) => {
+                const file = e.currentTarget.files?.[0];
+                e.currentTarget.value = "";
+                if (!file) return;
+                if (!Scanner) fetchScanner();
+                setScan({ initial: file });
+              }}
+            />
+            <input
+              ref={cameraRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              hidden
+              onChange={(e) => pick(e.currentTarget)}
+            />
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*,application/pdf"
+              multiple
+              hidden
+              onChange={(e) => pick(e.currentTarget)}
+            />
+          </div>
+        </div>
       </div>
 
       {photoCam && !PhotoCamera && <Opening what="camera" />}
@@ -226,70 +328,26 @@ export default function ReceiptPicker({
         />
       )}
 
-      {count > 0 && (
-        <ul className="receipt-tiles">
-          {attachments.map((a) => (
-            <Tile
-              key={`a${a.id}`}
-              name={a.filename}
-              href={apiUrl(`/api/attachments/${a.id}`)}
-              thumb={
-                a.content_type.startsWith("image/")
-                  ? apiUrl(`/api/attachments/${a.id}`)
-                  : a.has_preview
-                    ? apiUrl(`/api/attachments/${a.id}/preview`)
-                    : null
-              }
-              status={<span className="tile-status ok">Saved</span>}
-              onRemove={onRemoveAttachment && (() => onRemoveAttachment(a.id))}
-            />
-          ))}
-          {queuedFiles.map((f, i) => (
-            <Tile
-              key={`q${i}-${f.name}`}
-              name={f.name}
-              thumb={null}
-              status={<span className="tile-status">Waiting to sync</span>}
-              onRemove={onRemoveQueued && (() => onRemoveQueued(i))}
-            />
-          ))}
-          {uploads.items.map((r) => (
-            <Tile
-              key={r.key}
-              name={r.file.name}
-              thumb={r.preview}
-              busy={r.status === "uploading"}
-              status={
-                r.status === "uploading" ? (
-                  <span className="tile-status">Uploading…</span>
-                ) : r.status === "done" ? (
-                  <span className="tile-status ok">Uploaded</span>
-                ) : r.status === "local" ? (
-                  <span className="tile-status" title="No connection: it's sent with the entry">
-                    Sends on save
-                  </span>
-                ) : (
-                  <span className="tile-status bad" title={r.error}>
-                    Failed ·{" "}
-                    <button type="button" className="link" onClick={() => uploads.retry(r.key)}>
-                      retry
-                    </button>
-                  </span>
-                )
-              }
-              error={r.status === "error" ? r.error : undefined}
-              onRemove={() => uploads.remove(r.key)}
-            />
-          ))}
-        </ul>
-      )}
-    </div>
+      {viewer && <ReceiptViewer items={viewer.items} start={viewer.start} onClose={closeViewer} />}
+    </>
   );
 }
 
+const attachmentPicture = (a: Attachment) =>
+  a.content_type.startsWith("image/")
+    ? apiUrl(`/api/attachments/${a.id}`)
+    : a.has_preview
+      ? apiUrl(`/api/attachments/${a.id}/preview`)
+      : null;
+
+const queuedKey = (f: OutboxFile, i: number) => `q${i}-${f.name}`;
+
+/** Files on this device that are safe to open from a local address (not SVG, which can run scripts). */
+const canOpen = (type: string) => /^(image\/(jpeg|png|webp|gif)|application\/pdf)$/.test(type);
+
 function Tile({
   name,
-  href,
+  onOpen,
   thumb,
   busy,
   status,
@@ -297,10 +355,11 @@ function Tile({
   onRemove,
 }: {
   name: string;
-  href?: string;
+  onOpen: () => void;
   thumb: string | null;
   busy?: boolean;
-  status: ReactNode;
+  /** Said under the picture when there's something to know: uploading, waiting, failed. */
+  status?: ReactNode;
   error?: string;
   onRemove?: () => void;
 }) {
@@ -312,14 +371,9 @@ function Tile({
   );
   return (
     <li className={`receipt-tile ${error ? "failed" : ""}`} title={error ?? name}>
-      {href ? (
-        <a href={href} target="_blank" rel="noreferrer" aria-label={`Open ${name}`}>
-          {face}
-        </a>
-      ) : (
-        face
-      )}
-      <span className="tile-name">{name}</span>
+      <button type="button" className="tile-open" onClick={onOpen} aria-label={`View ${name}`}>
+        {face}
+      </button>
       {status}
       {onRemove && (
         <button type="button" className="tile-remove" onClick={onRemove} aria-label={`Remove ${name}`}>

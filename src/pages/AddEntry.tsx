@@ -31,8 +31,9 @@ export default function AddEntry() {
   const back = params.get("back");
   // The saved rows read back from the list (it adds needs_receipt and shows later edits), newest first. While it
   // loads, the copy the save returned stands in; once it has answered, an entry it no longer has was deleted.
+  // `property=all`, not the page's property: an entry can be saved to another one (More → Property).
   const list = useApi<TxList>(
-    added.length ? `transactions${qs({ ids: added.map((t) => t.id).join(","), limit: 500 })}` : null,
+    added.length ? `transactions${qs({ ids: added.map((t) => t.id).join(","), property: "all", limit: 500 })}` : null,
   );
   const fresh = new Map(list.data?.items.map((t) => [t.id, t]));
   const settled = list.data && !list.loading;
@@ -67,7 +68,6 @@ export default function AddEntry() {
         <TxForm
           key={params.toString()}
           prefill={prefill}
-          compact
           onSaved={(t, { another }) => {
             setAdded((a) => [t, ...a]);
             toast({ text: `Saved ${txParts(t).main} ${money(Math.abs(t.amount))}`, kind: "ok" });

@@ -17,6 +17,16 @@ export const fmtDate = (iso: string) => {
   const [y, m, d] = iso.split("-").map(Number);
   return new Date(y!, m! - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 };
+/** "Wednesday, Nov 25, 2026" */
+export const fmtDayDate = (iso: string) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y!, m! - 1, d).toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+};
 export const monthLabel = (ym: string, style: "short" | "long" = "short") => {
   const [y, m] = ym.split("-").map(Number);
   return new Date(y!, m! - 1, 1).toLocaleDateString("en-US", { month: style });
