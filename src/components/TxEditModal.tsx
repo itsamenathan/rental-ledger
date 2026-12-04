@@ -66,7 +66,7 @@ export default function TxEditModal({
   };
 
   return (
-    <Modal title={`Edit transaction #${id}`} onClose={onClose} wide>
+    <Modal title={`Edit #${id}`} onClose={onClose}>
       {error && <div className="alert error">{error}</div>}
       {fallback && (
         <div className="alert warn">

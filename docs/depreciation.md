@@ -22,7 +22,7 @@ depreciation, pick a class, or change any totals. **The flag is a reminder for t
 | `depreciation_note`     | Why it was flagged, for the preparer. Cleared when the flag is removed. |
 
 Set them on create (`POST /api/transactions`, `add_transaction`), on an existing entry (`PATCH /api/transactions/:id`,
-`update_transaction`, or the Entry form's "Possibly depreciable" checkbox), or on many at once
+`update_transaction`, or the Entry form's "Possibly depreciable" checkbox under "More"), or on many at once
 (`bulk_update_transactions`). Filter with `possible_depreciation=true` on `GET /api/transactions`
 (`search_transactions` in MCP).
 

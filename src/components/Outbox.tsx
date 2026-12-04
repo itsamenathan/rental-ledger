@@ -293,7 +293,7 @@ export function OutboxList() {
         {syncing ? "Syncing…" : "Sync now"}
       </button>
       {editing && (
-        <Modal title="Edit waiting entry" onClose={close} wide>
+        <Modal title="Edit waiting entry" onClose={close}>
           <TxForm
             queued={editing}
             onSaved={close}
