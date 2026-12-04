@@ -213,9 +213,11 @@ const A_QUERIES = [
   "?property=all&needs_receipt=true&counts=true",
   "?property=all&from=2026-01-01&to=2026-12-31",
 ];
-/** Reads whose answer changes from one call to the next on its own (they log the reads, or are zips with times). */
+/** Reads whose answer changes from one call to the next on its own (they log the reads, or are files with times in them). */
 const UNSTABLE = (path: string) =>
-  path.endsWith(".zip") || ["/api/audit", "/api/api-keys", "/api/auth/me", "/api/backup"].includes(path);
+  path.endsWith(".zip") ||
+  path.endsWith(".pdf") ||
+  ["/api/audit", "/api/api-keys", "/api/auth/me", "/api/backup"].includes(path);
 
 async function mcp(method: string, params: unknown, key = A.key) {
   const res = await app.request("/mcp", {

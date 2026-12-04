@@ -249,6 +249,9 @@ describe("tax report", () => {
     await call("PUT", "/api/tax-years/2026", { mortgage_interest: 600, escrow_property_tax: 150, escrow_insurance: 0 });
     const t = await report();
     expect(t.use).toMatchObject({ rental_days: 45, personal_days: 5 });
+    // the day counts can't be typed over: an old client still sending an override changes nothing
+    await call("PUT", "/api/tax-years/2026", { rental_days_override: 40, personal_days_override: 1 });
+    expect((await report()).use).toMatchObject({ rental_days: 45, personal_days: 5 });
     expect(t.worksheet.lines).toHaveLength(24);
     expect(line(t, "Mortgage interest").indirect).toBe(600); // 1098 interest, not payments
     expect(line(t, "Insurance").indirect).toBe(300); // in full: nothing is split by rental days

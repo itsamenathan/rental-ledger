@@ -528,6 +528,7 @@ export const taxYears = sqliteTable(
     year: integer("year").notNull(),
     /** From Form 1098 */
     mortgageInterestCents: integer("mortgage_interest_cents"),
+    /** unused: the day counts now only come from occupancy. Kept so values saved earlier aren't lost */
     rentalDaysOverride: integer("rental_days_override"),
     personalDaysOverride: integer("personal_days_override"),
     /** Paid out of mortgage escrow, from the lender's year-end statement; added to the worksheet's own lines */

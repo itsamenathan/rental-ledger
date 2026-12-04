@@ -117,6 +117,12 @@ release. Add a tool name to select part of the graph. For example, run
   preparer zip also holds the sheet filled in (`server/services/worksheet-pdf.ts`): our own drawing of organizer sheet
   18 (never commit the preparer's blank PDF; the repo is public), with a notes page for what the boxes can't say.
   Boxes the app has no data for stay blank. Look at a rendered page (`pdftoppm`) after changing the layout.
+- Tax page (`src/pages/Reports.tsx`): the sheet's card (page 1 as `GET /api/reports/tax-worksheet.svg`, the PDF at
+  `tax-worksheet.pdf`, `?download=1` to save, and the preparer zip), "Before you file", then General information, which
+  holds everything the person fills in for the year (1098 and escrow, notes; one Save). Days rented and personal use
+  are only shown: they come from occupancy and can't be typed over (the old `tax_years` override columns are unused). "Mortgage check"
+  at the bottom only reads. The SVG is drawn by the PDF's own layout code (`worksheetSvg`, a stand-in page), so use
+  only `drawText`/`drawLine`/`drawRectangle` there, or teach the stand-in the new call.
 - Starter categories (`DEFAULT_CATEGORIES` in `server/seed.ts`) are the worksheet's lines (a test keeps them equal),
   each with a direct/indirect `default_allocation` that a new entry takes unless it names one
   (any entry can override it). Tests of ledger logic seed the fixed `TEST_CATEGORIES` (`server/test-categories.ts`)

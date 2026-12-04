@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { apiUrl } from "../portfolio.ts";
 import { Link } from "react-router";
 import { api, qs } from "../api.ts";
@@ -23,13 +23,12 @@ interface Inputs {
   mortgage_interest: number | null;
   escrow_property_tax: number | null;
   escrow_insurance: number | null;
-  rental_days_override: number | null;
-  personal_days_override: number | null;
   notes: string;
 }
 interface TaxReport {
   year: number;
-  property: { id: number; name: string; address: string };
+  property: { id: number; name: string; address: string; city: string; state: string; zip: string };
+  use: { rental_days: number; personal_days: number };
   inputs: Inputs;
   general: { label: string; value: string }[];
   income: { total: number; by_category: Line[]; by_payer: { payer: string; amount: number; count: number }[] };
@@ -69,13 +68,6 @@ export default function Reports() {
         <h1>Tax report</h1>
         <div className="head-actions">
           <YearSelect value={year} onChange={setYear} />
-          <a
-            className="btn primary"
-            href={apiUrl(`/api/reports/tax-package.zip${qs({ year, property_id: propertyId })}`)}
-            title="The filled rental worksheet (PDF), summary, tax CSV, all transactions and receipts for the year, in one zip"
-          >
-            Download for preparer
-          </a>
           <button className="btn" onClick={() => window.print()}>
             Print / PDF
           </button>
@@ -91,6 +83,8 @@ export default function Reports() {
             {r.property.address && <p>{r.property.address}</p>}
           </div>
 
+          <SheetCard r={r} />
+
           {r.checks.length > 0 && (
             <section className="card no-print-break">
               <h2>Before you file</h2>
@@ -103,10 +97,19 @@ export default function Reports() {
                     <span>
                       <strong>{LEVEL[c.level].label}: </strong>
                       {c.message}{" "}
-                      {c.ids && c.ids.length > 0 && (
+                      {(c.ids?.length || c.code === "missing_occupancy" || c.code === "calendar_nights_differ") && (
                         <Link className="no-print" to={scoped(checkLink(c.code, r.year))}>
                           Show
                         </Link>
+                      )}
+                      {canWrite && lenderField(c.code, r.inputs) && (
+                        <button
+                          type="button"
+                          className="link no-print"
+                          onClick={() => goToField(lenderField(c.code, r.inputs)!)}
+                        >
+                          Enter ↓
+                        </button>
                       )}
                     </span>
                   </li>
@@ -115,22 +118,13 @@ export default function Reports() {
             </section>
           )}
 
-          <section className="card">
-            <div className="section-head">
-              <h2>General information</h2>
-              <Link className="link small no-print" to={settingsPath}>
-                Property details
-              </Link>
-            </div>
-            <dl className="kv">
-              {r.general.map((g) => (
-                <Fragment key={g.label}>
-                  <dt>{g.label}</dt>
-                  <dd>{g.value}</dd>
-                </Fragment>
-              ))}
-            </dl>
-          </section>
+          <GeneralInfo
+            key={`${r.property.id}-${r.year}-${JSON.stringify(r.inputs)}`}
+            report={r}
+            settingsPath={settingsPath}
+            canWrite={canWrite}
+            onSaved={reload}
+          />
 
           <section className="card">
             <h2>Income</h2>
@@ -212,30 +206,7 @@ export default function Reports() {
             </section>
           )}
 
-          {(r.mortgage.payments_recorded > 0 || r.mortgage.interest_1098 != null) && (
-            <section className="card">
-              <h2>Mortgage</h2>
-              <dl className="kv">
-                <dt>
-                  Payments recorded
-                  {r.mortgage.categories.length > 0 && ` (${r.mortgage.categories.join(", ")})`}
-                </dt>
-                <dd>{money(r.mortgage.payments_recorded)}</dd>
-                <dt>Interest from Form 1098</dt>
-                <dd>{entered(r.mortgage.interest_1098)}</dd>
-                <dt>Property tax paid from escrow</dt>
-                <dd>{entered(r.mortgage.escrow_property_tax)}</dd>
-                <dt>Insurance paid from escrow</dt>
-                <dd>{entered(r.mortgage.escrow_insurance)}</dd>
-                {r.mortgage.remainder != null && (
-                  <>
-                    <dt>Rest of the payments (principal and other)</dt>
-                    <dd>{money(r.mortgage.remainder)}</dd>
-                  </>
-                )}
-              </dl>
-            </section>
-          )}
+          <MortgageCheck mortgage={r.mortgage} />
 
           {r.inputs.notes && (
             <section className="card print-only">
@@ -244,15 +215,6 @@ export default function Reports() {
             </section>
           )}
 
-          <TaxInputs
-            key={`${r.property.id}-${r.year}-${JSON.stringify(r.inputs)}`}
-            year={r.year}
-            propertyId={r.property.id}
-            inputs={r.inputs}
-            payments={r.mortgage.payments_recorded}
-            canWrite={canWrite}
-            onSaved={reload}
-          />
           <p className="disclaimer">{r.disclaimer}</p>
         </>
       )}
@@ -264,12 +226,141 @@ function checkLink(code: string, year: number) {
   const q: Record<string, string> = {
     needs_review: `/todo`,
     unallocated: `/transactions?year=${year}&kind=expense&allocation=none`,
+    missing_occupancy: `/occupancy?year=${year}`,
+    calendar_nights_differ: `/occupancy?year=${year}`,
     missing_receipts: `/transactions?year=${year}&needs_receipt=true`,
   };
   return q[code] ?? `/transactions?year=${year}`;
 }
 
-const entered = (n: number | null) => (n == null ? "Not entered" : money(n));
+type LenderKey = "mortgage_interest" | "escrow_property_tax" | "escrow_insurance";
+
+/** The box a "Before you file" item is waiting for. */
+function lenderField(code: string, inputs: Inputs): LenderKey | null {
+  if (code === "mortgage_interest") return "mortgage_interest";
+  if (code === "escrow") return inputs.escrow_property_tax == null ? "escrow_property_tax" : "escrow_insurance";
+  return null;
+}
+
+function goToField(key: keyof Inputs) {
+  const el = document.getElementById(`tax-${key}`);
+  el?.scrollIntoView({ block: "center" });
+  el?.focus({ preventScroll: true });
+}
+
+/** Changes when the sheet would, so its picture is fetched again. */
+const fingerprint = (r: TaxReport) =>
+  Array.from(JSON.stringify([r.general, r.income.total, r.worksheet, r.unallocated, r.inputs])).reduce(
+    (h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0,
+    0,
+  );
+
+/** The preparer's sheet, filled in: a look at it, the PDF, and the whole package. */
+function SheetCard({ r }: { r: TaxReport }) {
+  const query = { year: r.year, property_id: r.property.id };
+  const file = (name: string, extra: Record<string, number> = {}) =>
+    apiUrl(`/api/reports/${name}${qs({ ...query, ...extra })}`);
+  const view = file("tax-worksheet.pdf");
+  const picture = file("tax-worksheet.svg", { v: fingerprint(r) });
+  const missing: string[] = [];
+  if (r.mortgage.payments_recorded > 0 && r.mortgage.interest_1098 == null)
+    missing.push("The mortgage interest line is blank until you enter your 1098.");
+  if (r.unallocated.by_category.length > 0)
+    missing.push(`${money(r.unallocated.total)} of expenses not marked direct or indirect isn't on the sheet.`);
+  return (
+    <section className="card sheet-card no-print">
+      <a key={picture} className="sheet-thumb" href={view} target="_blank" rel="noopener">
+        <img
+          src={picture}
+          width={612}
+          height={792}
+          alt={`First page of the ${r.year} sheet`}
+          // no connection: leave the card to its buttons
+          onError={(e) => (e.currentTarget.parentElement!.hidden = true)}
+        />
+      </a>
+      <div>
+        <h2>Rental &amp; Royalty Income (Schedule E) {r.year}</h2>
+        {missing.length > 0 ? (
+          missing.map((m) => (
+            <p key={m} className="sheet-missing small">
+              {m}
+            </p>
+          ))
+        ) : (
+          <p className="muted small">Your preparer's sheet, filled in from your records.</p>
+        )}
+        <div className="head-actions">
+          <a className="btn primary" href={file("tax-worksheet.pdf", { download: 1 })}>
+            Download PDF
+          </a>
+          <a className="btn" href={view} target="_blank" rel="noopener">
+            View
+          </a>
+        </div>
+        <p className="muted small">
+          Sending everything?{" "}
+          <a className="link" href={file("tax-package.zip")}>
+            Download for preparer
+          </a>{" "}
+          (this sheet, a summary, CSVs and receipts).
+        </p>
+      </div>
+    </section>
+  );
+}
+
+/** What the 1098 and escrow amounts leave of the year's mortgage payments. */
+function MortgageCheck({ mortgage: m }: { mortgage: TaxReport["mortgage"] }) {
+  const lender = [m.interest_1098, m.escrow_property_tax, m.escrow_insurance];
+  if (!m.payments_recorded && lender.every((n) => n == null)) return null;
+  const unknown = m.payments_recorded > 0 && m.interest_1098 == null;
+  const parts = [
+    { key: 1, label: "1098 interest", amount: m.interest_1098 },
+    { key: 2, label: "Escrow property tax", amount: m.escrow_property_tax },
+    { key: 3, label: "Escrow insurance", amount: m.escrow_insurance },
+    { key: 4, label: "Principal and other", amount: m.remainder },
+  ];
+  // with the split unknown, only what has been typed is worth a column
+  const shown = parts.filter((p) => p.amount != null || (!unknown && p.key !== 4));
+  const drawn = (n: number | null) => n != null && n > 0;
+  return (
+    <section className="card">
+      <div className="section-head">
+        <h2>Mortgage check</h2>
+        <span>{m.payments_recorded ? `${money(m.payments_recorded)} paid` : "No payments recorded"}</span>
+      </div>
+      {unknown ? (
+        <div className="split-unknown">Enter the 1098 interest to see how the payments split.</div>
+      ) : (
+        m.payments_recorded > 0 && (
+          <div className="split-bar" aria-hidden="true">
+            {parts.map((p) =>
+              drawn(p.amount) ? (
+                <span key={p.key} className={`split-${p.key}`} style={{ flexGrow: p.amount! }} />
+              ) : null,
+            )}
+          </div>
+        )
+      )}
+      {shown.length > 0 && (
+        <dl className="split-key">
+          {shown.map((p) => (
+            <div key={p.key}>
+              <dt>
+                <span className={`swatch ${drawn(p.amount) ? `split-${p.key}` : "split-none"}`} aria-hidden="true" />
+                {p.label}
+              </dt>
+              <dd className={p.amount ? undefined : "muted"}>
+                {p.amount == null ? "Not entered" : p.amount === 0 ? "None" : money(p.amount)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </section>
+  );
+}
 
 function WorksheetRow({ row, year }: { row: Row; year: number }) {
   const scoped = useScopedPath();
@@ -332,83 +423,192 @@ function LineTable({
   );
 }
 
-function TaxInputs({
-  year,
-  propertyId,
-  inputs,
-  payments,
+/** A small "i" after a day count's name: where the number comes from, and the way there. */
+function FromOccupancy({ label, to, canWrite }: { label: string; to: string; canWrite: boolean }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  return (
+    <span className="no-print" ref={box}>
+      <button
+        type="button"
+        className="info-btn"
+        aria-label={`Where "${label}" comes from`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.75" fill="none" stroke="currentColor" strokeWidth="1.4" />
+          <path d="M8 7.25v4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          <circle cx="8" cy="4.9" r="1" fill="currentColor" />
+        </svg>
+      </button>
+      {open && (
+        <span className="row-pop info-pop" role="dialog" aria-label={label}>
+          <span>Counted from Occupancy{canWrite && ". Change it there"}.</span>
+          <Link className="link" to={to}>
+            Open Occupancy →
+          </Link>
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** The property and its days of use as the sheet has them, and under it what the person fills in for the year. */
+function GeneralInfo({
+  report: r,
+  settingsPath,
   canWrite,
   onSaved,
 }: {
-  year: number;
-  propertyId: number;
-  inputs: Inputs;
-  payments: number;
+  report: TaxReport;
+  settingsPath: string;
   canWrite: boolean;
   onSaved: () => void;
 }) {
+  const { inputs, use, property, year } = r;
   const text = (n: number | null) => n?.toString() ?? "";
   const [form, setForm] = useState({
     mortgage_interest: text(inputs.mortgage_interest),
     escrow_property_tax: text(inputs.escrow_property_tax),
     escrow_insurance: text(inputs.escrow_insurance),
-    rental_days_override: text(inputs.rental_days_override),
-    personal_days_override: text(inputs.personal_days_override),
   });
   const [notes, setNotes] = useState(inputs.notes);
   const toast = useToast();
+  const scoped = useScopedPath();
   const num = (s: string) => (s.trim() === "" ? null : Number(s.replace(/[$,]/g, "")));
-  const field = (key: keyof typeof form, label: string, placeholder = "", mode: "decimal" | "numeric" = "decimal") => (
-    <label>
-      {label}
-      <input
-        inputMode={mode}
-        value={form[key]}
-        onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-        disabled={!canWrite}
-        placeholder={placeholder}
-      />
-    </label>
-  );
+  const set = (key: keyof typeof form, value: string) => setForm((f) => ({ ...f, [key]: value }));
+  const hasMortgage =
+    r.mortgage.payments_recorded > 0 ||
+    [inputs.mortgage_interest, inputs.escrow_property_tax, inputs.escrow_insurance].some((n) => n != null);
   const save = async () => {
     try {
       await api(`tax-years/${year}`, {
         method: "PUT",
         json: {
-          property_id: propertyId,
+          property_id: property.id,
           ...Object.fromEntries(Object.entries(form).map(([k, v]) => [k, num(v)])),
           notes,
         },
       });
-      toast({ text: "Tax inputs saved", kind: "ok" });
+      toast({ text: "Saved", kind: "ok" });
       onSaved();
     } catch (e) {
       toast({ text: (e as Error).message, kind: "error" });
     }
   };
-  return (
-    <section className="card no-print">
-      <h2>{year} tax inputs</h2>
+
+  const cityLine = [property.city, [property.state, property.zip].filter(Boolean).join(" ")];
+  const about = [
+    ["Description of property", property.name],
+    ["Address", [property.address, ...cityLine].filter(Boolean).join(", ")],
+    ["Type of property", r.general.find((g) => g.label === "Type of property")?.value ?? ""],
+  ].filter(([, value]) => value);
+
+  const amount = (key: LenderKey, label: string, placeholder: string) => (
+    <label>
+      {label}
+      <input
+        id={`tax-${key}`}
+        inputMode="decimal"
+        className={r.mortgage.payments_recorded > 0 && form[key].trim() === "" ? "needed" : undefined}
+        value={form[key]}
+        onChange={(e) => set(key, e.target.value)}
+        placeholder={placeholder}
+      />
+    </label>
+  );
+  const lender = (
+    <>
       <div className="row-3">
-        {field("mortgage_interest", "Mortgage interest (Form 1098)", payments ? `Payments: ${money(payments)}` : "")}
-        {field("escrow_property_tax", "Property tax paid from escrow", "0 if none")}
-        {field("escrow_insurance", "Insurance paid from escrow", "0 if none")}
+        {amount("mortgage_interest", "Mortgage interest (Form 1098)", "Not entered")}
+        {amount("escrow_property_tax", "Property tax paid from escrow", "0 if none")}
+        {amount("escrow_insurance", "Insurance paid from escrow", "0 if none")}
       </div>
       <p className="muted small">
         From your lender's year-end statements. Don't also add entries for bills escrow paid, or they'd count twice.
       </p>
-      <div className="row-3">
-        {field("rental_days_override", "Days rented override", "From occupancy", "numeric")}
-        {field("personal_days_override", "Personal use days override", "From occupancy", "numeric")}
+    </>
+  );
+
+  return (
+    <section className="card">
+      <div className="section-head">
+        <h2>General information</h2>
+        <Link className="link small no-print" to={settingsPath}>
+          Property details
+        </Link>
       </div>
-      <label>
-        Notes for your preparer
-        <textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} disabled={!canWrite} />
-      </label>
-      {canWrite && (
-        <button className="btn primary" onClick={() => void save()}>
-          Save inputs
-        </button>
+      <dl className="kv">
+        {about.map(([label, value]) => (
+          <Fragment key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </Fragment>
+        ))}
+        {[
+          ["Days rented", use.rental_days],
+          ["Personal use days", use.personal_days],
+        ].map(([label, days]) => (
+          <Fragment key={label}>
+            <dt className="with-info">
+              {label}
+              <FromOccupancy label={String(label)} to={scoped(`/occupancy?year=${year}`)} canWrite={canWrite} />
+            </dt>
+            <dd>{days}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      {canWrite ? (
+        <form
+          className="tax-inputs no-print"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
+          {hasMortgage ? (
+            <>
+              <h3>From your lender</h3>
+              {lender}
+            </>
+          ) : (
+            <details>
+              <summary>Add mortgage or escrow amounts</summary>
+              {lender}
+            </details>
+          )}
+          <h3 id="tax-notes-label">Notes for your preparer</h3>
+          <textarea
+            rows={3}
+            aria-labelledby="tax-notes-label"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder={`Anything your preparer should know about ${year}`}
+          />
+          <div className="modal-actions">
+            <button className="btn primary">Save</button>
+          </div>
+        </form>
+      ) : (
+        inputs.notes && (
+          <div className="no-print">
+            <h3>Notes for your preparer</h3>
+            <p className="pre-wrap">{inputs.notes}</p>
+          </div>
+        )
       )}
     </section>
   );

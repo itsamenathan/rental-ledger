@@ -14,7 +14,8 @@ import * as cats from "../services/categories.ts";
 import * as receipts from "../services/receipts.ts";
 import { todoSummary } from "../services/todo.ts";
 import { createBackup, restoreBackup } from "../services/backup.ts";
-import { preparerPackage } from "../services/preparer.ts";
+import { preparerPackage, preparerWorksheet } from "../services/preparer.ts";
+import { worksheetSvg } from "../services/worksheet-pdf.ts";
 import { portfolioExport } from "../services/portfolio-export.ts";
 import { annotate, undoAudit } from "../services/undo.ts";
 import * as files from "../services/attachments.ts";
@@ -481,6 +482,27 @@ api.get("/reports/tax.csv", (c) => {
   const r = reports.taxReport(getDb(), queryYear(c), queryProperty(c));
   return csvResponse(c, reports.taxReportCsv(r), `tax-report-${r.year}.csv`);
 });
+
+// The filled worksheet alone: shown in the browser, or saved with ?download=1.
+api.get("/reports/tax-worksheet.pdf", async (c) => {
+  const w = await preparerWorksheet(getDb(), queryYear(c), queryProperty(c));
+  return c.body(new Uint8Array(w.data), 200, {
+    "Content-Type": "application/pdf",
+    "Content-Disposition": disposition(c.req.query("download") ? "attachment" : "inline", w.filename),
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-store",
+  });
+});
+
+// A picture of its first page, for the Tax page.
+api.get("/reports/tax-worksheet.svg", async (c) =>
+  c.body(await worksheetSvg(reports.taxReport(getDb(), queryYear(c), queryProperty(c))), 200, {
+    "Content-Type": "image/svg+xml; charset=utf-8",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    "Cache-Control": "no-store",
+  }),
+);
 
 // Everything for the tax preparer for one year: the filled worksheet, summary, tax CSV, transactions CSV, receipts.
 api.get("/reports/tax-package.zip", async (c) => {

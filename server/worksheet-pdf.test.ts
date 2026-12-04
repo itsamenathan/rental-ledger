@@ -30,13 +30,17 @@ async function call(method: string, path: string, body?: unknown) {
   return res;
 }
 
+const pageTexts = async (data: Uint8Array) => {
+  const { text } = await extractText(await getDocumentProxy(new Uint8Array(data)), { mergePages: false });
+  return text.map((page) => page.replace(/( \.(?!\d))+/g, " ").replace(/\s+/g, " "));
+};
+
 /** The text of each page of the worksheet in the preparer zip, without the dot leaders. */
 async function worksheet(year: number) {
   const zip = await call("GET", `/api/reports/tax-package.zip?year=${year}`);
   const entries = await unzip(Buffer.from(await zip.arrayBuffer()));
   const pdf = entries.find((e) => e.name === `Rental & Royalty Income (Schedule E) ${year}.pdf`)!;
-  const { text } = await extractText(await getDocumentProxy(new Uint8Array(pdf.data)), { mergePages: false });
-  return text.map((page) => page.replace(/( \.(?!\d))+/g, " ").replace(/\s+/g, " "));
+  return pageTexts(pdf.data);
 }
 
 beforeAll(async () => {
@@ -63,7 +67,17 @@ describe("mortgage payment categories", () => {
 
 describe("filled rental worksheet", () => {
   it("is the two-page sheet when there is nothing to add", async () => {
-    await call("PUT", "/api/tax-years/2025", { rental_days_override: 21, personal_days_override: 4 });
+    // every month saved, so there's no missing-occupancy note to add a page
+    await call(
+      "PUT",
+      "/api/occupancy",
+      Array.from({ length: 12 }, (_, i) => ({
+        month: `2025-${String(i + 1).padStart(2, "0")}`,
+        nights_booked: i ? 0 : 21,
+        owner_nights: i ? 0 : 4,
+        check_ins: 0,
+      })),
+    );
     await call("POST", "/api/transactions", { date: "2025-03-01", amount: -1234.5, category: "Insurance" });
     const pages = await worksheet(2025);
     expect(pages).toHaveLength(2);
@@ -138,5 +152,27 @@ describe("filled rental worksheet", () => {
     expect(notes).toContain("No occupancy data for 2026-01");
     for (const name of ["Cleaning", "Maintenance", "Furnishings", "Platform Fees", "Services", "Travel"])
       expect(`${direct} ${notes}`).toContain(name);
+  });
+});
+
+describe("the worksheet on its own", () => {
+  const get = (path: string) => call("GET", `/api/reports/${path}`);
+
+  it("is the PDF from the preparer zip, opened in the browser or downloaded", async () => {
+    const view = await get("tax-worksheet.pdf?year=2026");
+    expect(view.headers.get("content-type")).toBe("application/pdf");
+    expect(view.headers.get("content-disposition")).toMatch(/^inline; filename="Rental & Royalty Income/);
+    expect(await pageTexts(new Uint8Array(await view.arrayBuffer()))).toEqual(await worksheet(2026));
+    const saved = await get("tax-worksheet.pdf?year=2026&download=1");
+    expect(saved.headers.get("content-disposition")).toMatch(/^attachment; /);
+  });
+
+  it("has a picture of its first page, with the same text", async () => {
+    const res = await get("tax-worksheet.svg?year=2026");
+    expect(res.headers.get("content-type")).toContain("image/svg+xml");
+    const svg = await res.text();
+    expect(svg).toContain("Rental &amp; Royalty Income (Schedule E)");
+    expect(svg).toContain(">Cleaning and maintenance</text>");
+    expect(svg).toContain("$77.00 of expenses not marked direct or indirect");
   });
 });

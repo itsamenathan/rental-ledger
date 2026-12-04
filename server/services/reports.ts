@@ -574,8 +574,8 @@ export function taxReport(db: DB, year: number, propertyRef?: number | string) {
   // ---- rental and personal use ----
   const occ = occupancyTotals(db, year, propertyId);
   const ownerStaysInYear = listOwnerStays(db, { year, property_id: propertyId });
-  const rentalDays = inputs.rental_days_override ?? occ.nights_booked;
-  const personalDays = inputs.personal_days_override ?? occ.owner_nights;
+  const rentalDays = occ.nights_booked;
+  const personalDays = occ.owner_nights;
 
   // Expenses flagged for the preparer to decide on depreciation. Their amounts stay on the worksheet.
   const possibleDepreciation = db
@@ -670,7 +670,7 @@ export function taxReport(db: DB, year: number, propertyRef?: number | string) {
         .where(and(eq(o.propertyId, propertyId), eq(o.month, m)))
         .get(),
   );
-  if (missingMonths.length && inputs.rental_days_override == null)
+  if (missingMonths.length)
     checks.push({
       level: "warning",
       code: "missing_occupancy",
@@ -699,7 +699,7 @@ export function taxReport(db: DB, year: number, propertyRef?: number | string) {
   // are months the user kept ("Keep mine").
   const vsCalendar = compareOccupancyCalendar(db, { property_id: propertyId, year });
   const differ = vsCalendar.months.filter((m) => m.status === "differs" && !m.incomplete.length && !m.kept);
-  if (differ.length && inputs.rental_days_override == null) {
+  if (differ.length) {
     const detail = differ.map(
       (m) => `${monthShort(m.month)} ${m.calendar!.nights_booked} vs ${m.stored?.nights_booked ?? "none"}`,
     );
@@ -735,7 +735,6 @@ export function taxReport(db: DB, year: number, propertyRef?: number | string) {
     use: {
       rental_days: rentalDays,
       personal_days: personalDays,
-      source: inputs.rental_days_override != null || inputs.personal_days_override != null ? "override" : "occupancy",
       /** dated personal-use stays with nights in this year (first night → checkout day) */
       owner_stays: ownerStaysInYear.map((s) => ({
         start_date: s.start_date,

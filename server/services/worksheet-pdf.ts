@@ -1,7 +1,8 @@
 /**
  * The preparer's "Rental & Royalty Income (Schedule E)" sheet, filled in: our own drawing of its two pages (same
  * sections, lines and order), since the blank organizer is another company's file. A notes page follows when there is
- * something the boxes can't say. pdf-lib is imported lazily so server startup stays fast.
+ * something the boxes can't say. The first page can also be had as SVG (the Tax page's picture of it), drawn by the
+ * same code. pdf-lib is imported lazily so server startup stays fast.
  */
 import type { PDFFont, PDFPage } from "pdf-lib";
 import { PROPERTY_TYPES, WORKSHEET_LINES, type WorksheetLine } from "../worksheet.ts";
@@ -38,8 +39,11 @@ const usd = (n: number) => (n < 0 ? "-$" : "$") + amountText(Math.abs(n));
 const measure = (font: PDFFont, s: string, size: number) =>
   Array.from(s).reduce((w, c) => w + font.widthOfTextAtSize(c, size), 0);
 
+/** What a page is drawn on: a PDF page, or the SVG stand-in for one. */
+type Surface = Pick<PDFPage, "drawText" | "drawLine" | "drawRectangle">;
+
 /** One page, measured from the top. Every string is reduced to what the standard fonts can encode. */
-function pen(page: PDFPage, font: PDFFont, bold: PDFFont, ink: Ink) {
+function pen(page: Surface, font: PDFFont, bold: PDFFont, ink: Ink) {
   const known = new Set(font.getCharacterSet());
   const encodable = (s: string) => Array.from(s).every((c) => known.has(c.codePointAt(0)!));
   const clean = (s: string) =>
@@ -342,22 +346,79 @@ function wrap(s: string, font: PDFFont, size: number, width: number) {
   return lines;
 }
 
-export async function worksheetPdf(r: Report, today = new Date().toISOString().slice(0, 10)) {
+/** A new document with its fonts, and `sheet`, which frames a page drawn on whatever it's given. */
+async function setup(r: Report, today: string) {
   const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const ink: Ink = { black: rgb(0, 0, 0), grey: rgb(0.55, 0.55, 0.55) };
-  doc.setTitle(`Rental & Royalty Income (Schedule E) ${r.year} - ${r.property.name}`);
-
   const footer = `Prepared ${today} from the Rental Ledger`;
-  const sheet = (title: string, number: string) => {
-    const p = pen(doc.addPage([WIDTH, HEIGHT]), font, bold, ink);
+  const sheet = (surface: Surface, title: string, number: string) => {
+    const p = pen(surface, font, bold, ink);
     frame(p, r.year, title, number, r.property.name, footer);
     return p;
   };
+  return { doc, font, bold, sheet };
+}
+
+const FIRST_TITLE = "Rental & Royalty Income (Schedule E)";
+
+/** The warning at the foot of both worksheet pages when amounts are left off. */
+function warnGaps(p: Pen, r: Report) {
+  const missing = gaps(r);
+  if (missing) p.text(`${missing}. See the notes page.`, 306, 766, { size: 8, bold: true, align: "center", max: 530 });
+}
+
+const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const n2 = (n: number) => Math.round(n * 100) / 100;
+const paint = (c: unknown) => {
+  const { red, green, blue } = c as { red: number; green: number; blue: number };
+  return `rgb(${[red, green, blue].map((v) => Math.round(v * 255)).join(",")})`;
+};
+
+/** The first page of the worksheet as SVG. Text is stretched to the widths the PDF's fonts take. */
+export async function worksheetSvg(r: Report, today = new Date().toISOString().slice(0, 10)) {
+  const { bold, sheet } = await setup(r, today);
+  const out: string[] = [];
+  const surface: Surface = {
+    drawText(value, o = {}) {
+      if (!value) return;
+      const size = o.size!;
+      out.push(
+        `<text x="${n2(o.x!)}" y="${n2(HEIGHT - o.y!)}" font-size="${size}"${o.font === bold ? ' font-weight="bold"' : ""}` +
+          ` fill="${paint(o.color)}" textLength="${n2(measure(o.font!, value, size))}" lengthAdjust="spacingAndGlyphs"` +
+          ` xml:space="preserve">${xml(value)}</text>`,
+      );
+    },
+    drawLine(o) {
+      out.push(
+        `<line x1="${n2(o.start.x)}" y1="${n2(HEIGHT - o.start.y)}" x2="${n2(o.end.x)}" y2="${n2(HEIGHT - o.end.y)}"` +
+          ` stroke="${paint(o.color)}" stroke-width="${o.thickness}"/>`,
+      );
+    },
+    drawRectangle(o = {}) {
+      out.push(
+        `<rect x="${n2(o.x!)}" y="${n2(HEIGHT - o.y! - o.height!)}" width="${n2(o.width!)}" height="${n2(o.height!)}"` +
+          ` fill="none" stroke="${paint(o.borderColor)}" stroke-width="${o.borderWidth}"/>`,
+      );
+    },
+  };
+  const page = sheet(surface, FIRST_TITLE, "18");
+  generalPage(page, r, []);
+  warnGaps(page, r);
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${HEIGHT}" width="${WIDTH}" height="${HEIGHT}"` +
+    ` font-family="Helvetica, Arial, sans-serif"><rect width="100%" height="100%" fill="#fff"/>${out.join("")}</svg>`
+  );
+}
+
+export async function worksheetPdf(r: Report, today = new Date().toISOString().slice(0, 10)) {
+  const { doc, font, bold, sheet: framed } = await setup(r, today);
+  doc.setTitle(`${FIRST_TITLE} ${r.year} - ${r.property.name}`);
+  const sheet = (title: string, number: string) => framed(doc.addPage([WIDTH, HEIGHT]), title, number);
   const notes: string[] = [];
-  const first = sheet("Rental & Royalty Income (Schedule E)", "18");
+  const first = sheet(FIRST_TITLE, "18");
   generalPage(first, r, notes);
   const second = sheet("Rental & Royalty Income (Sch. E) (cont.)", "18 p2");
   personalUsePage(second, r, notes);
@@ -380,9 +441,6 @@ export async function worksheetPdf(r: Report, today = new Date().toISOString().s
       }
     }
   }
-  const missing = gaps(r);
-  if (missing)
-    for (const p of [first, second])
-      p.text(`${missing}. See the notes page.`, 306, 766, { size: 8, bold: true, align: "center", max: 530 });
+  for (const p of [first, second]) warnGaps(p, r);
   return doc.save();
 }
