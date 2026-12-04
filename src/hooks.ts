@@ -44,6 +44,8 @@ export const useSession = () => {
 
 export function useApi<T>(path: string | null) {
   const [data, setData] = useState<T | null>(null);
+  /** the path `data` was loaded from: until a new path's answer arrives, `data` is still the old one's */
+  const [dataPath, setDataPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const seq = useRef(0);
@@ -55,6 +57,7 @@ export function useApi<T>(path: string | null) {
       const d = await api<T>(path);
       if (n === seq.current) {
         setData(d);
+        setDataPath(path);
         setError(null);
       }
     } catch (e) {
@@ -66,7 +69,7 @@ export function useApi<T>(path: string | null) {
   useEffect(() => {
     void load();
   }, [load]);
-  return { data, error, loading, reload: load, setData };
+  return { data, dataPath, error, loading, reload: load, setData };
 }
 
 // ---------------- toasts ----------------

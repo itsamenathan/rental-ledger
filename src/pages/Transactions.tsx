@@ -72,7 +72,9 @@ export default function Transactions() {
   const offset = Number(params.get("offset") ?? 0);
   const sort = params.get("sort") ?? "date_desc";
   const query = qs({ ...filters, limit: PAGE, offset, sort, counts: "true" });
-  const { data, error, loading, reload } = useApi<TxList>(`transactions${query}`);
+  const { data, dataPath, error, loading, reload } = useApi<TxList>(`transactions${query}`);
+  // the order the rows on screen came in: while another order loads they're still the old one's
+  const shownSort = new URLSearchParams(dataPath?.split("?")[1] ?? "").get("sort") ?? sort;
 
   const moreActive = MORE_KEYS.filter((k) => params.get(k)).length;
   const [moreOpen, setMoreOpen] = useState(moreActive > 0);
@@ -142,7 +144,7 @@ export default function Transactions() {
     select: sel.ctx,
   };
   // in date order the page reads as months, each heading a link to that month's page
-  const groups = sort.startsWith("date_") ? byMonth(data?.items ?? []) : [{ ym: "", items: data?.items ?? [] }];
+  const groups = shownSort.startsWith("date_") ? byMonth(data?.items ?? []) : [{ ym: "", items: data?.items ?? [] }];
 
   return (
     <div className="page">
@@ -337,8 +339,8 @@ export default function Transactions() {
           {data && data.items.length === 0 ? (
             <p className="muted">No transactions match.</p>
           ) : (
-            groups.map((g) => (
-              <div key={g.ym || "all"} className="tx-group">
+            groups.map((g, i) => (
+              <div key={`${g.ym}-${i}`} className="tx-group">
                 {g.ym && (
                   <h3 className="group-title">
                     <Link to={scoped(`/months/${g.ym}`)}>{monthTitle(g.ym)} ›</Link>
