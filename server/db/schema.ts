@@ -10,7 +10,6 @@ import {
   index,
   integer,
   primaryKey,
-  real,
   sqliteTable,
   text,
   uniqueIndex,
@@ -165,13 +164,13 @@ export const properties = sqliteTable(
     /** Web address within the portfolio, from the name (server/slugs.ts): /<portfolio>/<slug>/… */
     slug: text("slug").notNull(),
     address: text("address").notNull().default(""),
-    /** YYYY-MM-DD */
-    placedInService: text("placed_in_service"),
-    /** Depreciable basis, excluding land */
-    buildingBasisCents: integer("building_basis_cents"),
-    recoveryYears: real("recovery_years").notNull().default(27.5),
     notes: text("notes").notNull().default(""),
     archived: integer("archived", { mode: "boolean" }).notNull().default(false),
+    /** City, state, ZIP and type of property for the tax worksheet; fields in ledger.ts */
+    worksheetDetails: text("worksheet_details", { mode: "json" })
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
     /** The state sales-tax account's Location ID for this property's quarterly return (services/state-tax.ts). */
     stateTaxLocationId: text("state_tax_location_id").notNull().default(""),
     createdAt: createdAt(),
@@ -196,7 +195,6 @@ export const categories = sqliteTable(
     name: text("name").notNull(),
     kind: text("kind", { enum: ["income", "expense"] }).notNull(),
     defaultAllocation: text("default_allocation", { enum: ["direct", "indirect"] }),
-    scheduleELine: text("schedule_e_line"),
     description: text("description").notNull().default(""),
     sortOrder: integer("sort_order").notNull().default(0),
     archived: integer("archived", { mode: "boolean" }).notNull().default(false),
@@ -532,6 +530,9 @@ export const taxYears = sqliteTable(
     mortgageInterestCents: integer("mortgage_interest_cents"),
     rentalDaysOverride: integer("rental_days_override"),
     personalDaysOverride: integer("personal_days_override"),
+    /** Paid out of mortgage escrow, from the lender's year-end statement; added to the worksheet's own lines */
+    escrowPropertyTaxCents: integer("escrow_property_tax_cents"),
+    escrowInsuranceCents: integer("escrow_insurance_cents"),
     notes: text("notes").notNull().default(""),
   },
   (t) => [primaryKey({ columns: [t.propertyId, t.year] })],

@@ -1,12 +1,21 @@
-import { and, asc, between, count, desc, eq, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, between, count, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import type { DB } from "../db.ts";
 import { categories, occupancy as occupancyTable, ownerStays, properties, transactions } from "../db/schema.ts";
 import { listOwnerStays, occupancyRows, type OccupancyRow } from "./owner-stays.ts";
 import { compareOccupancyCalendar } from "./occupancy-calendar.ts";
 import { needsReceipt } from "./receipts.ts";
-import { categoriesInPortfolio, getProperty, resolvePropertyId, SCHEDULE_E_LINES, txInPortfolio } from "./ledger.ts";
+import { categoriesInPortfolio, getProperty, resolvePropertyId, txInPortfolio, type Property } from "./ledger.ts";
 import { currentPortfolioId, propertyScope } from "../portfolio.ts";
-import { getTaxYear } from "./rental.ts";
+import { getTaxYear, type TaxYear } from "./rental.ts";
+import {
+  INSURANCE_LINE,
+  isMortgagePayments,
+  MORTGAGE_LINE,
+  PROPERTY_TYPES,
+  REAL_ESTATE_TAX_LINE,
+  worksheetLine,
+  WORKSHEET_LINES,
+} from "../worksheet.ts";
 import { monthChecklist } from "./recurring.ts";
 import { toCsv } from "./csv.ts";
 
@@ -403,23 +412,119 @@ export function categoryMonths(db: DB, year: number, propertyId?: number) {
 
 // ======================= tax report =======================
 
-/** MACRS straight-line, mid-month convention, for residential (27.5y) or nonresidential (39y) real property. */
-export function depreciationForYear(basis: number, placedInService: string, recoveryYears: number, year: number) {
-  const [py, pm] = placedInService.split("-").map(Number) as [number, number];
-  if (year < py) return { amount: 0, accumulated_before: 0 };
-  const annual = basis / recoveryYears;
-  const firstYearFraction = (12 - pm + 0.5) / 12;
-  const yearAmount = (y: number) => {
-    if (y < py) return 0;
-    if (y === py) return annual * firstYearFraction;
-    const elapsed = firstYearFraction + (y - py - 1); // full years before y, in years of depreciation
-    const remaining = recoveryYears - elapsed;
-    if (remaining <= 0) return 0;
-    return annual * Math.min(1, remaining);
+const usdText = (n: number) =>
+  (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** One expense line of the preparer's worksheet; amounts are full (never split by rental days), null = blank. */
+export interface WorksheetRow {
+  line: string;
+  /** the category to open, when exactly one makes up the line */
+  category_id: number | null;
+  direct: number | null;
+  indirect: number | null;
+  /** what's behind an amount, each about one column */
+  notes: { column: "direct" | "indirect"; text: string }[];
+}
+
+interface CategoryAmount {
+  category_id: number;
+  category: string;
+  amount: number;
+}
+
+/**
+ * The expense side of the worksheet. Each category goes on the line it's named after, the rest under "Other". The
+ * mortgage payment categories aren't copied: their line takes the Form 1098 interest, and what escrow paid is added
+ * to the real estate tax and insurance lines.
+ */
+function worksheetRows(
+  direct: CategoryAmount[],
+  indirect: CategoryAmount[],
+  inputs: TaxYear,
+  flagged: { category: string; allocation: string | null; amount: number }[],
+) {
+  const blank = (line: string): WorksheetRow => ({ line, category_id: null, direct: null, indirect: null, notes: [] });
+  const lines = new Map<string, WorksheetRow>(WORKSHEET_LINES.map((l) => [l, blank(l)]));
+  const other = new Map<string, WorksheetRow>();
+  const mortgageCategories = new Set<string>();
+  const rowFor = (category: string) => {
+    const line = worksheetLine(category);
+    if (line) return lines.get(line)!;
+    if (!other.has(category)) other.set(category, blank(category));
+    return other.get(category)!;
   };
-  let accumulated = 0;
-  for (let y = py; y < year; y++) accumulated += yearAmount(y);
-  return { amount: r2(yearAmount(year)), accumulated_before: r2(accumulated) };
+  const add = (row: WorksheetRow, column: "direct" | "indirect", amount: number) => {
+    row[column] = r2((row[column] ?? 0) + amount);
+  };
+  for (const [column, amounts] of [
+    ["direct", direct],
+    ["indirect", indirect],
+  ] as const) {
+    for (const x of amounts) {
+      if (isMortgagePayments({ name: x.category })) {
+        mortgageCategories.add(x.category);
+        continue;
+      }
+      const row = rowFor(x.category);
+      row.category_id = x.category_id;
+      add(row, column, x.amount);
+    }
+  }
+
+  const mortgage = lines.get(MORTGAGE_LINE)!;
+  if (inputs.mortgage_interest != null) {
+    add(mortgage, "indirect", inputs.mortgage_interest);
+    mortgage.notes.push({ column: "indirect", text: "Interest from Form 1098" });
+  }
+  for (const [line, amount] of [
+    [REAL_ESTATE_TAX_LINE, inputs.escrow_property_tax],
+    [INSURANCE_LINE, inputs.escrow_insurance],
+  ] as const) {
+    if (!amount) continue;
+    const row = lines.get(line)!;
+    add(row, "indirect", amount);
+    row.notes.push({ column: "indirect", text: `Includes ${usdText(amount)} paid from mortgage escrow` });
+  }
+
+  for (const column of ["direct", "indirect"] as const) {
+    const byRow = new Map<WorksheetRow, number>();
+    for (const f of flagged) {
+      if (f.allocation !== column || mortgageCategories.has(f.category)) continue;
+      const row = rowFor(f.category);
+      byRow.set(row, (byRow.get(row) ?? 0) + f.amount);
+    }
+    for (const [row, amount] of byRow)
+      row.notes.push({
+        column,
+        text: `${column === "direct" ? "Direct" : "Indirect"} includes ${usdText(amount)} flagged possibly depreciable`,
+      });
+  }
+
+  const all = [...lines.values(), ...other.values()];
+  const total = (column: "direct" | "indirect") => r2(all.reduce((a, x) => a + (x[column] ?? 0), 0));
+  return {
+    lines: [...lines.values()],
+    other: [...other.values()].sort((a, b) => a.line.localeCompare(b.line)),
+    totals: { direct: total("direct"), indirect: total("indirect") },
+    mortgage_categories: [...mortgageCategories].sort(),
+  };
+}
+
+/** The worksheet's "General information" and "Personal use" boxes, in its order; blank ones are left out. */
+function worksheetGeneral(p: Property, rentalDays: number, personalDays: number) {
+  const rows: [string, string | number | null | false][] = [
+    ["Description of property", p.name],
+    ["Street address", p.address],
+    ["City", p.city],
+    ["State", p.state],
+    ["ZIP code", p.zip],
+    ["Type of property", p.property_type != null && `${p.property_type} - ${PROPERTY_TYPES[p.property_type]}`],
+    ["Number of days rented", rentalDays],
+    ["Number of days personal use", personalDays],
+  ];
+  return rows
+    .filter(([, v]) => v !== null && v !== false && v !== "")
+    .map(([label, value]) => ({ label, value: String(value) }));
 }
 
 export function taxReport(db: DB, year: number, propertyRef?: number | string) {
@@ -435,7 +540,6 @@ export function taxReport(db: DB, year: number, propertyRef?: number | string) {
       .select({
         category_id: c.id,
         category: c.name,
-        schedule_e_line: c.scheduleELine,
         amount: sql<number>`${negate ? sql`-` : sql``}sum(${t.amountCents}) / 100.0`.mapWith(Number),
         count: count(),
       })
@@ -449,7 +553,10 @@ export function taxReport(db: DB, year: number, propertyRef?: number | string) {
   const income = grouped(isIncome);
   const direct = grouped(and(isExpense, eq(t.allocation, "direct")), true);
   const indirect = grouped(and(isExpense, eq(t.allocation, "indirect")), true);
-  const unallocated = grouped(and(isExpense, isNull(t.allocation)), true);
+  const unmarked = grouped(and(isExpense, isNull(t.allocation)), true);
+  const isMortgage = (l: (typeof unmarked)[number]) => isMortgagePayments({ name: l.category });
+  // mortgage payments are never copied onto the sheet, so unmarked ones aren't missing from it
+  const unallocated = unmarked.filter((l) => !isMortgage(l));
   const sum = (xs: { amount: number }[]) => r2(xs.reduce((a, x) => a + x.amount, 0));
 
   const payer = sql<string>`CASE WHEN ${t.vendor} = '' THEN '(unspecified)' ELSE ${t.vendor} END`;
@@ -464,84 +571,51 @@ export function taxReport(db: DB, year: number, propertyRef?: number | string) {
     .all()
     .map((r) => ({ ...r, amount: r.amount / 100 }));
 
-  // ---- rental vs personal use (IRS Pub 527) ----
+  // ---- rental and personal use ----
   const occ = occupancyTotals(db, year, propertyId);
   const ownerStaysInYear = listOwnerStays(db, { year, property_id: propertyId });
   const rentalDays = inputs.rental_days_override ?? occ.nights_booked;
   const personalDays = inputs.personal_days_override ?? occ.owner_nights;
-  const usedDays = rentalDays + personalDays;
-  const rentalPct = usedDays > 0 ? rentalDays / usedDays : 1;
 
-  // ---- mortgage interest ----
-  const mortgagePaid = sum(indirect.concat(direct).filter((l) => l.schedule_e_line === "12"));
-  const useInterest = inputs.mortgage_interest != null;
-
-  // ---- Schedule E lines ----
-  const lines = new Map<
-    string,
-    { line: string; label: string; direct: number; indirect: number; indirect_allocated: number }
-  >();
-  const lineFor = (code: string | null) => {
-    const key = code ?? "19";
-    if (!lines.has(key))
-      lines.set(key, {
-        line: key,
-        label: SCHEDULE_E_LINES[key] ?? "Other",
-        direct: 0,
-        indirect: 0,
-        indirect_allocated: 0,
-      });
-    return lines.get(key)!;
-  };
-  for (const l of direct) {
-    if (useInterest && l.schedule_e_line === "12") continue;
-    lineFor(l.schedule_e_line).direct += l.amount;
-  }
-  for (const l of indirect) {
-    if (useInterest && l.schedule_e_line === "12") continue;
-    lineFor(l.schedule_e_line).indirect += l.amount;
-  }
-  if (useInterest) lineFor("12").indirect += inputs.mortgage_interest!;
-
-  // depreciation
-  let depreciation: null | {
-    basis: number;
-    placed_in_service: string;
-    recovery_years: number;
-    full_year: number;
-    accumulated_before: number;
-    allocated: number;
-  } = null;
-  if (property.building_basis && property.placed_in_service) {
-    const d = depreciationForYear(property.building_basis, property.placed_in_service, property.recovery_years, year);
-    depreciation = {
-      basis: property.building_basis,
-      placed_in_service: property.placed_in_service,
-      recovery_years: property.recovery_years,
-      full_year: d.amount,
-      accumulated_before: d.accumulated_before,
-      allocated: r2(d.amount * rentalPct),
-    };
-    if (d.amount) lineFor("18").indirect += d.amount;
-  }
-
-  const scheduleE = [...lines.values()]
-    .map((l) => {
-      const indirectAllocated = r2(l.indirect * rentalPct);
-      return {
-        ...l,
-        direct: r2(l.direct),
-        indirect: r2(l.indirect),
-        indirect_allocated: indirectAllocated,
-        total: r2(l.direct + indirectAllocated),
-      };
+  // Expenses flagged for the preparer to decide on depreciation. Their amounts stay on the worksheet.
+  const possibleDepreciation = db
+    .select({
+      id: t.id,
+      date: t.date,
+      vendor: t.vendor,
+      description: t.description,
+      category: c.name,
+      allocation: t.allocation,
+      amount: sql<number>`-${t.amountCents} / 100.0`,
+      note: t.depreciationNote,
     })
-    .sort((a, b) => Number(a.line) - Number(b.line));
+    .from(t)
+    .innerJoin(c, eq(c.id, t.categoryId))
+    .where(and(live, isExpense, eq(t.possibleDepreciation, true)))
+    .orderBy(t.date, t.id)
+    .all();
 
-  const grossIncome = sum(income);
-  const directTotal = sum(direct);
-  const indirectTotal = sum(indirect);
-  const totalDeductible = r2(scheduleE.reduce((a, l) => a + l.total, 0));
+  const { mortgage_categories: mortgageCategories, ...worksheet } = worksheetRows(
+    direct,
+    indirect,
+    inputs,
+    possibleDepreciation,
+  );
+
+  // ---- mortgage ----
+  const paid = sum(direct.concat(indirect, unmarked).filter(isMortgage));
+  const mortgage = {
+    payments_recorded: paid,
+    categories: mortgageCategories,
+    interest_1098: inputs.mortgage_interest,
+    escrow_property_tax: inputs.escrow_property_tax,
+    escrow_insurance: inputs.escrow_insurance,
+    /** payments less interest and escrow: principal and anything else; null until the interest is entered */
+    remainder:
+      paid && inputs.mortgage_interest != null
+        ? r2(paid - inputs.mortgage_interest - (inputs.escrow_property_tax ?? 0) - (inputs.escrow_insurance ?? 0))
+        : null,
+  };
 
   // ---- checks ----
   const checks: { level: "error" | "warning" | "info"; code: string; message: string; ids?: number[] }[] = [];
@@ -562,12 +636,21 @@ export function taxReport(db: DB, year: number, propertyRef?: number | string) {
       message: `${review.length} transaction(s) are flagged for review.`,
       ids: review,
     });
-  const unalloc = idsWhere(and(isExpense, isNull(t.allocation)));
+  const unalloc = idsWhere(
+    and(
+      isExpense,
+      isNull(t.allocation),
+      inArray(
+        c.id,
+        unallocated.map((l) => l.category_id),
+      ),
+    ),
+  );
   if (unalloc.length)
     checks.push({
       level: "error",
       code: "unallocated",
-      message: `${unalloc.length} expense(s) are not marked direct or indirect and are excluded from the totals below.`,
+      message: `${unalloc.length} expense(s) are not marked direct or indirect, so they are not on the worksheet.`,
       ids: unalloc,
     });
   const noReceipt = idsWhere(needsReceipt());
@@ -593,23 +676,23 @@ export function taxReport(db: DB, year: number, propertyRef?: number | string) {
       code: "missing_occupancy",
       message: `No occupancy data for ${missingMonths.join(", ")}. Rental/personal day counts may be incomplete.`,
     });
-  if (mortgagePaid && !useInterest)
+  if (paid && inputs.mortgage_interest == null)
     checks.push({
-      level: "warning",
+      level: "error",
       code: "mortgage_interest",
-      message: `Mortgage payments of $${mortgagePaid.toLocaleString()} include principal (and possibly escrow), which is not deductible. Enter the Form 1098 interest for ${year} so the report uses interest only.`,
+      message: `Mortgage payments of ${usdText(paid)} are recorded. The worksheet takes the interest from Form 1098, so its mortgage interest line is blank until you enter it for ${year}.`,
     });
-  if (personalDays > Math.max(14, rentalDays * 0.1))
+  if (paid && (inputs.escrow_property_tax == null || inputs.escrow_insurance == null))
     checks.push({
       level: "warning",
-      code: "personal_use",
-      message: `Personal use (${personalDays} days) exceeds the greater of 14 days or 10% of rental days (${Math.max(14, Math.floor(rentalDays * 0.1))}). The property counts as a residence; deductions may be limited to rental income (IRC §280A, Pub 527 Worksheet 5-1).`,
+      code: "escrow",
+      message: `Enter the property tax and insurance paid from mortgage escrow in ${year} (0 if none), so they reach their own worksheet lines.`,
     });
-  if (rentalDays > 0 && rentalDays < 15)
+  if (mortgage.remainder != null && mortgage.remainder < 0)
     checks.push({
-      level: "info",
-      code: "under_15_days",
-      message: "Rented fewer than 15 days: rental income may be excludable and expenses not deductible (IRC §280A(g)).",
+      level: "warning",
+      code: "mortgage_short",
+      message: `The 1098 interest and escrow amounts add up to ${usdText(-mortgage.remainder)} more than the mortgage payments recorded for ${year}. A payment may be missing, or an amount mistyped.`,
     });
   // Before you file: the calendar's guest nights disagree with the saved ones (informational, not on the To do
   // list). Months where a connected calendar doesn't reach back are left out: their stays may just be missing; so
@@ -626,39 +709,6 @@ export function taxReport(db: DB, year: number, propertyRef?: number | string) {
       message: `Before you file: the booking calendar's guest nights differ from the saved occupancy in ${differ.length} month(s) (calendar vs saved: ${detail.join(", ")}). Review them on the Occupancy page; direct bookings that aren't on the calendar are a good reason to keep yours.`,
     });
   }
-  if (occ.avg_stay != null && occ.avg_stay <= 7)
-    checks.push({
-      level: "info",
-      code: "short_term",
-      message: `Average guest stay is ${occ.avg_stay} nights (7 or fewer). Under the passive activity rules this is generally not a "rental activity"; material participation may allow losses to offset other income, and substantial services could make it Schedule C. Confirm treatment with your preparer.`,
-    });
-  const bigFurnishing = idsWhere(
-    and(isExpense, sql`${t.amountCents} <= -250000`, sql`${c.scheduleELine} IN ('15','19','14')`),
-  );
-  if (bigFurnishing.length)
-    checks.push({
-      level: "info",
-      code: "capitalize",
-      message: `${bigFurnishing.length} expense(s) are $2,500 or more. Items over the de minimis safe-harbor limit, and improvements (vs. repairs), may need to be depreciated instead of expensed.`,
-      ids: bigFurnishing,
-    });
-  // Expenses flagged for the preparer to decide on depreciation. Their amounts stay in the totals above.
-  const possibleDepreciation = db
-    .select({
-      id: t.id,
-      date: t.date,
-      vendor: t.vendor,
-      description: t.description,
-      category: c.name,
-      allocation: t.allocation,
-      amount: sql<number>`-${t.amountCents} / 100.0`,
-      note: t.depreciationNote,
-    })
-    .from(t)
-    .innerJoin(c, eq(c.id, t.categoryId))
-    .where(and(live, isExpense, eq(t.possibleDepreciation, true)))
-    .orderBy(t.date, t.id)
-    .all();
   if (possibleDepreciation.length)
     checks.push({
       level: "info",
@@ -666,30 +716,26 @@ export function taxReport(db: DB, year: number, propertyRef?: number | string) {
       message: `${possibleDepreciation.length} expense(s) are flagged as possibly depreciable. Their amounts are still in the totals; the preparer decides whether to depreciate them.`,
       ids: possibleDepreciation.map((r) => r.id),
     });
-  if (!depreciation)
+  if (worksheet.other.length)
     checks.push({
       level: "info",
-      code: "no_depreciation",
-      message: "Set the property's building basis and placed-in-service date to estimate depreciation (line 18).",
+      code: "other_categories",
+      message: `Listed under "Other": ${worksheet.other.map((x) => x.line).join(", ")}. To put a category on one of the worksheet's lines, give it that line's name.`,
     });
 
   return {
     year,
-    property: { id: property.id, name: property.name, address: property.address },
+    property,
     inputs,
-    income: { total: grossIncome, by_category: income, by_payer: incomeByPayer },
-    expenses: {
-      direct: { total: directTotal, by_category: direct },
-      indirect: { total: indirectTotal, by_category: indirect },
-      unallocated: { total: sum(unallocated), by_category: unallocated },
-    },
+    general: worksheetGeneral(property, rentalDays, personalDays),
+    income: { total: sum(income), by_category: income, by_payer: incomeByPayer },
+    worksheet,
+    /** Expenses not marked direct or indirect: left off the worksheet */
+    unallocated: { total: sum(unallocated), by_category: unallocated },
     use: {
       rental_days: rentalDays,
       personal_days: personalDays,
-      rental_pct: pct(rentalPct),
       source: inputs.rental_days_override != null || inputs.personal_days_override != null ? "override" : "occupancy",
-      nights_available: occ.nights_available,
-      check_ins: occ.check_ins,
       /** dated personal-use stays with nights in this year (first night → checkout day) */
       owner_stays: ownerStaysInYear.map((s) => ({
         start_date: s.start_date,
@@ -697,68 +743,41 @@ export function taxReport(db: DB, year: number, propertyRef?: number | string) {
         nights_in_year: s.nights_in_year,
         kind: s.kind,
       })),
-      avg_stay: occ.avg_stay,
     },
-    allocation: {
-      indirect_total: indirectTotal,
-      indirect_deductible: r2(indirectTotal * rentalPct),
-      indirect_personal: r2(indirectTotal * (1 - rentalPct)),
-    },
-    mortgage: { payments_recorded: mortgagePaid, interest_1098: inputs.mortgage_interest },
-    depreciation,
-    /** Expenses flagged as possibly depreciable (preparer to decide); amounts are included in the totals */
+    mortgage,
+    /** Expenses flagged as possibly depreciable (preparer to decide); amounts are included on the worksheet */
     possible_depreciation: possibleDepreciation,
-    schedule_e: scheduleE,
-    totals: {
-      gross_income: grossIncome,
-      direct_expenses: directTotal,
-      indirect_expenses: indirectTotal,
-      deductible_expenses: totalDeductible,
-      net: r2(grossIncome - totalDeductible),
-    },
     checks,
-    disclaimer:
-      "Estimates for organizing records. Allocation uses rental days ÷ (rental + personal days) per IRS Pub 527. Confirm figures and treatment with a tax professional.",
+    disclaimer: "Figures gathered from your records for your tax preparer, who decides the tax treatment.",
   };
 }
 
-/** The tax report as a flat CSV (section, item, amount, notes) for the preparer. */
+/** The tax report as a flat CSV for the preparer: the worksheet's boxes, in its order. */
 export function taxReportCsv(r: ReturnType<typeof taxReport>) {
   const rows: Record<string, unknown>[] = [];
-  const push = (section: string, item: string, amount: number | null, extra = "") =>
-    rows.push({ section, item, amount, notes: extra });
-  push("Summary", "Property", null, r.property.name);
-  push("Summary", "Tax year", r.year);
-  push("Summary", "Rental days", r.use.rental_days);
-  push("Summary", "Personal days", r.use.personal_days);
-  push("Summary", "Rental use %", Math.round(r.use.rental_pct * 10000) / 100);
-  for (const l of r.income.by_category) push("Income", l.category, l.amount, `${l.count} transactions`);
-  for (const l of r.income.by_payer) push("Income by payer", l.payer, l.amount, `${l.count} payouts`);
-  for (const l of r.expenses.direct.by_category)
-    push("Direct expenses", l.category, l.amount, `Sch E line ${l.schedule_e_line ?? "19"}`);
-  push("Direct expenses", "Total", r.expenses.direct.total);
-  for (const l of r.expenses.indirect.by_category)
-    push("Indirect expenses", l.category, l.amount, `Sch E line ${l.schedule_e_line ?? "19"}`);
-  push("Indirect expenses", "Total", r.expenses.indirect.total);
-  push("Indirect expenses", "Deductible (× rental use %)", r.allocation.indirect_deductible);
-  for (const l of r.expenses.unallocated.by_category) push("Unallocated expenses", l.category, l.amount);
+  const push = (section: string, item: string, values: Record<string, unknown> = {}) =>
+    rows.push({ section, item, ...values });
+  push("General information", "Tax year", { notes: r.year });
+  for (const g of r.general) push("General information", g.label, { notes: g.value });
+  push("Income", "Rents received", { amount: r.income.total });
+  for (const l of r.income.by_category)
+    push("Income by category", l.category, { amount: l.amount, notes: `${l.count} transactions` });
+  for (const l of r.income.by_payer)
+    push("Income by payer", l.payer, { amount: l.amount, notes: `${l.count} payouts` });
+  for (const [section, list] of [
+    ["Expenses", r.worksheet.lines],
+    ["Other expenses", r.worksheet.other],
+  ] as const)
+    for (const l of list)
+      push(section, l.line, { direct: l.direct, indirect: l.indirect, notes: l.notes.map((n) => n.text).join("; ") });
+  push("Expenses", "Total", r.worksheet.totals);
+  for (const l of r.unallocated.by_category) push("Not marked direct or indirect", l.category, { amount: l.amount });
   for (const e of r.possible_depreciation)
-    push(
-      "Possibly depreciable (preparer to decide)",
-      `${e.description || e.vendor || e.category} (#${e.id})`,
-      e.amount,
-      [e.date, e.category, e.allocation ?? "unallocated", e.note].filter(Boolean).join("; "),
-    );
-  for (const l of r.schedule_e)
-    push(
-      "Schedule E",
-      `Line ${l.line} ${l.label}`,
-      l.total,
-      `direct ${l.direct}; indirect ${l.indirect} → ${l.indirect_allocated}`,
-    );
-  push("Totals", "Gross income", r.totals.gross_income);
-  push("Totals", "Deductible expenses", r.totals.deductible_expenses);
-  push("Totals", "Net", r.totals.net);
-  for (const ch of r.checks) push("Checks", ch.code, null, ch.message);
-  return toCsv(rows, ["section", "item", "amount", "notes"]);
+    push("Possibly depreciable (preparer to decide)", `${e.description || e.vendor || e.category} (#${e.id})`, {
+      amount: e.amount,
+      notes: [e.date, e.category, e.allocation ?? "unallocated", e.note].filter(Boolean).join("; "),
+    });
+  if (r.inputs.notes) push("Notes from the owner", "Notes", { notes: r.inputs.notes });
+  for (const ch of r.checks) push("Checks", ch.code, { notes: ch.message });
+  return toCsv(rows, ["section", "item", "amount", "direct", "indirect", "notes"]);
 }

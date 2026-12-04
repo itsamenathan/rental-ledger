@@ -582,9 +582,11 @@ function generateSecond(today: Date) {
   return {
     property: {
       name: "Pine Ridge Cabin",
-      address: "48 Sample Road, Lakeview",
-      placed_in_service: `${ty - 1}-01-01`,
-      building_basis: 185000,
+      address: "48 Sample Road",
+      city: "Lakeview",
+      state: "CO",
+      zip: "00000",
+      property_type: 3,
     },
     rows: rows.sort((a, b) => a.date.localeCompare(b.date)),
     occupancy,
@@ -757,9 +759,11 @@ async function reset() {
   const property = ledger.createProperty(db, null, {
     name: "Harbor View Cottage",
     slug: "harbor-view",
-    address: "12 Example Lane, Springfield",
-    placed_in_service: "2021-05-01",
-    building_basis: 310000,
+    address: "12 Example Lane",
+    city: "Springfield",
+    state: "CO",
+    zip: "00000",
+    property_type: 3,
   });
   seedDefaults(db);
 
@@ -803,7 +807,14 @@ async function reset() {
     for (const o of data.ownerStays.filter((x) => x.end < `${today.getUTCFullYear()}-01-01`))
       addOwnerStay(db, admin, { property_id: property.id, start_date: o.start, end_date: o.end, kind: "owner" });
     for (const year of data.years.slice(0, 2)) {
-      rental.setTaxYear(db, admin, { property_id: property.id, year, mortgage_interest: 11240.55 - (year % 10) * 180 });
+      rental.setTaxYear(db, admin, {
+        property_id: property.id,
+        year,
+        mortgage_interest: 11240.55 - (year % 10) * 180,
+        // Property tax is paid directly (entries above); escrow pays a flood policy that has no entry of its own.
+        escrow_property_tax: 0,
+        escrow_insurance: 612.4,
+      });
     }
 
     // The second property: its own entries, occupancy, Airbnb calendar and tax year.

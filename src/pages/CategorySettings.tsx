@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { api, type Category, type ReceiptExclusion } from "../api.ts";
 import { useApi, usePersistentState, useSession, useToast, useScopedPath } from "../hooks.ts";
 import { Modal } from "../lib.tsx";
+import { isMortgagePayments, worksheetLine } from "../../server/worksheet.ts";
 
 type Policy = Category["receipt_policy"];
 interface Sub {
@@ -246,8 +247,8 @@ const allocationText = (v: Allocation) =>
   v === "direct" ? "Direct (rental only)" : v === "indirect" ? "Indirect (whole property)" : "Ask each time";
 
 /**
- * Whether a category's entries are direct (only the rental, deducted in full) or indirect (the whole property, split
- * by rental days). It's the default for new entries; one entry can still be set the other way.
+ * Whether a category's entries are direct (only the rental) or indirect (the whole property, which the preparer
+ * splits). It's the default for new entries; one entry can still be set the other way.
  */
 function AllocationControl({
   label,
@@ -524,7 +525,6 @@ function NewCategory({ onClose, onCreated }: { onClose: () => void; onCreated: (
           name,
           kind,
           default_allocation: kind === "income" ? null : allocation,
-          schedule_e_line: kind === "income" ? "3" : "19",
         },
       });
       toast({ text: `Added ${name}`, kind: "ok" });
@@ -549,8 +549,7 @@ function NewCategory({ onClose, onCreated }: { onClose: () => void; onCreated: (
         </div>
         {kind === "expense" && <TaxChoice value={allocation} onChange={setAllocation} />}
         <p className="muted small">
-          You can set the Schedule E line later; it defaults to "Other". Add subcategories in the list once it's
-          created.
+          {kind === "expense" && `${worksheetPlace({ name, kind })} `}Add subcategories in the list once it's created.
         </p>
         <div className="form-actions">
           <span className="spacer" />
@@ -559,6 +558,16 @@ function NewCategory({ onClose, onCreated }: { onClose: () => void; onCreated: (
       </form>
     </Modal>
   );
+}
+
+/** Where a category lands on the tax preparer's worksheet (server/worksheet.ts): by its name. */
+function worksheetPlace(c: { name: string; kind: string }) {
+  if (c.kind === "income") return "Tax worksheet: counted in rents received.";
+  if (isMortgagePayments(c)) return "Tax worksheet: mortgage payments, replaced by the Form 1098 interest and escrow.";
+  const line = worksheetLine(c.name);
+  return line
+    ? `Tax worksheet: the "${line}" line.`
+    : 'Tax worksheet: listed under "Other". Name it after a worksheet line to put it there.';
 }
 
 function TaxChoice({
@@ -573,11 +582,11 @@ function TaxChoice({
       <legend>Who is it for?</legend>
       <label className="check">
         <input type="radio" checked={value === "direct"} onChange={() => onChange("direct")} />
-        Only the rental (direct, deducted in full)
+        Only the rental (direct)
       </label>
       <label className="check">
         <input type="radio" checked={value === "indirect"} onChange={() => onChange("indirect")} />
-        The whole property (indirect, split by rental days)
+        The whole property (indirect, your preparer splits it)
       </label>
     </fieldset>
   );
@@ -597,7 +606,7 @@ function CategoryPanel({
   onChanged: () => Promise<void>;
 }) {
   const scoped = useScopedPath();
-  const { overview, user } = useSession();
+  const { user } = useSession();
   const toast = useToast();
   const [name, setName] = useState(c.name);
   const [newSub, setNewSub] = useState("");
@@ -605,7 +614,6 @@ function CategoryPanel({
   const [deleting, setDeleting] = useState(false);
   const count = info?.count ?? 0;
   const subs = info?.subcategories ?? [];
-  const lines = overview.schedule_e_lines;
   const taxSummary =
     "Tax settings: " +
     [
@@ -615,7 +623,7 @@ function CategoryPanel({
           : c.default_allocation === "indirect"
             ? "indirect"
             : "ask each time"),
-      c.schedule_e_line && `Schedule E line ${c.schedule_e_line} (${lines[c.schedule_e_line]})`,
+      worksheetPlace(c),
     ]
       .filter(Boolean)
       .join(" · ");
@@ -694,20 +702,7 @@ function CategoryPanel({
               onChange={(v) => void patch({ default_allocation: v }, "Tax treatment updated")}
             />
           )}
-          <label>
-            Schedule E line
-            <select
-              value={c.schedule_e_line ?? ""}
-              onChange={(e) => void patch({ schedule_e_line: e.target.value || null }, "Schedule E line updated")}
-            >
-              <option value="">—</option>
-              {Object.entries(lines).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {k} · {v}
-                </option>
-              ))}
-            </select>
-          </label>
+          <p className="muted small">{worksheetPlace(c)}</p>
           {c.kind === "expense" && (
             <p className="muted small">
               The tax choice is the default for new entries; existing entries keep whatever they have.

@@ -223,6 +223,9 @@ importers:
       openid-client:
         specifier: ^6.8.9
         version: 6.8.9
+      pdf-lib:
+        specifier: ^1.17.1
+        version: 1.17.1
       pino:
         specifier: ^10.4.0
         version: 10.4.0
@@ -263,9 +266,6 @@ importers:
       drizzle-kit:
         specifier: 0.31.11
         version: 0.31.11
-      pdf-lib:
-        specifier: ^1.17.1
-        version: 1.17.1
       tesseract.js:
         specifier: ^7.0.0
         version: 7.0.0

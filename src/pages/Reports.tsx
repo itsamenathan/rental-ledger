@@ -1,62 +1,47 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { apiUrl } from "../portfolio.ts";
 import { Link } from "react-router";
 import { api, qs } from "../api.ts";
-import { money, percent, THIS_YEAR } from "../format.ts";
+import { money, THIS_YEAR } from "../format.ts";
 import { useApi, usePersistentState, useSession, useToast, useScopedPath, useProperty } from "../hooks.ts";
 import { YearSelect } from "../lib.tsx";
 
 interface Line {
   category_id: number;
   category: string;
-  schedule_e_line: string | null;
   amount: number;
   count: number;
+}
+interface Row {
+  line: string;
+  category_id: number | null;
+  direct: number | null;
+  indirect: number | null;
+  notes: { column: "direct" | "indirect"; text: string }[];
+}
+interface Inputs {
+  mortgage_interest: number | null;
+  escrow_property_tax: number | null;
+  escrow_insurance: number | null;
+  rental_days_override: number | null;
+  personal_days_override: number | null;
+  notes: string;
 }
 interface TaxReport {
   year: number;
   property: { id: number; name: string; address: string };
-  inputs: {
-    mortgage_interest: number | null;
-    rental_days_override: number | null;
-    personal_days_override: number | null;
-    notes: string;
-  };
+  inputs: Inputs;
+  general: { label: string; value: string }[];
   income: { total: number; by_category: Line[]; by_payer: { payer: string; amount: number; count: number }[] };
-  expenses: Record<"direct" | "indirect" | "unallocated", { total: number; by_category: Line[] }>;
-  use: {
-    rental_days: number;
-    personal_days: number;
-    rental_pct: number;
-    source: string;
-    nights_available: number;
-    check_ins: number;
-    avg_stay: number | null;
-  };
-  allocation: { indirect_total: number; indirect_deductible: number; indirect_personal: number };
-  mortgage: { payments_recorded: number; interest_1098: number | null };
-  depreciation: null | {
-    basis: number;
-    placed_in_service: string;
-    recovery_years: number;
-    full_year: number;
-    accumulated_before: number;
-    allocated: number;
-  };
-  schedule_e: {
-    line: string;
-    label: string;
-    direct: number;
-    indirect: number;
-    indirect_allocated: number;
-    total: number;
-  }[];
-  totals: {
-    gross_income: number;
-    direct_expenses: number;
-    indirect_expenses: number;
-    deductible_expenses: number;
-    net: number;
+  worksheet: { lines: Row[]; other: Row[]; totals: { direct: number; indirect: number } };
+  unallocated: { total: number; by_category: Line[] };
+  mortgage: {
+    payments_recorded: number;
+    categories: string[];
+    interest_1098: number | null;
+    escrow_property_tax: number | null;
+    escrow_insurance: number | null;
+    remainder: number | null;
   };
   checks: { level: "error" | "warning" | "info"; code: string; message: string; ids?: number[] }[];
   disclaimer: string;
@@ -74,7 +59,7 @@ const DEFAULT_TAX_YEAR = THIS_YEAR - (new Date().getMonth() < 3 ? 1 : 0);
 export default function Reports() {
   const { canWrite } = useSession();
   const [year, setYear] = usePersistentState("tax-year", DEFAULT_TAX_YEAR);
-  const propertyId = useProperty().single;
+  const { single: propertyId, settingsPath } = useProperty();
   const scoped = useScopedPath();
   const { data: r, error, reload } = useApi<TaxReport>(`reports/tax${qs({ year, property_id: propertyId })}`);
 
@@ -87,7 +72,7 @@ export default function Reports() {
           <a
             className="btn primary"
             href={apiUrl(`/api/reports/tax-package.zip${qs({ year, property_id: propertyId })}`)}
-            title="Summary, tax CSV, all transactions and receipts for the year, in one zip"
+            title="The filled rental worksheet (PDF), summary, tax CSV, all transactions and receipts for the year, in one zip"
           >
             Download for preparer
           </a>
@@ -130,171 +115,134 @@ export default function Reports() {
             </section>
           )}
 
-          <div className="tiles">
-            <div className="tile">
-              <span className="tile-label">Gross rental income</span>
-              <span className="tile-value">{money(r.totals.gross_income)}</span>
+          <section className="card">
+            <div className="section-head">
+              <h2>General information</h2>
+              <Link className="link small no-print" to={settingsPath}>
+                Property details
+              </Link>
             </div>
-            <div className="tile">
-              <span className="tile-label">Direct expenses</span>
-              <span className="tile-value">{money(r.totals.direct_expenses)}</span>
-              <span className="tile-sub">100% deductible</span>
-            </div>
-            <div className="tile">
-              <span className="tile-label">Indirect expenses</span>
-              <span className="tile-value">{money(r.totals.indirect_expenses)}</span>
-              <span className="tile-sub">
-                {money(r.allocation.indirect_deductible)} deductible at {percent(r.use.rental_pct)}
-              </span>
-            </div>
-            <div className="tile">
-              <span className="tile-label">Estimated net (Schedule E)</span>
-              <span className={`tile-value ${r.totals.net < 0 ? "neg" : ""}`}>{money(r.totals.net)}</span>
-            </div>
-          </div>
+            <dl className="kv">
+              {r.general.map((g) => (
+                <Fragment key={g.label}>
+                  <dt>{g.label}</dt>
+                  <dd>{g.value}</dd>
+                </Fragment>
+              ))}
+            </dl>
+          </section>
 
-          <div className="grid-2">
-            <section className="card">
-              <h2>Direct expenses</h2>
-              <p className="muted small">
-                Spent only because of the rental (guest cleaning, commissions, management, guest supplies). Fully
-                deductible.
-              </p>
-              <LineTable
-                lines={r.expenses.direct.by_category}
-                total={r.expenses.direct.total}
-                year={r.year}
-                allocation="direct"
-              />
-            </section>
-            <section className="card">
-              <h2>Indirect expenses</h2>
-              <p className="muted small">
-                Benefit the whole property. Prorated by rental use ({percent(r.use.rental_pct)}).
-              </p>
-              <LineTable
-                lines={r.expenses.indirect.by_category}
-                total={r.expenses.indirect.total}
-                year={r.year}
-                allocation="indirect"
-              />
-              <dl className="kv">
-                <dt>Rental share ({percent(r.use.rental_pct)})</dt>
-                <dd>{money(r.allocation.indirect_deductible)}</dd>
-                <dt>Personal share</dt>
-                <dd>{money(r.allocation.indirect_personal)}</dd>
-              </dl>
-            </section>
-          </div>
+          <section className="card">
+            <h2>Income</h2>
+            <dl className="kv">
+              <dt>Rents received</dt>
+              <dd>
+                <strong>{money(r.income.total)}</strong>
+              </dd>
+            </dl>
+            <LineTable lines={r.income.by_category} total={r.income.total} year={r.year} />
+            {r.income.by_payer.length > 0 && (
+              <>
+                <h3>By payer</h3>
+                <p className="muted small">
+                  Compare with each platform's Form 1099-K. Payouts are usually net of platform fees.
+                </p>
+                <table className="data-table">
+                  <tbody>
+                    {r.income.by_payer.map((p) => (
+                      <tr key={p.payer}>
+                        <td>{p.payer}</td>
+                        <td className="muted">{p.count} payouts</td>
+                        <td className="num">{money(p.amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
+          </section>
 
-          {r.expenses.unallocated.by_category.length > 0 && (
+          <section className="card">
+            <h2>Expenses</h2>
+            <p className="muted small">
+              In the order of your preparer's rental worksheet, at full amounts. Direct: only for the rental. Indirect:
+              the whole property.
+            </p>
+            <table className="data-table worksheet">
+              <thead>
+                <tr>
+                  <th>Line</th>
+                  <th className="num">Direct</th>
+                  <th className="num">Indirect</th>
+                </tr>
+              </thead>
+              <tbody>
+                {r.worksheet.lines.map((l) => (
+                  <WorksheetRow key={l.line} row={l} year={r.year} />
+                ))}
+                {r.worksheet.other.length > 0 && (
+                  <tr>
+                    <th colSpan={3}>Other</th>
+                  </tr>
+                )}
+                {r.worksheet.other.map((l) => (
+                  <WorksheetRow key={`other-${l.line}`} row={l} year={r.year} />
+                ))}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td>Total</td>
+                  <td className="num">{money(r.worksheet.totals.direct)}</td>
+                  <td className="num">{money(r.worksheet.totals.indirect)}</td>
+                </tr>
+              </tfoot>
+            </table>
+          </section>
+
+          {r.unallocated.by_category.length > 0 && (
             <section className="card">
               <h2>Not yet marked direct or indirect</h2>
+              <p className="muted small">These aren't on the lines above.</p>
               <LineTable
-                lines={r.expenses.unallocated.by_category}
-                total={r.expenses.unallocated.total}
+                lines={r.unallocated.by_category}
+                total={r.unallocated.total}
                 year={r.year}
                 allocation="none"
               />
             </section>
           )}
 
-          <div className="grid-2">
+          {(r.mortgage.payments_recorded > 0 || r.mortgage.interest_1098 != null) && (
             <section className="card">
-              <h2>Rental vs personal use</h2>
+              <h2>Mortgage</h2>
               <dl className="kv">
-                <dt>Days rented at fair price</dt>
-                <dd>{r.use.rental_days}</dd>
-                <dt>Personal-use days</dt>
-                <dd>{r.use.personal_days}</dd>
-                <dt>Rental use %</dt>
-                <dd>
-                  <strong>{percent(r.use.rental_pct, 2)}</strong>
-                </dd>
-                <dt>Check-ins</dt>
-                <dd>{r.use.check_ins}</dd>
-                <dt>Average stay</dt>
-                <dd>{r.use.avg_stay ?? "—"} nights</dd>
-                <dt>Source</dt>
-                <dd>{r.use.source === "override" ? "Manual override" : "Occupancy records"}</dd>
+                <dt>
+                  Payments recorded
+                  {r.mortgage.categories.length > 0 && ` (${r.mortgage.categories.join(", ")})`}
+                </dt>
+                <dd>{money(r.mortgage.payments_recorded)}</dd>
+                <dt>Interest from Form 1098</dt>
+                <dd>{entered(r.mortgage.interest_1098)}</dd>
+                <dt>Property tax paid from escrow</dt>
+                <dd>{entered(r.mortgage.escrow_property_tax)}</dd>
+                <dt>Insurance paid from escrow</dt>
+                <dd>{entered(r.mortgage.escrow_insurance)}</dd>
+                {r.mortgage.remainder != null && (
+                  <>
+                    <dt>Rest of the payments (principal and other)</dt>
+                    <dd>{money(r.mortgage.remainder)}</dd>
+                  </>
+                )}
               </dl>
             </section>
-            <section className="card">
-              <h2>Income</h2>
-              <LineTable lines={r.income.by_category} total={r.income.total} year={r.year} />
-              <h3>By payer</h3>
-              <p className="muted small">
-                Compare with each platform's Form 1099-K. Payouts are usually net of platform fees.
-              </p>
-              <table className="data-table">
-                <tbody>
-                  {r.income.by_payer.map((p) => (
-                    <tr key={p.payer}>
-                      <td>{p.payer}</td>
-                      <td className="muted">{p.count} payouts</td>
-                      <td className="num">{money(p.amount)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </section>
-          </div>
+          )}
 
-          <section className="card">
-            <h2>Schedule E summary</h2>
-            <div className="sched-e-wrap">
-              <table className="data-table sched-e">
-                <thead>
-                  <tr>
-                    <th>Line</th>
-                    <th className="num">Direct</th>
-                    <th className="num">Indirect</th>
-                    <th className="num">Indirect × {percent(r.use.rental_pct)}</th>
-                    <th className="num">Deductible</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>3 · Rents received</td>
-                    <td colSpan={3} />
-                    <td className="num">{money(r.totals.gross_income)}</td>
-                  </tr>
-                  {r.schedule_e.map((l) => (
-                    <tr key={l.line}>
-                      <td>
-                        {l.line} · {l.label}
-                      </td>
-                      <td className="num">{l.direct ? money(l.direct) : ""}</td>
-                      <td className="num">{l.indirect ? money(l.indirect) : ""}</td>
-                      <td className="num">{l.indirect ? money(l.indirect_allocated) : ""}</td>
-                      <td className="num">{money(l.total)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr>
-                    <td>20 · Total expenses</td>
-                    <td colSpan={3} />
-                    <td className="num">{money(r.totals.deductible_expenses)}</td>
-                  </tr>
-                  <tr>
-                    <td>21 · Income or (loss)</td>
-                    <td colSpan={3} />
-                    <td className="num">
-                      <strong>{money(r.totals.net)}</strong>
-                    </td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-            {r.depreciation && (
-              <p className="muted small">
-                Depreciation: {money(r.depreciation.basis)} basis over {r.depreciation.recovery_years} years from{" "}
-                {r.depreciation.placed_in_service} (mid-month) = {money(r.depreciation.full_year)} for {r.year}; prior
-                accumulated {money(r.depreciation.accumulated_before)}.
-              </p>
-            )}
-          </section>
+          {r.inputs.notes && (
+            <section className="card print-only">
+              <h2>Notes</h2>
+              <p className="pre-wrap">{r.inputs.notes}</p>
+            </section>
+          )}
 
           <TaxInputs
             key={`${r.property.id}-${r.year}-${JSON.stringify(r.inputs)}`}
@@ -317,9 +265,34 @@ function checkLink(code: string, year: number) {
     needs_review: `/todo`,
     unallocated: `/transactions?year=${year}&kind=expense&allocation=none`,
     missing_receipts: `/transactions?year=${year}&needs_receipt=true`,
-    capitalize: `/transactions?year=${year}&kind=expense&min_amount=2500`,
   };
   return q[code] ?? `/transactions?year=${year}`;
+}
+
+const entered = (n: number | null) => (n == null ? "Not entered" : money(n));
+
+function WorksheetRow({ row, year }: { row: Row; year: number }) {
+  const scoped = useScopedPath();
+  const cell = (allocation: "direct" | "indirect") => {
+    const n = row[allocation];
+    if (n == null) return null;
+    if (row.category_id == null) return money(n);
+    return <Link to={scoped(`/transactions${qs({ year, category: row.category_id, allocation })}`)}>{money(n)}</Link>;
+  };
+  return (
+    <tr>
+      <td>
+        {row.line}
+        {row.notes.map((n) => (
+          <small key={n.text} className="muted worksheet-note">
+            {n.text}
+          </small>
+        ))}
+      </td>
+      <td className="num">{cell("direct")}</td>
+      <td className="num">{cell("indirect")}</td>
+    </tr>
+  );
 }
 
 function LineTable({
@@ -342,7 +315,6 @@ function LineTable({
           <tr key={l.category_id}>
             <td>
               <Link to={scoped(`/transactions${qs({ year, category: l.category_id, allocation })}`)}>{l.category}</Link>
-              {l.schedule_e_line && <small className="muted"> · line {l.schedule_e_line}</small>}
             </td>
             <td className="muted num">{l.count}</td>
             <td className="num">{money(l.amount)}</td>
@@ -370,26 +342,41 @@ function TaxInputs({
 }: {
   year: number;
   propertyId: number;
-  inputs: TaxReport["inputs"];
+  inputs: Inputs;
   payments: number;
   canWrite: boolean;
   onSaved: () => void;
 }) {
-  const [interest, setInterest] = useState(inputs.mortgage_interest?.toString() ?? "");
-  const [rental, setRental] = useState(inputs.rental_days_override?.toString() ?? "");
-  const [personal, setPersonal] = useState(inputs.personal_days_override?.toString() ?? "");
+  const text = (n: number | null) => n?.toString() ?? "";
+  const [form, setForm] = useState({
+    mortgage_interest: text(inputs.mortgage_interest),
+    escrow_property_tax: text(inputs.escrow_property_tax),
+    escrow_insurance: text(inputs.escrow_insurance),
+    rental_days_override: text(inputs.rental_days_override),
+    personal_days_override: text(inputs.personal_days_override),
+  });
   const [notes, setNotes] = useState(inputs.notes);
   const toast = useToast();
   const num = (s: string) => (s.trim() === "" ? null : Number(s.replace(/[$,]/g, "")));
+  const field = (key: keyof typeof form, label: string, placeholder = "", mode: "decimal" | "numeric" = "decimal") => (
+    <label>
+      {label}
+      <input
+        inputMode={mode}
+        value={form[key]}
+        onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+        disabled={!canWrite}
+        placeholder={placeholder}
+      />
+    </label>
+  );
   const save = async () => {
     try {
       await api(`tax-years/${year}`, {
         method: "PUT",
         json: {
           property_id: propertyId,
-          mortgage_interest: num(interest),
-          rental_days_override: num(rental),
-          personal_days_override: num(personal),
+          ...Object.fromEntries(Object.entries(form).map(([k, v]) => [k, num(v)])),
           notes,
         },
       });
@@ -403,36 +390,16 @@ function TaxInputs({
     <section className="card no-print">
       <h2>{year} tax inputs</h2>
       <div className="row-3">
-        <label>
-          Mortgage interest (Form 1098)
-          <input
-            inputMode="decimal"
-            value={interest}
-            onChange={(e) => setInterest(e.target.value)}
-            disabled={!canWrite}
-            placeholder={payments ? `Payments recorded: ${money(payments)}` : ""}
-          />
-        </label>
-        <label>
-          Rental days override
-          <input
-            inputMode="numeric"
-            value={rental}
-            onChange={(e) => setRental(e.target.value)}
-            disabled={!canWrite}
-            placeholder="From occupancy"
-          />
-        </label>
-        <label>
-          Personal days override
-          <input
-            inputMode="numeric"
-            value={personal}
-            onChange={(e) => setPersonal(e.target.value)}
-            disabled={!canWrite}
-            placeholder="From occupancy"
-          />
-        </label>
+        {field("mortgage_interest", "Mortgage interest (Form 1098)", payments ? `Payments: ${money(payments)}` : "")}
+        {field("escrow_property_tax", "Property tax paid from escrow", "0 if none")}
+        {field("escrow_insurance", "Insurance paid from escrow", "0 if none")}
+      </div>
+      <p className="muted small">
+        From your lender's year-end statements. Don't also add entries for bills escrow paid, or they'd count twice.
+      </p>
+      <div className="row-3">
+        {field("rental_days_override", "Days rented override", "From occupancy", "numeric")}
+        {field("personal_days_override", "Personal use days override", "From occupancy", "numeric")}
       </div>
       <label>
         Notes for your preparer

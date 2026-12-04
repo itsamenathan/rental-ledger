@@ -1,6 +1,7 @@
 /**
- * Everything the tax preparer needs for one year, in one zip: a readable summary, the tax report and all of the
- * year's transactions as CSV, and the receipts (named by date, category and amount).
+ * Everything the tax preparer needs for one year, in one zip: their rental worksheet filled in (PDF), a readable
+ * summary, the tax report and all of the year's transactions as CSV, and the receipts (named by date, category and
+ * amount).
  */
 import { existsSync } from "node:fs";
 import { extname, resolve, sep } from "node:path";
@@ -14,52 +15,62 @@ import { listTransactions } from "./ledger.ts";
 import { personalUseRanges } from "./owner-stays.ts";
 import { taxReport, taxReportCsv } from "./reports.ts";
 import { stateTaxSummaryLines } from "./state-tax.ts";
+import { worksheetPdf } from "./worksheet-pdf.ts";
 import { gatedZipStream, type ZipSource } from "./zip.ts";
 
 const usd = (n: number) =>
   (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const row = (label: string, value: string, width = 44) => `  ${label.padEnd(width, ".")} ${value.padStart(14)}`;
+const columns = (label: string, direct: string, indirect: string) =>
+  `  ${label.padEnd(34, ".")} ${direct.padStart(14)} ${indirect.padStart(14)}`;
 const safe = (s: string) => s.replace(/[^\w .&()-]+/g, "").trim() || "receipt";
 
+const worksheetFile = (year: number) => `Rental & Royalty Income (Schedule E) ${year}.pdf`;
+
+/** Summary.txt: the preparer's worksheet, in its order, then what backs it up. */
 function summaryText(r: ReturnType<typeof taxReport>, receipts: number, stateTax: string[] = []) {
   const L: string[] = [];
   L.push(`${r.property.name} — rental income and expenses for ${r.year}`);
-  if (r.property.address) L.push(r.property.address);
   L.push(`Prepared ${new Date().toISOString().slice(0, 10)} from the Rental Ledger. Cash basis (date paid).`, "");
 
+  L.push("GENERAL INFORMATION");
+  for (const g of r.general) L.push(`  ${g.label.padEnd(44, ".")} ${g.value}`);
+  L.push("");
+
   L.push("INCOME");
-  for (const l of r.income.by_category) L.push(row(l.category, usd(l.amount)));
+  L.push(row("Rents received", usd(r.income.total)));
+  if (r.income.by_category.length > 1)
+    for (const l of r.income.by_category) L.push(row(`  ${l.category}`, usd(l.amount)));
   const payers = r.income.by_payer.filter((p) => p.payer !== "(unspecified)");
   if (payers.length) for (const p of r.income.by_payer) L.push(row(`  from ${p.payer}`, usd(p.amount)));
-  L.push(row("Gross rental income", usd(r.income.total)), "");
+  L.push("");
 
-  L.push("DIRECT EXPENSES (rental only, deducted in full)");
-  for (const l of r.expenses.direct.by_category)
-    L.push(row(`${l.category} (Sch E line ${l.schedule_e_line ?? "19"})`, usd(l.amount)));
-  L.push(row("Total direct", usd(r.expenses.direct.total)), "");
+  const cell = (n: number | null) => (n == null ? "" : usd(n));
+  const notes: string[] = [];
+  const line = (x: (typeof r.worksheet.lines)[number]) => {
+    const marks = x.notes.map((n) => `[${notes.push(`${x.line}: ${n.text}`)}]`).join("");
+    L.push(columns(marks ? `${x.line} ${marks}` : x.line, cell(x.direct), cell(x.indirect)).trimEnd());
+  };
+  L.push("EXPENSES (full amounts; nothing is split by rental use)");
+  L.push(`  ${"".padEnd(34)} ${"Direct".padStart(14)} ${"Indirect".padStart(14)}`);
+  for (const x of r.worksheet.lines) line(x);
+  if (r.worksheet.other.length) {
+    L.push("  Other:");
+    for (const x of r.worksheet.other) line(x);
+  }
+  L.push(columns("Total", usd(r.worksheet.totals.direct), usd(r.worksheet.totals.indirect)));
+  notes.forEach((n, i) => L.push(`  [${i + 1}] ${n}`));
+  L.push("");
 
-  L.push("INDIRECT EXPENSES (whole property, split by rental use)");
-  for (const l of r.expenses.indirect.by_category)
-    L.push(row(`${l.category} (Sch E line ${l.schedule_e_line ?? "19"})`, usd(l.amount)));
-  L.push(row("Total indirect", usd(r.expenses.indirect.total)));
-  L.push(
-    row(
-      `Deductible share at ${(r.use.rental_pct * 100).toFixed(2)}% rental use`,
-      usd(r.allocation.indirect_deductible),
-    ),
-    "",
-  );
-  if (r.expenses.unallocated.total) {
-    L.push("NOT YET MARKED DIRECT OR INDIRECT (left out of the totals)");
-    for (const l of r.expenses.unallocated.by_category) L.push(row(l.category, usd(l.amount)));
+  if (r.unallocated.total) {
+    L.push("NOT YET MARKED DIRECT OR INDIRECT (not on the lines above)");
+    for (const l of r.unallocated.by_category) L.push(row(l.category, usd(l.amount)));
     L.push("");
   }
 
-  L.push("RENTAL VS PERSONAL USE");
-  L.push(row("Days rented", String(r.use.rental_days)));
-  L.push(row("Days of personal use", String(r.use.personal_days)));
   if (r.use.owner_stays.length) {
     const ranges = personalUseRanges(r.use.owner_stays);
+    L.push("PERSONAL USE");
     L.push(`  Personal use: ${ranges.text} (${ranges.nights} days; first night to checkout day)`);
     if (ranges.nights !== r.use.personal_days)
       L.push(
@@ -67,26 +78,22 @@ function summaryText(r: ReturnType<typeof taxReport>, receipts: number, stateTax
           ? `  (the ${r.use.personal_days} days above were entered for the year by hand and replace these dates)`
           : `  (the other ${r.use.personal_days - ranges.nights} days were entered by hand for months without dated stays)`,
       );
+    L.push("");
   }
-  L.push(row("Rental use %", `${(r.use.rental_pct * 100).toFixed(2)}%`));
-  if (r.use.avg_stay != null) L.push(row("Average guest stay (nights)", String(r.use.avg_stay)));
-  L.push("");
 
-  if (r.mortgage.payments_recorded)
+  const m = r.mortgage;
+  if (m.payments_recorded || m.interest_1098 != null) {
+    const entered = (n: number | null) => (n == null ? "not entered" : usd(n));
     L.push(
       "MORTGAGE",
-      row("Mortgage payments recorded", usd(r.mortgage.payments_recorded)),
-      row("Interest from Form 1098", r.mortgage.interest_1098 != null ? usd(r.mortgage.interest_1098) : "not entered"),
-      "",
+      row("Mortgage payments recorded", usd(m.payments_recorded)),
+      row("Interest from Form 1098", entered(m.interest_1098)),
+      row("Property tax paid from escrow", entered(m.escrow_property_tax)),
+      row("Insurance paid from escrow", entered(m.escrow_insurance)),
     );
-  if (r.depreciation)
-    L.push(
-      "DEPRECIATION (estimate)",
-      row("Building basis", usd(r.depreciation.basis)),
-      row("Placed in service", r.depreciation.placed_in_service),
-      row(`This year (${r.depreciation.recovery_years}-year straight line)`, usd(r.depreciation.full_year)),
-      "",
-    );
+    if (m.remainder != null) L.push(row("Rest of the payments (principal and other)", usd(m.remainder)));
+    L.push("");
+  }
 
   if (r.possible_depreciation.length) {
     L.push("POSSIBLY DEPRECIABLE (for the preparer to decide; still included in the totals above)");
@@ -98,10 +105,7 @@ function summaryText(r: ReturnType<typeof taxReport>, receipts: number, stateTax
     L.push("");
   }
 
-  L.push("SCHEDULE E (estimate)");
-  for (const l of r.schedule_e) L.push(row(`Line ${l.line} ${l.label}`, usd(l.total)));
-  L.push(row("Total deductible expenses", usd(r.totals.deductible_expenses)));
-  L.push(row("Net", usd(r.totals.net)), "");
+  if (r.inputs.notes) L.push("NOTES FROM THE OWNER", ...r.inputs.notes.split("\n").map((n) => `  ${n}`), "");
 
   L.push(...stateTax);
 
@@ -111,7 +115,8 @@ function summaryText(r: ReturnType<typeof taxReport>, receipts: number, stateTax
     L.push("");
   }
   L.push("FILES IN THIS PACKAGE");
-  const file = (name: string, what: string) => L.push(`  ${name.padEnd(28)} ${what}`);
+  const file = (name: string, what: string) => L.push(`  ${name.padEnd(48)} ${what}`);
+  file(worksheetFile(r.year), "the rental worksheet, filled in");
   file("Summary.txt", "this page");
   file(`Tax summary ${r.year}.csv`, "the numbers above, for a spreadsheet");
   file(`Transactions ${r.year}.csv`, "every income and expense entry for the year");
@@ -122,7 +127,7 @@ function summaryText(r: ReturnType<typeof taxReport>, receipts: number, stateTax
 }
 
 /** Build the preparer package for a year. Any signed-in user can download it. */
-export function preparerPackage(db: DB, actor: Actor | null, year: number, propertyRef?: number | string) {
+export async function preparerPackage(db: DB, actor: Actor | null, year: number, propertyRef?: number | string) {
   const r = taxReport(db, year, propertyRef);
   const t = transactions;
   const { items } = listTransactions(db, {
@@ -160,7 +165,10 @@ export function preparerPackage(db: DB, actor: Actor | null, year: number, prope
     receipts.push({ name, path: p });
   }
 
+  const worksheet = Buffer.from(await worksheetPdf(r));
+
   const { stream } = gatedZipStream([
+    { name: worksheetFile(year), data: worksheet },
     {
       name: "Summary.txt",
       data: Buffer.from(summaryText(r, receipts.length, stateTaxSummaryLines(db, r.property.id, year))),

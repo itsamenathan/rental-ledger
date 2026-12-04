@@ -106,7 +106,6 @@ export default function Occupancy() {
     }),
     { booked: 0, owner: 0, avail: 0, checkins: 0 },
   );
-  const rentalPct = tot.booked + tot.owner ? tot.booked / (tot.booked + tot.owner) : null;
 
   return (
     <div className="page">
@@ -117,7 +116,7 @@ export default function Occupancy() {
         </div>
       </header>
       <p className="muted">
-        Guest and personal nights set the rental-use % that splits whole-property costs at tax time.
+        Guest and personal nights are the days rented and days of personal use your tax preparer asks for.
       </p>
       {!!todo.data?.occupancy && (
         <Link className="link-alert alert warn" to={scoped("/todo")}>
@@ -133,11 +132,6 @@ export default function Occupancy() {
         <div className="tile">
           <span className="tile-label">Personal nights</span>
           <span className="tile-value">{tot.owner}</span>
-        </div>
-        <div className="tile">
-          <span className="tile-label">Rental use</span>
-          <span className="tile-value">{percent(rentalPct)}</span>
-          <span className="tile-sub">used for indirect expenses</span>
         </div>
       </div>
       <div className="card table-card">

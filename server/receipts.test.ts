@@ -72,7 +72,7 @@ describe("transaction list", () => {
 });
 
 describe("receipt policy", () => {
-  it("defaults to the $75 threshold, and mortgage (line 12) to never", () => {
+  it("defaults to the $75 threshold, and mortgage to never", () => {
     const { add, cat, needing } = setup();
     expect(cat("Maintenance").receipt_policy).toBe("threshold");
     expect(cat("Maintenance").receipt_min).toBeNull();
@@ -117,20 +117,17 @@ describe("receipt policy", () => {
     expect(needing()).toEqual([]);
   });
 
-  it("keeps the policy when other fields change, and new line-12 categories default to never", () => {
+  it("keeps the policy when other fields change, and new mortgage categories default to never", () => {
     const { db, actor, cat } = setup();
     ledger.updateCategory(db, actor, cat("Supplies").id, { receipt_policy: "never" });
     ledger.updateCategory(db, actor, cat("Supplies").id, { name: "Supplies & Linens", description: "x" });
     expect(cat("Supplies & Linens").receipt_policy).toBe("never");
-    const heloc = ledger.createCategory(db, actor, { name: "HELOC", kind: "expense", schedule_e_line: "12" });
-    expect(heloc.receipt_policy).toBe("never");
-    const explicit = ledger.createCategory(db, actor, {
-      name: "Second mortgage",
-      kind: "expense",
-      schedule_e_line: "12",
-      receipt_policy: "threshold",
-    });
-    expect(explicit.receipt_policy).toBe("threshold");
+    const create = (name: string, receipt_policy?: "threshold") =>
+      ledger.createCategory(db, actor, { name, kind: "expense", receipt_policy }).receipt_policy;
+    expect(create("Mortgage payments")).toBe("never");
+    expect(create("Excess mortgage interest")).toBe("never");
+    expect(create("HELOC")).toBe("threshold");
+    expect(create("Mortgage interest", "threshold")).toBe("threshold");
   });
 
   it("rejects an unknown policy or a non-positive threshold", () => {
@@ -213,7 +210,7 @@ describe("subcategory rules", () => {
     // merged into Water, so the Sewer entry now follows Water's "always"
     expect(needing()).toEqual([sewer, water]);
 
-    const svc = ledger.createCategory(db, actor, { name: "Home services", kind: "expense", schedule_e_line: "19" });
+    const svc = ledger.createCategory(db, actor, { name: "Home services", kind: "expense" });
     add("Home services", -20, { subcategory: "Window cleaning" });
     cats.setSubcategoryReceiptRule(db, actor, rule("Home services", "Window cleaning", "always"));
     cats.deleteCategoryMoving(db, actor, svc.id, { move_to: "Services" });
@@ -307,7 +304,7 @@ describe("one list everywhere", () => {
       add("Utilities", -120, { subcategory: "Electric" }),
       add("Utilities", -12, { subcategory: "Water" }), // subcategory: always
     ];
-    add("Mortgage", -2766.37); // line 12: never
+    add("Mortgage", -2766.37); // mortgage: never
     add("Cleaning", -150); // under its $200 threshold
     add("Utilities", -168.5, { subcategory: "Sewer" }); // subcategory: never
     add("Platform Fees", -120, { vendor: "Stripe" }); // never-ask vendor

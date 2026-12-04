@@ -4,8 +4,9 @@ Income and expense tracking for short-term rental properties, built for year-end
 
 - **Overview charts**: month by month, running profit vs last year, where the money goes (top categories by month),
   and a year-by-year table.
-- **Preparer package** (Taxes → Download for preparer): one zip per year with a plain-English Summary.txt, the
-  tax summary CSV, every transaction as CSV, and the receipts named by date, category and amount.
+- **Preparer package** (Taxes → Download for preparer): one zip per year with the preparer's "Rental & Royalty
+  Income (Schedule E)" worksheet filled in (PDF), a plain-English Summary.txt, the tax summary CSV, every transaction
+  as CSV, and the receipts named by date, category and amount.
 - **Record this month's bills**: from a month page (or Add entry), add every expected recurring bill at once;
   same-every-time bills are pre-ticked, variable ones take the real amount.
 - **Backup and restore** (Settings → Server → Backup & restore, the server's administrator: a backup holds every portfolio): one `.zip` with a live-safe snapshot of the database plus all
@@ -38,11 +39,12 @@ Income and expense tracking for short-term rental properties, built for year-end
 - **Quick entry** (`/add`, or press `n`): amount, date, one-tap category chips, vendor autocomplete that fills
   in the last category used for that vendor, receipt photo upload. Installable on a phone home screen.
 - **Direct vs indirect** tax treatment on every expense, defaulted from its category.
-- **Tax report** per year: direct and indirect totals, indirect expenses prorated by rental-use % (rental days ÷
-  rental + personal days, from occupancy), Schedule E line mapping, Form 1098 mortgage-interest substitution,
-  depreciation estimate, income by payer for 1099-K reconciliation, and a "before you file" checklist
-  (flagged items, missing receipts, missing occupancy months, personal-use limits, 7-day average stay,
-  items that may need capitalizing). Print/PDF and CSV export.
+- **Tax report** per property and year, laid out like the tax preparer's rental worksheet: general information,
+  rents received, every expense line with Direct and Indirect columns at full amounts, other categories, days rented
+  and personal use. Mortgage payments (a "Mortgage", "Mortgage payments" or "Mortgage interest" category) are replaced by the Form 1098 interest, with escrow-paid property tax and
+  insurance on their own lines. Income by payer for 1099-K reconciliation and a "before you file" checklist (flagged
+  items, missing receipts and occupancy months, missing 1098 or escrow amounts). Print/PDF, CSV and a zip for the
+  preparer.
 - **Occupancy** by month (booked, owner nights, check-ins).
 - **To do**: one list of everything that needs a look: flagged entries, expenses with no direct/indirect set, and
   recurring-bill alerts (the nav badge counts these). $75+ expenses without receipts are counted, with a link to them on the Files page.

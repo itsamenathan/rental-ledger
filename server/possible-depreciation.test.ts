@@ -81,9 +81,8 @@ describe("possible depreciation flag", () => {
     expect(before.json.possible_depreciation).toBe(false);
     const unflagged = await call("GET", "/api/reports/tax?year=2026");
 
-    expect(flagged.json.expenses.direct.total).toBe(unflagged.json.expenses.direct.total);
-    expect(flagged.json.expenses.direct.total).toBe(1039);
-    expect(flagged.json.totals.deductible_expenses).toBe(unflagged.json.totals.deductible_expenses);
+    expect(flagged.json.worksheet.totals.direct).toBe(unflagged.json.worksheet.totals.direct);
+    expect(flagged.json.worksheet.totals.direct).toBe(1039);
   });
 
   it("lists flagged entries in the tax report with a check that links to them", async () => {

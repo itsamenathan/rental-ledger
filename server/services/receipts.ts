@@ -8,9 +8,9 @@
  * (on `subcategories`, matched by category + name ignoring case) when set, otherwise the category's:
  *   - 'always': any amount
  *   - 'threshold' (default): at least receipt_min (subcategory's, else category's, else RECEIPT_MIN_DOLLARS)
- *   - 'never' (the default for mortgage, Schedule E line 12)
+ *   - 'never' (the default for mortgage categories)
  *
- * Only imports the schema, so ledger.ts can use it without a cycle.
+ * Doesn't import ledger.ts, so ledger.ts can use it without a cycle.
  */
 import { and, eq, isNull, lt, not, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
@@ -18,6 +18,7 @@ import type { DB } from "../db.ts";
 import { attachments, categories, receiptExclusions, subcategories, transactions } from "../db/schema.ts";
 import { currentPortfolioId } from "../portfolio.ts";
 import { audit, notFound, requireWrite, type Actor } from "../context.ts";
+import { isMortgagePayments, worksheetLine } from "../worksheet.ts";
 
 /** App-wide default threshold for categories with policy 'threshold' and no override. */
 export const RECEIPT_MIN_DOLLARS = 75;
@@ -25,9 +26,11 @@ export const RECEIPT_MIN_DOLLARS = 75;
 export const RECEIPT_POLICIES = ["always", "threshold", "never"] as const;
 export type ReceiptPolicy = (typeof RECEIPT_POLICIES)[number];
 
-/** Policy for a new category that doesn't say: mortgage payments (line 12) never need one. */
-export const defaultReceiptPolicy = (scheduleELine: string | null | undefined): ReceiptPolicy =>
-  scheduleELine === "12" ? "never" : "threshold";
+/** Policy for a new category that doesn't say: mortgage payments and interest never need one. */
+export const defaultReceiptPolicy = (category: string): ReceiptPolicy =>
+  isMortgagePayments({ name: category }) || worksheetLine(category) === "Excess mortgage interest"
+    ? "never"
+    : "threshold";
 
 const t = transactions;
 const c = categories;

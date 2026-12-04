@@ -21,6 +21,7 @@ import type { AnyColumn } from "drizzle-orm";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { RESERVED_PROPERTY_SLUGS, slugProblem, uniqueSlug } from "../slugs.ts";
+import { PROPERTY_TYPES } from "../worksheet.ts";
 import {
   attachments,
   categories,
@@ -35,7 +36,6 @@ import {
   badRequest,
   cents,
   diff,
-  dollars,
   notFound,
   requireAdmin,
   requireWrite,
@@ -75,6 +75,31 @@ function parsePatch<T extends z.ZodObject>(schema: T, raw: unknown): Partial<z.o
 
 // ======================= properties =======================
 
+/**
+ * What the tax worksheet asks about a property beyond its name and street address. All optional; stored
+ * together in `properties.worksheet_details`, sent and returned as plain property fields.
+ */
+const worksheetDetails = {
+  city: z.string().trim().max(100).default(""),
+  state: z.string().trim().max(50).default(""),
+  zip: z.string().trim().max(20).default(""),
+  property_type: z
+    .number()
+    .int()
+    .refine((n) => n in PROPERTY_TYPES, "Unknown property type")
+    .nullable()
+    .default(null)
+    .describe(
+      `Tax worksheet property type: ${Object.entries(PROPERTY_TYPES)
+        .map(([k, v]) => `${k}=${v}`)
+        .join(", ")}`,
+    ),
+};
+const detailsSchema = z.object(worksheetDetails);
+type WorksheetDetails = z.output<typeof detailsSchema>;
+const NO_DETAILS = detailsSchema.parse({});
+const DETAIL_KEYS = Object.keys(worksheetDetails) as (keyof WorksheetDetails)[];
+
 export const propertyInput = z.object({
   name: z
     .string()
@@ -85,10 +110,8 @@ export const propertyInput = z.object({
     .refine((n) => n.toLowerCase() !== "all" && !/^\d+$/.test(n), 'Pick another name (not "all" or a number)'),
   /** Web address within the portfolio (/<portfolio>/<slug>/…); made from the name when left out, kept on rename */
   slug: z.string().trim().toLowerCase().max(64).optional(),
-  address: z.string().trim().max(300).default(""),
-  placed_in_service: isoDate.nullable().default(null),
-  building_basis: money.nullable().default(null),
-  recovery_years: z.number().positive().max(60).default(27.5),
+  address: z.string().trim().max(300).default("").describe("Street address"),
+  ...worksheetDetails,
   notes: z.string().max(5000).default(""),
   archived: z.boolean().default(false),
   state_tax_location_id: z
@@ -106,23 +129,29 @@ const toProperty = (r: PropertyRow) => ({
   name: r.name,
   slug: r.slug,
   address: r.address,
-  placed_in_service: r.placedInService,
-  building_basis: dollars(r.buildingBasisCents),
-  recovery_years: r.recoveryYears,
+  ...NO_DETAILS,
+  ...(r.worksheetDetails as Partial<WorksheetDetails>),
   notes: r.notes,
   archived: r.archived,
   state_tax_location_id: r.stateTaxLocationId,
 });
 export type Property = ReturnType<typeof toProperty>;
 
-const propertyValues = (p: Partial<z.infer<typeof propertyInput>>) => ({
+/** The details to store when any was sent: the stored ones with the sent ones over them, blanks left out. */
+function detailValues(p: Partial<WorksheetDetails>, current: Partial<WorksheetDetails>) {
+  if (!DETAIL_KEYS.some((k) => p[k] !== undefined)) return undefined;
+  return Object.fromEntries(
+    DETAIL_KEYS.map((k) => [k, p[k] !== undefined ? p[k] : current[k]] as const).filter(
+      ([k, v]) => v !== undefined && v !== NO_DETAILS[k],
+    ),
+  );
+}
+
+const propertyValues = (p: Partial<z.infer<typeof propertyInput>>, current: Partial<WorksheetDetails> = {}) => ({
+  worksheetDetails: detailValues(p, current),
   name: p.name,
   slug: p.slug,
   address: p.address,
-  placedInService: p.placed_in_service,
-  buildingBasisCents:
-    p.building_basis === undefined ? undefined : p.building_basis == null ? null : cents(p.building_basis),
-  recoveryYears: p.recovery_years,
   notes: p.notes,
   archived: p.archived,
   stateTaxLocationId: p.state_tax_location_id,
@@ -196,7 +225,7 @@ export function updateProperty(db: DB, actor: Actor, id: number, raw: unknown) {
   const before = getProperty(db, id);
   const p = parsePatch(propertyInput, raw);
   if (p.slug != null) checkPropertySlug(db, id, p.slug);
-  if (Object.keys(p).length) db.update(properties).set(propertyValues(p)).where(eq(properties.id, id)).run();
+  if (Object.keys(p).length) db.update(properties).set(propertyValues(p, before)).where(eq(properties.id, id)).run();
   const after = getProperty(db, id);
   audit(db, actor, "update", "property", id, diff(before, after));
   return after;
@@ -250,35 +279,10 @@ export function resolvePropertyScope(db: DB, ref: number | string | null | undef
 
 // ======================= categories =======================
 
-/** IRS Schedule E (Form 1040) expense lines. */
-export const SCHEDULE_E_LINES: Record<string, string> = {
-  "3": "Rents received",
-  "4": "Royalties received",
-  "5": "Advertising",
-  "6": "Auto and travel",
-  "7": "Cleaning and maintenance",
-  "8": "Commissions",
-  "9": "Insurance",
-  "10": "Legal and other professional fees",
-  "11": "Management fees",
-  "12": "Mortgage interest paid to banks",
-  "13": "Other interest",
-  "14": "Repairs",
-  "15": "Supplies",
-  "16": "Taxes",
-  "17": "Utilities",
-  "18": "Depreciation expense or depletion",
-  "19": "Other",
-};
-
 export const categoryInput = z.object({
   name: z.string().trim().min(1).max(60),
   kind: z.enum(["income", "expense"]),
   default_allocation: allocation.default(null),
-  schedule_e_line: z
-    .enum(Object.keys(SCHEDULE_E_LINES) as [string, ...string[]])
-    .nullable()
-    .default(null),
   description: z.string().max(1000).default(""),
   sort_order: z.number().int().default(0),
   archived: z.boolean().default(false),
@@ -299,7 +303,6 @@ export interface Category {
   name: string;
   kind: "income" | "expense";
   default_allocation: "direct" | "indirect" | null;
-  schedule_e_line: string | null;
   description: string;
   sort_order: number;
   archived: boolean;
@@ -313,7 +316,6 @@ const categoryCols = {
   name: categories.name,
   kind: categories.kind,
   default_allocation: categories.defaultAllocation,
-  schedule_e_line: categories.scheduleELine,
   description: categories.description,
   sort_order: categories.sortOrder,
   archived: categories.archived,
@@ -325,7 +327,6 @@ const categoryValues = (c: Partial<z.infer<typeof categoryInput>>) => ({
   name: c.name,
   kind: c.kind,
   defaultAllocation: c.default_allocation,
-  scheduleELine: c.schedule_e_line,
   description: c.description,
   sortOrder: c.sort_order,
   archived: c.archived,
@@ -373,7 +374,7 @@ export function createCategory(db: DB, actor: Actor | null, raw: unknown) {
       portfolioId: currentPortfolioId(db),
       name: c.name,
       kind: c.kind,
-      receiptPolicy: c.receipt_policy ?? defaultReceiptPolicy(c.schedule_e_line),
+      receiptPolicy: c.receipt_policy ?? defaultReceiptPolicy(c.name),
     })
     .returning({ id: categories.id })
     .get();
@@ -527,7 +528,6 @@ function selectTx(db: DB) {
       category_id: transactions.categoryId,
       category: categories.name,
       kind: categories.kind,
-      schedule_e_line: categories.scheduleELine,
       subcategory: transactions.subcategory,
       vendor: transactions.vendor,
       allocation: transactions.allocation,

@@ -80,7 +80,6 @@ api.get("/overview", (c) => {
     properties: ledger.listProperties(db),
     categories: ledger.listCategories(db),
     years: reports.availableYears(db),
-    schedule_e_lines: ledger.SCHEDULE_E_LINES,
     /** default dollar threshold for categories with receipt_policy 'threshold' and no receipt_min */
     receipt_min: receipts.RECEIPT_MIN_DOLLARS,
   });
@@ -483,9 +482,9 @@ api.get("/reports/tax.csv", (c) => {
   return csvResponse(c, reports.taxReportCsv(r), `tax-report-${r.year}.csv`);
 });
 
-// Everything for the tax preparer for one year: summary, tax CSV, transactions CSV, receipts.
-api.get("/reports/tax-package.zip", (c) => {
-  const p = preparerPackage(getDb(), actorOf(c), queryYear(c), queryProperty(c));
+// Everything for the tax preparer for one year: the filled worksheet, summary, tax CSV, transactions CSV, receipts.
+api.get("/reports/tax-package.zip", async (c) => {
+  const p = await preparerPackage(getDb(), actorOf(c), queryYear(c), queryProperty(c));
   return c.body(p.stream, 200, {
     "Content-Type": "application/zip",
     "Content-Disposition": disposition("attachment", p.filename),

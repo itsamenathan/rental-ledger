@@ -47,7 +47,6 @@ export interface Category {
   name: string;
   kind: "income" | "expense";
   default_allocation: Allocation;
-  schedule_e_line: string | null;
   description: string;
   sort_order: number;
   archived: boolean;
@@ -71,9 +70,11 @@ export interface Property {
   /** Web address within the portfolio: /<portfolio>/<slug>/… */
   slug: string;
   address: string;
-  placed_in_service: string | null;
-  building_basis: number | null;
-  recovery_years: number;
+  /* the tax worksheet's general information (server/worksheet.ts) */
+  city: string;
+  state: string;
+  zip: string;
+  property_type: number | null;
   notes: string;
   archived: boolean;
   /** the state sales-tax Location ID its quarterly return is filed under (State tax page) */
@@ -89,7 +90,6 @@ export interface Transaction {
   category_id: number;
   category: string;
   kind: "income" | "expense";
-  schedule_e_line: string | null;
   subcategory: string;
   vendor: string;
   allocation: Allocation;
@@ -144,7 +144,6 @@ export interface Overview {
   properties: Property[];
   categories: Category[];
   years: number[];
-  schedule_e_lines: Record<string, string>;
   /** default receipt threshold in dollars */
   receipt_min: number;
 }

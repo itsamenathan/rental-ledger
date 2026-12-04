@@ -24,19 +24,6 @@ interface GristOpts {
 
 /** Grist name → app name. Other names are kept as-is. */
 const RENAME: Record<string, string> = { Income: "Rental Income", "Managment Fee": "Management Fee" };
-const SCHEDULE_E: Record<string, string> = {
-  "Rental Income": "3",
-  Cleaning: "7",
-  Furnishings: "19",
-  Maintenance: "14",
-  "Management Fee": "11",
-  Mortgage: "12",
-  Services: "19",
-  Supplies: "15",
-  Taxes: "16",
-  Utilities: "17",
-  "VRBO Fees": "8",
-};
 
 type GristRecord = { id: number; fields: Record<string, unknown> };
 
@@ -117,10 +104,7 @@ export async function importFromGrist(db: DB, o: GristOpts) {
       const def = kind === "income" ? null : s.indirect > s.direct ? "indirect" : "direct";
       const existing = cats.get(name.toLowerCase());
       if (!existing) {
-        cats.set(
-          name.toLowerCase(),
-          createCategory(db, null, { name, kind, default_allocation: def, schedule_e_line: SCHEDULE_E[name] ?? "19" }),
-        );
+        cats.set(name.toLowerCase(), createCategory(db, null, { name, kind, default_allocation: def }));
         summary.categories_created.push(name);
       } else if (existing.archived) {
         db.update(categories).set({ archived: false }).where(eq(categories.id, existing.id)).run();
