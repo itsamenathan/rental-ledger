@@ -45,7 +45,7 @@
     "@tesseract.js-data/eng": "^1.0.0",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^24.19.2",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.1.2",
     "drizzle-kit": "0.31.11",
