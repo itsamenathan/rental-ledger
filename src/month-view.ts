@@ -107,8 +107,19 @@ export function exportFilters(v: MonthView): Record<string, string | undefined> 
   };
 }
 
-/** The pieces of an entry's name, without saying the same thing twice ("Airbnb · Airbnb · 4-night stay"). */
-export function txParts(t: Pick<Tx, "vendor" | "subcategory" | "description" | "category">) {
+/**
+ * The pieces of an entry's name, without saying the same thing twice ("Airbnb · Airbnb · 4-night stay").
+ * `subcategoryApart`: the list shows the subcategory in its own Category column, so the name leaves it out unless it's
+ * all the entry has.
+ */
+export function txParts(
+  t: Pick<Tx, "vendor" | "subcategory" | "description" | "category">,
+  opts: { subcategoryApart?: boolean } = {},
+): { main: string; rest: string[]; hasName: boolean } {
+  if (opts.subcategoryApart) {
+    const own = txParts({ ...t, subcategory: "" });
+    if (own.hasName) return own;
+  }
   const seen = new Set<string>();
   const parts = [t.vendor, t.subcategory, t.description].filter((x) => {
     const k = x.trim().toLowerCase();

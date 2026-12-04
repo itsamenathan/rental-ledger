@@ -1929,6 +1929,27 @@ tr.dirty td {
 .tx-flat li:first-child {
   border-top: 1px solid var(--border);
 }
+/* column names over the flat list (`TxHeader`); a narrow screen has no columns, so none */
+.tx-head .row-btn {
+  padding: 0.3rem 0;
+  cursor: default;
+  grid-template-columns: 7.5rem 1fr 11rem 5.5rem 7rem;
+}
+.tx-head .row-btn > span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.tx-head .row-btn > .tx-head-tax {
+  justify-self: end;
+}
+@media (max-width: 640px) {
+  .tx-head {
+    display: none;
+  }
+}
 
 .tx-tools {
   display: flex;

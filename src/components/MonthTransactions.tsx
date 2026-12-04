@@ -12,7 +12,7 @@ import {
   type TxLayout,
   type TxShow,
 } from "../month-view.ts";
-import { BulkBar, SelectToggle, TxRow, type RowCtx } from "./TxRows.tsx";
+import { BulkBar, SelectToggle, TxHeader, TxRow, type RowCtx } from "./TxRows.tsx";
 
 const CHIPS: { key: TxShow; label: string; optional?: boolean }[] = [
   { key: "all", label: "All" },
@@ -150,11 +150,14 @@ export default function MonthTransactions({
           {rows.length === 0 ? (
             <p className="muted">Nothing matches.</p>
           ) : layout === "list" ? (
-            <ul className="tx-mini tx-flat">
-              {rows.map((t) => (
-                <TxRow key={t.id} t={t} ctx={ctx} withCategory />
-              ))}
-            </ul>
+            <>
+              <TxHeader ctx={ctx} />
+              <ul className="tx-mini tx-flat">
+                {rows.map((t) => (
+                  <TxRow key={t.id} t={t} ctx={ctx} withCategory />
+                ))}
+              </ul>
+            </>
           ) : (
             <CategoryGroups detail={detail} rows={rows} whole={!narrowed} ctx={ctx} />
           )}

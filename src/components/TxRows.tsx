@@ -32,8 +32,8 @@ const PENDING_TEXT: Record<string, string> = {
   attach: "Receipt waiting to sync",
 };
 
-function TxLabel({ t }: { t: Tx }) {
-  const { main, rest } = txParts(t);
+function TxLabel({ t, withCategory }: { t: Tx; withCategory?: boolean }) {
+  const { main, rest } = txParts(t, { subcategoryApart: withCategory });
   return (
     <>
       {main}
@@ -59,9 +59,10 @@ export function TxRow({
   /** a short extra, e.g. where the change came from: after the name, or on the date line on a phone */
   note?: string;
 }) {
-  const { hasName } = txParts(t);
-  // the category column says nothing new when the entry has no name of its own (the name already is the category)
-  const where = [withCategory && hasName ? t.category : null, ctx.showProperty ? t.property : null].filter(Boolean);
+  const subcategory = t.subcategory.trim();
+  // with a category column the category always shows, and the subcategory with it (the name leaves it out)
+  const category = withCategory ? [t.category, subcategory].filter(Boolean).join(" › ") : null;
+  const where = [category, ctx.showProperty ? t.property : null].filter(Boolean);
   const pending = ctx.pending?.get(t.id);
   const selected = ctx.select?.selected.has(t.id) ?? false;
   const [over, setOver] = useState(false);
@@ -101,7 +102,7 @@ export function TxRow({
       <button className="row-btn" onClick={() => (ctx.select ? ctx.select.toggle(t.id) : ctx.onOpen(t.id))}>
         <span className="tx-date">{fmtDate(t.date)}</span>
         <span className="tx-name">
-          <TxLabel t={t} />
+          <TxLabel t={t} withCategory={withCategory} />
           {where.length > 0 && !withCategory && <small className="tx-where"> · {where.join(" · ")}</small>}
           {note && <small className="tx-where"> · {note}</small>}
           {pending && (
@@ -114,7 +115,8 @@ export function TxRow({
         </span>
         {withCategory && (
           <span className="tx-cat muted small">
-            {hasName && <span>{t.category}</span>}
+            <span>{t.category}</span>
+            {subcategory && <small className="tx-subcat">{subcategory}</small>}
             {ctx.showProperty && <small>{t.property}</small>}
           </span>
         )}
@@ -125,6 +127,28 @@ export function TxRow({
     </li>
   );
 }
+/**
+ * Column names over a flat list of `TxRow withCategory` rows (hidden on a narrow screen, where there are no columns).
+ * It is laid out like a row, with the select box's and the icons' columns left empty, so the names sit over their
+ * columns.
+ */
+export function TxHeader({ ctx }: { ctx: RowCtx }) {
+  const cls = ["tx-row", "tx-head", ctx.select && "selectable", ctx.actions === false && "no-actions"];
+  return (
+    <div className={cls.filter(Boolean).join(" ")} aria-hidden="true">
+      {ctx.select && <span />}
+      <div className="row-btn">
+        <span>Date</span>
+        <span>Description</span>
+        <span>Category</span>
+        <span className="tx-head-tax">Tax</span>
+        <span>Amount</span>
+      </div>
+      {ctx.actions !== false && <span />}
+    </div>
+  );
+}
+
 const Clip = () => (
   <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
     <path

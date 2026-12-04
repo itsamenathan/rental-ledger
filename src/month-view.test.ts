@@ -107,4 +107,15 @@ describe("entry names", () => {
       hasName: false,
     });
   });
+  it("leaves the subcategory to its own column when the entry has another name", () => {
+    const apart = { subcategoryApart: true };
+    expect(
+      txParts({ vendor: "Dollar General", subcategory: "Kitchen", description: "Mugs", category: "Supplies" }, apart),
+    ).toEqual({ main: "Dollar General", rest: ["Mugs"], hasName: true });
+    expect(txParts({ vendor: "", subcategory: "Electric", description: "", category: "Utilities" }, apart)).toEqual({
+      main: "Electric",
+      rest: [],
+      hasName: true,
+    });
+  });
 });
