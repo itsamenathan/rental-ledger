@@ -94,16 +94,25 @@ describe("auth", () => {
 
 describe("user settings", () => {
   it("starts with defaults on auth/me and keeps what was set, per user", async () => {
-    expect((await call("GET", "/api/auth/me")).json.settings).toEqual({ week_start: 0 });
+    expect((await call("GET", "/api/auth/me")).json.settings).toEqual({ week_start: 0, striped_rows: true });
     const r = await call("PATCH", "/api/auth/settings", { week_start: 1 });
     expect(r.status).toBe(200);
-    expect(r.json).toEqual({ week_start: 1 });
-    expect((await call("GET", "/api/auth/me")).json.settings).toEqual({ week_start: 1 });
+    expect(r.json).toEqual({ week_start: 1, striped_rows: true });
+    expect((await call("GET", "/api/auth/me")).json.settings).toEqual({ week_start: 1, striped_rows: true });
     // an empty patch leaves everything alone
-    expect((await call("PATCH", "/api/auth/settings", {})).json).toEqual({ week_start: 1 });
+    expect((await call("PATCH", "/api/auth/settings", {})).json).toEqual({ week_start: 1, striped_rows: true });
     // the change is in the audit log as a before/after
     const log = await call("GET", "/api/audit?entity=user_settings");
     expect(JSON.stringify(log.json)).toContain('"week_start":[0,1]');
+  });
+
+  it("turns striped rows off and on without touching other settings", async () => {
+    const off = await call("PATCH", "/api/auth/settings", { striped_rows: false });
+    expect(off.status).toBe(200);
+    expect(off.json).toEqual({ week_start: 1, striped_rows: false });
+    expect((await call("GET", "/api/auth/me")).json.settings).toEqual({ week_start: 1, striped_rows: false });
+    expect((await call("PATCH", "/api/auth/settings", { striped_rows: "no" })).status).toBe(400);
+    expect((await call("PATCH", "/api/auth/settings", { striped_rows: true })).json.striped_rows).toBe(true);
   });
 
   it("rejects unknown keys and values outside the choices", async () => {
@@ -111,7 +120,7 @@ describe("user settings", () => {
     expect((await call("PATCH", "/api/auth/settings", { week_start: "monday" })).status).toBe(400);
     expect((await call("PATCH", "/api/auth/settings", { colour: "red" })).status).toBe(400);
     expect((await call("PATCH", "/api/auth/settings", [1])).status).toBe(400);
-    expect((await call("GET", "/api/auth/me")).json.settings).toEqual({ week_start: 1 });
+    expect((await call("GET", "/api/auth/me")).json.settings).toEqual({ week_start: 1, striped_rows: true });
   });
 
   it("is not changeable with an API key, and a bad stored value falls back to the default", async () => {
@@ -121,9 +130,12 @@ describe("user settings", () => {
       .run('{"week_start":9,"old":1}');
     const me = await call("GET", "/api/auth/me");
     expect(me.status).toBe(200);
-    expect(me.json.settings).toEqual({ week_start: 0 });
+    expect(me.json.settings).toEqual({ week_start: 0, striped_rows: true });
     // saving another key later keeps working and doesn't need the bad one
-    expect((await call("PATCH", "/api/auth/settings", { week_start: 6 })).json).toEqual({ week_start: 6 });
+    expect((await call("PATCH", "/api/auth/settings", { week_start: 6 })).json).toEqual({
+      week_start: 6,
+      striped_rows: true,
+    });
   });
 
   it("lets a read-only account change its own preferences without touching anyone else's", async () => {
@@ -136,10 +148,13 @@ describe("user settings", () => {
     expect(made.status).toBe(201);
     const login = await call("POST", "/api/auth/login", { email: "view@example.com", password: "0123456789abc" });
     cookie = login.res.headers.get("set-cookie")!.split(";")[0]!;
-    expect((await call("GET", "/api/auth/me")).json.settings).toEqual({ week_start: 0 });
-    expect((await call("PATCH", "/api/auth/settings", { week_start: 1 })).json).toEqual({ week_start: 1 });
+    expect((await call("GET", "/api/auth/me")).json.settings).toEqual({ week_start: 0, striped_rows: true });
+    expect((await call("PATCH", "/api/auth/settings", { week_start: 1 })).json).toEqual({
+      week_start: 1,
+      striped_rows: true,
+    });
     cookie = owner;
-    expect((await call("GET", "/api/auth/me")).json.settings).toEqual({ week_start: 6 });
+    expect((await call("GET", "/api/auth/me")).json.settings).toEqual({ week_start: 6, striped_rows: true });
   });
 });
 

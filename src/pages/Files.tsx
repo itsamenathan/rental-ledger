@@ -215,9 +215,7 @@ export default function Files() {
             aria-controls="needs-receipt"
           >
             <span className="fold-title">
-              <span className="fold-mark" aria-hidden="true">
-                {missingOpen ? "▾" : "▸"}
-              </span>
+              <span className="fold-mark" aria-hidden="true" />
               Needs a receipt <span className="muted small">optional</span>
             </span>
             <span className="muted small">

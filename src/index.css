@@ -1097,6 +1097,41 @@ tr.dirty td {
   border-bottom-color: var(--accent);
 }
 
+/* ---------- striped rows (Settings → Preferences) ---------- */
+/* Everything here that paints a row is inside :where(), which has no specificity: a selected, hovered, edited or
+   heat-mapped row or cell keeps its own background. */
+:where(.striped) {
+  --stripe: color-mix(in srgb, var(--surface-2) 65%, var(--surface));
+}
+:where(
+  .striped .tx-mini > li:nth-child(even),
+  .striped .file-list > li:nth-child(even),
+  .striped .bill-list > li:nth-child(even),
+  .striped .plain-list > li:nth-child(even),
+  .striped .data-table > tbody > tr:nth-child(even)
+) {
+  background: var(--stripe);
+}
+/* the pivot's pinned first column is opaque, so it needs the stripe itself */
+.striped .pivot > tbody > tr:nth-child(even) > .sticky-col {
+  background: var(--stripe);
+}
+/* rows that had no side padding reach a little past their text, so the shading doesn't touch it */
+.striped :is(.tx-mini, .file-list, .bill-list, .plain-list) > li {
+  margin-inline: -0.5rem;
+  padding-inline: 0.5rem;
+}
+.striped .card:not(.table-card) > .data-table {
+  width: calc(100% + 1rem);
+  margin-inline: -0.5rem;
+}
+.striped .card:not(.table-card) > .data-table tr > :first-child {
+  padding-left: 0.5rem;
+}
+.striped .card:not(.table-card) > .data-table tr > :last-child {
+  padding-right: 0.5rem;
+}
+
 .tx-mini {
   list-style: none;
   margin: 0;
@@ -1839,6 +1874,9 @@ tr.dirty td {
     min-width: 36px;
     min-height: 36px;
   }
+  .striped .tx-row .row-actions {
+    right: 0.5rem;
+  }
 }
 /* a picker row (no flag/receipt buttons) */
 .tx-row.no-actions {
@@ -2123,15 +2161,6 @@ button.act-btn:hover,
 .cat-group[open] > summary::before {
   content: none;
 }
-.cat-group summary .cat-name::before {
-  content: "▸";
-  display: inline-block;
-  width: 1.1em;
-  color: var(--muted);
-}
-.cat-group[open] summary .cat-name::before {
-  content: "▾";
-}
 .cat-group summary .amount {
   text-align: right;
   font-weight: 650;
@@ -2184,7 +2213,7 @@ button.act-btn:hover,
   color: var(--text-2);
 }
 .pivot .no-caret {
-  padding-left: 1.1em;
+  padding-left: 1.25em;
 }
 .pivot-cell {
   background: color-mix(in srgb, var(--series-2) calc(var(--heat, 0) * 28%), transparent);
@@ -2707,16 +2736,31 @@ summary {
 summary::-webkit-details-marker {
   display: none;
 }
+/* The marker is a triangle drawn with borders: the ▸/▾ characters are tiny in most fonts and differ between devices.
+   Closed and open take the same width, so the text beside it doesn't move. */
 summary::before,
-.fold-mark {
-  content: "▸";
+.fold-mark::before,
+.cat-group summary .cat-name::before,
+.tree-toggle::before {
+  content: "";
   display: inline-block;
-  width: 1.1em;
-  color: var(--muted);
-  font-weight: 400;
+  vertical-align: middle;
+  border-block: 0.4em solid transparent;
+  border-left: 0.65em solid var(--text-2);
+  margin: 0 0.5em 0.1em 0.1em;
 }
-details[open] > summary::before {
-  content: "▾";
+details[open] > summary::before,
+[aria-expanded="true"] .fold-mark::before,
+.cat-group[open] summary .cat-name::before,
+.tree-toggle[aria-expanded="true"]::before {
+  border-inline: 0.4em solid transparent;
+  border-top: 0.65em solid var(--text-2);
+  border-bottom: 0;
+  margin-inline: 0.025em 0.425em;
+}
+.tree-toggle::before,
+.tree-toggle[aria-expanded="true"]::before {
+  margin: 0;
 }
 .section-toggle .fold-title {
   font-weight: 650;

@@ -186,7 +186,7 @@ function Account() {
 }
 
 /** One preference: what it is on the left, the choices on the right. */
-function Choice<T extends string | number>({
+function Choice<T extends string | number | boolean>({
   title,
   help,
   value,
@@ -210,7 +210,7 @@ function Choice<T extends string | number>({
       <div className="segmented" role="radiogroup" aria-label={title}>
         {options.map((o) => (
           <button
-            key={o.value}
+            key={String(o.value)}
             type="button"
             role="radio"
             aria-checked={value === o.value}
@@ -259,6 +259,20 @@ function Preferences() {
             ]}
             disabled={saving}
             onChange={(week_start) => void save({ week_start })}
+          />
+        </section>
+        <section className="card">
+          <h2>Lists and tables</h2>
+          <Choice
+            title="Striped rows"
+            help="Shades every other row, to make long lines easier to follow."
+            value={settings.striped_rows}
+            options={[
+              { value: false, label: "Off" },
+              { value: true, label: "On" },
+            ]}
+            disabled={saving}
+            onChange={(striped_rows) => void save({ striped_rows })}
           />
         </section>
       </div>

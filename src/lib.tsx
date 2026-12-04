@@ -38,6 +38,11 @@ export function SessionProvider({
     // The service worker keeps the last "who am I" for offline starts; refresh it so a reload offline keeps the choice.
     void api("auth/me").catch(() => undefined);
   }, []);
+  // A class on <html>, so every list and table follows it from index.css without asking the session.
+  useEffect(() => {
+    document.documentElement.classList.toggle("striped", settings.striped_rows);
+    return () => document.documentElement.classList.remove("striped");
+  }, [settings.striped_rows]);
   const reloadOverview = useCallback(async (then?: () => void) => {
     const next = await api<Overview>("overview");
     if (!then) return setOverview(next);

@@ -119,9 +119,7 @@ export default function CategorySettings() {
                         onClick={() => toggle(c.id)}
                         aria-expanded={isOpen}
                         aria-label={`${isOpen ? "Hide" : "Show"} ${c.name} subcategories`}
-                      >
-                        {isOpen ? "▾" : "▸"}
-                      </button>
+                      />
                     ) : (
                       <span />
                     )}
