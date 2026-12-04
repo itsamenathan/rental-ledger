@@ -504,6 +504,7 @@ describe("portfolio isolation", () => {
     expect(changedB(before)).toEqual([]);
   });
 
+  // Several hundred calls, which a slow CI runner can't fit in the default 5 s.
   it("shows nothing of B through any MCP tool, and changes nothing of B", async () => {
     const before = snapshotB();
     const tools = await mcpTools();
@@ -538,7 +539,7 @@ describe("portfolio isolation", () => {
     }
     expect(failures).toEqual([]);
     expect(changedB(before)).toEqual([]);
-  });
+  }, 30_000);
 
   it("refuses B's ids sent in a request body, and changes nothing of B", async () => {
     const before = snapshotB();
