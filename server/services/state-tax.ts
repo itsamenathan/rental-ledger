@@ -4,9 +4,10 @@
  * the month after the quarter ends, with only the GROSS: the state works out the tax, so the app never computes tax
  * or needs a rate.
  *
- * - Gross = the manager's owner payout of every non-Airbnb, non-cancelled reservation whose CHECK-IN falls in the
- *   quarter (a Mar 31 → Apr 2 stay is Q1), read from every saved manager statement once per reservation id
- *   (`savedReservations`), so a stay on the next month's statement still counts in its own quarter.
+ * - Gross = the manager's owner payout of every non-Airbnb, non-cancelled reservation whose CHECK-OUT falls in the
+ *   quarter, the whole payout, never split by night (a Mar 31 → Apr 2 stay is Q2, a Dec 30 → Jan 3 stay is Q1 of the
+ *   new year), read from every saved manager statement once per reservation id (`savedReservations`). A statement
+ *   covers the stays checking out in its month (`statementMonth`), so the quarter's own three statements hold them.
  * - A quarter is "paid" when it has a state_tax_filings row; otherwise it's open, and overdue once its due date (always
  *   derived from year + quarter, never stored) has passed. There is no other status.
  * - Paying records the expense in the ledger the way the owner always has: category Taxes (or Taxes - other), no subcategory, negative,
@@ -81,10 +82,6 @@ export function dueDate({ year, quarter }: QuarterRef) {
 
 const prevQuarter = ({ year, quarter }: QuarterRef): QuarterRef =>
   quarter === 1 ? { year: year - 1, quarter: 4 } : { year, quarter: quarter - 1 };
-const nextMonth = (ym: string) => {
-  const [y, m] = ym.split("-").map(Number) as [number, number];
-  return m === 12 ? `${y + 1}-01` : `${y}-${pad(m + 1)}`;
-};
 const monthLabel = (ym: string) =>
   new Date(`${ym}-01T00:00:00Z`).toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 export const quarterLabel = ({ year, quarter }: QuarterRef) => `Q${quarter} ${year}`;
@@ -202,31 +199,29 @@ function inputsFor(db: DB, propertyId: number): QuarterInputs {
 function buildQuarter(db: DB, propertyId: number, q: QuarterRef, today: string, inputs: QuarterInputs) {
   const { start, end } = quarterRange(q);
   const inQuarter = inputs.reservations
-    .filter((r) => r.check_in >= start && r.check_in <= end)
-    .sort((a, b) => a.check_in.localeCompare(b.check_in) || a.reservation_id.localeCompare(b.reservation_id));
+    .filter((r) => r.check_out >= start && r.check_out <= end)
+    .sort(
+      (a, b) =>
+        a.check_out.localeCompare(b.check_out) ||
+        a.check_in.localeCompare(b.check_in) ||
+        a.reservation_id.localeCompare(b.reservation_id),
+    );
   const counted = inQuarter.filter((r) => !r.cancelled && !isAirbnb(r));
   const airbnb = inQuarter.filter((r) => !r.cancelled && isAirbnb(r));
   const cancelled = inQuarter.filter((r) => r.cancelled && !isAirbnb(r));
   const sum = (rs: typeof inQuarter, k: "payout" | "taxes") => rs.reduce((s, r) => s + cents(r[k]), 0);
   const grossCents = sum(counted, "payout");
 
-  // Completeness: each ended month of the quarter needs a statement it can read, and stays that check in late in the
-  // quarter's last month are often on the next month's statement.
+  // Completeness: each ended month of the quarter needs a statement it can read.
   const readable = new Set(inputs.statements.map((s) => s.month));
   const months = quarterMonths(q);
   const warnings: string[] = [];
-  const notes: string[] = [];
   const missing = months.filter((m) => !readable.has(m) && m < today.slice(0, 7));
   for (const m of missing)
     warnings.push(
       inputs.docMonths.has(m)
         ? `The saved ${monthLabel(m)} statement can't be read, so its stays aren't counted. Open it on the Manager page.`
         : `No manager statement is saved for ${monthLabel(m)}, so the gross is missing that month's stays.`,
-    );
-  const after = nextMonth(months[2]!);
-  if (!readable.has(after) && today.slice(0, 7) > months[2]!)
-    notes.push(
-      `No statement for ${monthLabel(after)} yet: a stay that checks in late in ${monthLabel(months[2]!)} and checks out in ${monthLabel(after).split(" ")[0]} is on that statement, and would add to this quarter.`,
     );
   const noChannel = counted.filter((r) => !r.channel.trim());
   if (noChannel.length)
@@ -260,7 +255,8 @@ function buildQuarter(db: DB, propertyId: number, q: QuarterRef, today: string, 
     missing_months: missing,
     complete: missing.length === 0 && today > end,
     warnings,
-    notes,
+    /** always empty now; kept so a page still open from an older build, which lists them, doesn't break */
+    notes: [] as string[],
     filing: filing ? { ...filing, ...linkedExpense(db, filing) } : null,
   };
 }

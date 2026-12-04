@@ -264,10 +264,12 @@ release. Add a tool name to select part of the graph. For example, run
   only links to them and keeps the less certain blocks behind "Pick from blocked calendar dates".
 - Quarterly state sales tax (`server/services/state-tax.ts`, State tax page `/p/<id>/state-tax`): the app never
   computes tax; the return takes only the gross = owner `payout` of every reservation whose channel doesn't match
-  /airbnb/i (`isAirbnb`) and isn't cancelled, by CHECK-IN date (Mar 31 → Apr 2 is Q1), read from ALL saved statements
-  through `savedReservations` (deduped by reservation id, latest statement wins; also used by `managerContext` and the
-  calendar), so a stay on the next month's statement still counts. Sums in cents. Ended months of the quarter without
-  a readable statement are warnings; a missing next month is a note; counted rows with no channel warn. Due date =
+  /airbnb/i (`isAirbnb`) and isn't cancelled, by CHECK-OUT date (Mar 31 → Apr 2 is Q2, Dec 30 → Jan 3 is Q1 of the new
+  year; the whole payout, never split by night), read from ALL saved
+  statements through `savedReservations` (deduped by reservation id, latest statement wins; also used by
+  `managerContext` and the calendar). Sums in cents. Ended months of the quarter without a readable statement are
+  warnings (a statement covers its month's check-outs, so the month after isn't needed); counted rows with no channel
+  warn. Due date =
   the 20th after the quarter (Q4 → Jan 20 next year), always derived, never stored. Status: a `state_tax_filings`
   row = paid, else open / overdue (derived) / in_progress. Mark paid creates the expense in the same `tx()` (category
   "Taxes", else the starter "Taxes - other", or a given `category`; subcategory "", allocation direct, negative) or links an existing one (`transaction_id`, unique per filing);

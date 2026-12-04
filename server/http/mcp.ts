@@ -52,7 +52,7 @@ Rental property bookkeeping. Data model:
   list_owner_stay_candidates suggests blocks that may be owner stays and compare_occupancy_calendar compares guest
   nights; ask the user before add_owner_stay / apply_calendar_to_occupancy.
 - state sales tax: a quarterly return per property (due the 20th after the quarter ends), filed with only the gross =
-  owner payouts of non-Airbnb, non-cancelled stays by check-in date, from saved manager statements. The app never
+  owner payouts of non-Airbnb, non-cancelled stays by check-out date, from saved manager statements. The app never
   computes tax. get_state_tax shows each quarter; mark_state_tax_paid records the payment (creates the Taxes expense)
   and link_state_tax_expense uses an expense already in the ledger instead. Ask the user for the amount paid.
 - properties: each rental is separate. Transactions, occupancy, booking calendars, tax-year inputs and manager
@@ -480,7 +480,7 @@ export function buildMcpServer(actor: Actor) {
     {
       description:
         "Quarterly state sales tax for one property. With year only: the four quarters. With quarter too: that " +
-        "quarter. Each has the gross to file (owner payouts of non-Airbnb, non-cancelled reservations by check-in " +
+        "quarter. Each has the gross to file (owner payouts of non-Airbnb, non-cancelled reservations by check-out " +
         "date, from saved manager statements; listed in reservations), taxes_collected (cross-check only), the due " +
         "date, status (paid | open | overdue | in_progress), warnings (e.g. a month without a saved statement, so " +
         "the gross is incomplete), the payment if recorded, the Location ID, and candidates (Taxes expenses that " +

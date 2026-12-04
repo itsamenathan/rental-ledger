@@ -57,7 +57,7 @@ describe("quarters", () => {
 });
 
 describe("quarter gross", () => {
-  it("adds non-Airbnb, non-cancelled payouts by check-in date, across statements, each stay once", async () => {
+  it("adds non-Airbnb, non-cancelled payouts by check-out date, across statements, each stay once", async () => {
     const { db, save } = setup();
     await save(
       "2026-01",
@@ -74,10 +74,10 @@ describe("quarter gross", () => {
       csv(
         row("D1", "Booking Engine", "2026-02-02", "2026-02-04", "$400.20", "$32.00"), // listed again
         row("C1", "vrbo", "2026-03-05", "2026-03-08", "$50.00", "$0.00", "0"), // cancelled: 0 nights
-        row("V0", "vrbo", "2025-12-30", "2026-01-02", "$700.00"), // Q4 of last year: checked in Dec 30
+        row("V0", "vrbo", "2025-12-30", "2026-01-02", "$700.00"), // checked in last year, counted in Q1
       ),
     );
-    // checks in Mar 31, out Apr 2: on April's statement, counted in Q1
+    // checks in Mar 31, out Apr 2: on April's statement, counted in Q2
     await save(
       "2026-04",
       csv(
@@ -87,9 +87,9 @@ describe("quarter gross", () => {
     );
 
     const q1 = st.stateTaxQuarter(db, { year: 2026, quarter: 1, today: "2026-04-10" });
-    expect(q1.reservations.map((r) => r.reservation_id)).toEqual(["V1", "D1", "V2"]);
-    expect(q1.gross).toBe(2000.3);
-    expect(q1.taxes_collected).toBe(160);
+    expect(q1.reservations.map((r) => r.reservation_id)).toEqual(["V0", "V1", "D1"]);
+    expect(q1.gross).toBe(2100.3);
+    expect(q1.taxes_collected).toBe(112);
     expect(q1.excluded.airbnb).toEqual({ count: 3, payout: 900 });
     expect(q1.excluded.cancelled.count).toBe(1);
     expect(q1.warnings).toEqual([]);
@@ -97,30 +97,54 @@ describe("quarter gross", () => {
     expect(q1.status).toBe("open");
 
     const q2 = st.stateTaxQuarter(db, { year: 2026, quarter: 2, today: "2026-04-10" });
-    expect(q2.reservations.map((r) => r.reservation_id)).toEqual(["V3"]);
+    expect(q2.reservations.map((r) => r.reservation_id)).toEqual(["V2", "V3"]);
+    expect(q2.gross).toBe(1599);
     expect(q2.status).toBe("in_progress");
     const q4 = st.stateTaxQuarter(db, { year: 2025, quarter: 4, today: "2026-04-10" });
-    expect(q4.reservations.map((r) => r.reservation_id)).toEqual(["V0"]);
+    expect(q4.reservations).toEqual([]);
     expect(q4.missing_months).toEqual(["2025-10", "2025-11", "2025-12"]);
   });
 
-  it("counts Dec 31 in Q4 and Jan 1 in Q1 of the next year", async () => {
+  it("puts a stay across New Year in Q1 of the new year, with its whole payout", async () => {
     const { db, save } = setup();
+    await save("2026-12", csv(row("X1", "vrbo", "2026-12-28", "2026-12-31", "$300.00"))); // out on the last day
     await save(
       "2027-01",
       csv(
-        row("X1", "vrbo", "2026-12-31", "2027-01-03", "$300.00"),
-        row("X2", "vrbo", "2027-01-01", "2027-01-04", "$200.00"),
+        row("X2", "vrbo", "2026-12-30", "2027-01-03", "$200.00", "$16.00", "4"),
+        row("X3", "vrbo", "2026-12-29", "2027-01-01", "$50.00"), // out on the first day
       ),
     );
     const y = st.stateTaxYear(db, { year: 2026, today: "2027-02-01" });
+    expect(y.quarters[3]!.reservations.map((r) => r.reservation_id)).toEqual(["X1"]);
     expect(y.quarters[3]!.gross).toBe(300);
     expect(y.quarters[3]!.due_date).toBe("2027-01-20");
     expect(y.quarters[3]!.status).toBe("overdue");
-    expect(st.stateTaxQuarter(db, { year: 2027, quarter: 1, today: "2027-02-01" }).gross).toBe(200);
+    const q1 = st.stateTaxQuarter(db, { year: 2027, quarter: 1, today: "2027-02-01" });
+    expect(q1.reservations.map((r) => r.reservation_id)).toEqual(["X3", "X2"]);
+    expect(q1.gross).toBe(250);
+    expect(q1.taxes_collected).toBe(16);
   });
 
-  it("warns about months of the quarter without a statement, and a missing next month as a note", async () => {
+  it("splits at a mid-year quarter end by check-out date", async () => {
+    const { db, save } = setup();
+    await save("2026-06", csv(row("M1", "vrbo", "2026-06-27", "2026-06-30", "$100.00")));
+    await save(
+      "2026-07",
+      csv(
+        row("M2", "vrbo", "2026-06-30", "2026-07-01", "$20.00", "$0.00", "1"),
+        row("M3", "Booking Engine", "2026-06-29", "2026-07-02", "$3.00"),
+      ),
+    );
+    const q2 = st.stateTaxQuarter(db, { year: 2026, quarter: 2, today: "2026-08-01" });
+    expect(q2.reservations.map((r) => r.reservation_id)).toEqual(["M1"]);
+    expect(q2.gross).toBe(100);
+    const q3 = st.stateTaxQuarter(db, { year: 2026, quarter: 3, today: "2026-08-01" });
+    expect(q3.reservations.map((r) => r.reservation_id)).toEqual(["M2", "M3"]);
+    expect(q3.gross).toBe(23);
+  });
+
+  it("warns about months of the quarter without a statement, not about the month after", async () => {
     const { db, save } = setup();
     await save("2026-07", csv(row("V1", "vrbo", "2026-07-05", "2026-07-08", "$100.00")));
     await save("2026-09", csv(row("V2", "vrbo", "2026-09-05", "2026-09-08", "$100.00")));
@@ -128,7 +152,7 @@ describe("quarter gross", () => {
     expect(q.missing_months).toEqual(["2026-08"]);
     expect(q.warnings).toHaveLength(1);
     expect(q.warnings[0]).toContain("No manager statement is saved for August 2026");
-    expect(q.notes[0]).toContain("No statement for October 2026");
+    expect(q.notes).toEqual([]);
     expect(q.complete).toBe(false);
   });
 
