@@ -708,9 +708,10 @@ export function listTransactions(db: DB, raw: unknown) {
   const order = {
     date_desc: [desc(t.date), desc(t.id)],
     date_asc: [asc(t.date), asc(t.id)],
-    amount_desc: [desc(t.amountCents)],
-    amount_asc: [asc(t.amountCents)],
-    updated_desc: [desc(t.updatedAt)],
+    // the id breaks ties, so paging through equal amounts or times neither repeats nor skips entries
+    amount_desc: [desc(t.amountCents), desc(t.id)],
+    amount_asc: [asc(t.amountCents), asc(t.id)],
+    updated_desc: [desc(t.updatedAt), desc(t.id)],
   }[q.sort];
   const agg = db
     .select({
