@@ -15,11 +15,21 @@ export interface MonthView {
   q: string;
   /** category id */
   cat: number | null;
-  /** date order: oldest first (default) or newest first */
-  sort: "asc" | "desc";
+  /** oldest first (default), newest first, or by signed amount like the API's `amount_desc` / `amount_asc` */
+  sort: MonthSort;
   /** null = the saved choice for this device */
   layout: TxLayout | null;
 }
+
+export type MonthSort = "asc" | "desc" | "amount_desc" | "amount_asc";
+const SORTS: MonthSort[] = ["asc", "desc", "amount_desc", "amount_asc"];
+/** The API's name for each order (`asc` is the URL's default, so it's left out there). */
+const API_SORT: Record<MonthSort, string> = {
+  asc: "date_asc",
+  desc: "date_desc",
+  amount_desc: "amount_desc",
+  amount_asc: "amount_asc",
+};
 
 const SHOWS: TxShow[] = ["all", "income", "expense", "review", "receipt"];
 export const VIEW_KEYS = ["show", "q", "cat", "sort", "view"] as const;
@@ -32,7 +42,7 @@ export function readView(p: URLSearchParams): MonthView {
     show: SHOWS.includes(show) ? show : "all",
     q: p.get("q") ?? "",
     cat: Number.isInteger(cat) && cat > 0 ? cat : null,
-    sort: p.get("sort") === "desc" ? "desc" : "asc",
+    sort: SORTS.includes(p.get("sort") as MonthSort) ? (p.get("sort") as MonthSort) : "asc",
     layout: view === "list" || view === "category" ? view : null,
   };
 }
@@ -45,7 +55,7 @@ export function withView(p: URLSearchParams, patch: Partial<MonthView>): URLSear
   set("show", v.show === "all" ? null : v.show);
   set("q", v.q.trim() ? v.q : null);
   set("cat", v.cat ? String(v.cat) : null);
-  set("sort", v.sort === "desc" ? "desc" : null);
+  set("sort", v.sort === "asc" ? null : v.sort);
   set("view", v.layout);
   return next;
 }
@@ -91,8 +101,11 @@ export function applyView(items: Tx[], v: MonthView): Tx[] {
   const out = items.filter(
     (t) => SHOW_TEST[v.show](t) && (v.cat == null || t.category_id === v.cat) && matchesSearch(t, v.q),
   );
-  // the month arrives oldest first
-  return v.sort === "desc" ? out.reverse() : out;
+  // the month arrives oldest first; amounts are signed, ties go by entry number, as in the API
+  if (v.sort === "desc") return out.reverse();
+  if (v.sort === "amount_desc") return out.sort((a, b) => b.amount - a.amount || b.id - a.id);
+  if (v.sort === "amount_asc") return out.sort((a, b) => a.amount - b.amount || a.id - b.id);
+  return out;
 }
 
 /** The API filters for the same view (for the CSV export). */
@@ -103,7 +116,7 @@ export function exportFilters(v: MonthView): Record<string, string | undefined> 
     needs_receipt: v.show === "receipt" ? "true" : undefined,
     category: v.cat ? String(v.cat) : undefined,
     q: v.q.trim() || undefined,
-    sort: v.sort === "desc" ? "date_desc" : "date_asc",
+    sort: API_SORT[v.sort],
   };
 }
 

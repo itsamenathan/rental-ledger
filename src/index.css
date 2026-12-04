@@ -1929,24 +1929,59 @@ tr.dirty td {
 .tx-flat li:first-child {
   border-top: 1px solid var(--border);
 }
-/* column names over the flat list (`TxHeader`); a narrow screen has no columns, so none */
+/* column names over the flat list (`TxHeader`), kept in view while the list scrolls; a narrow screen has no columns,
+   so none */
+.tx-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
 .tx-head .row-btn {
   padding: 0.3rem 0;
   cursor: default;
   grid-template-columns: 7.5rem 1fr 11rem 5.5rem 7rem;
 }
-.tx-head .row-btn > span {
+.tx-head .row-btn > span,
+.tx-head .tx-sort {
   color: var(--muted);
   font-size: 0.72rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
+.tx-head .tx-sort {
+  padding: 0;
+  background: none;
+  border: 0;
+  font-family: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.tx-head .tx-sort:hover,
+.tx-head .tx-sort.on {
+  color: var(--text);
+}
 .tx-head .row-btn > .tx-head-tax {
   justify-self: end;
 }
+/* an entry with no payee or note: a dash in the name column (the category says the rest); a phone shows the name */
+.tx-bare-name {
+  display: none;
+}
+.bulk-name {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+}
+.bulk-name input {
+  width: 13rem;
+  min-height: 30px;
+  padding: 0.2rem 0.5rem;
+}
 @media (max-width: 640px) {
-  .tx-head {
+  .tx-row.tx-head {
     display: none;
   }
 }
@@ -2017,6 +2052,12 @@ tr.dirty td {
   }
   .tx-row .tx-sub {
     display: block;
+  }
+  .tx-row .tx-bare {
+    display: none;
+  }
+  .tx-row .tx-bare-name {
+    display: inline;
   }
   .tx-row .tx-sub::before {
     content: none;

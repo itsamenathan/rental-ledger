@@ -34,9 +34,21 @@ const PENDING_TEXT: Record<string, string> = {
 
 function TxLabel({ t, withCategory }: { t: Tx; withCategory?: boolean }) {
   const { main, rest } = txParts(t, { subcategoryApart: withCategory });
+  // no payee or note: the name would only repeat the Category column, so a dash there (a phone has no such column
+  // and keeps the name)
+  const bare = withCategory && !t.vendor.trim() && !t.description.trim();
   return (
     <>
-      {main}
+      {bare ? (
+        <>
+          <span className="tx-bare muted" aria-hidden="true">
+            —
+          </span>
+          <span className="tx-bare-name">{main}</span>
+        </>
+      ) : (
+        main
+      )}
       {rest.map((r) => (
         <small key={r} className="tx-sub">
           {r}
@@ -127,22 +139,48 @@ export function TxRow({
     </li>
   );
 }
+export type SortColumn = "date" | "amount";
+export interface HeaderSort {
+  by: SortColumn | null;
+  dir: "asc" | "desc";
+  /** a click on a column: the page picks the order (the other way round when it's already the one sorted on) */
+  onSort: (by: SortColumn) => void;
+}
+
 /**
  * Column names over a flat list of `TxRow withCategory` rows (hidden on a narrow screen, where there are no columns).
  * It is laid out like a row, with the select box's and the icons' columns left empty, so the names sit over their
- * columns.
+ * columns. With `sort`, Date and Amount are buttons that set the list's order.
  */
-export function TxHeader({ ctx }: { ctx: RowCtx }) {
+export function TxHeader({ ctx, sort }: { ctx: RowCtx; sort?: HeaderSort }) {
   const cls = ["tx-row", "tx-head", ctx.select && "selectable", ctx.actions === false && "no-actions"];
+  const col = (by: SortColumn, label: string) => {
+    if (!sort) return <span aria-hidden="true">{label}</span>;
+    const on = sort.by === by;
+    const now = on ? (sort.dir === "asc" ? "ascending" : "descending") : "not sorted";
+    return (
+      <button
+        type="button"
+        className={`tx-sort ${on ? "on" : ""}`}
+        onClick={() => sort.onSort(by)}
+        aria-label={`Sort by ${label.toLowerCase()} (${now})`}
+      >
+        {label}
+        {on && <span aria-hidden="true">{sort.dir === "asc" ? " ↑" : " ↓"}</span>}
+      </button>
+    );
+  };
   return (
-    <div className={cls.filter(Boolean).join(" ")} aria-hidden="true">
+    <div className={cls.filter(Boolean).join(" ")}>
       {ctx.select && <span />}
       <div className="row-btn">
-        <span>Date</span>
-        <span>Description</span>
-        <span>Category</span>
-        <span className="tx-head-tax">Tax</span>
-        <span>Amount</span>
+        {col("date", "Date")}
+        <span aria-hidden="true">Name</span>
+        <span aria-hidden="true">Category</span>
+        <span aria-hidden="true" className="tx-head-tax">
+          Tax
+        </span>
+        {col("amount", "Amount")}
       </div>
       {ctx.actions !== false && <span />}
     </div>
@@ -378,6 +416,7 @@ export function SelectToggle({ sel }: { sel: TxSelection }) {
 export function BulkBar({ sel, ids, onChanged }: { sel: TxSelection; ids: number[]; onChanged: () => void }) {
   const { overview } = useSession();
   const toast = useToast();
+  const [naming, setNaming] = useState(false);
   if (!sel.on) return null;
   const chosen = ids.filter((id) => sel.selected.has(id));
   const all = ids.length > 0 && chosen.length === ids.length;
@@ -438,6 +477,16 @@ export function BulkBar({ sel, ids, onChanged }: { sel: TxSelection; ids: number
                 </option>
               ))}
           </select>
+          {naming ? (
+            <BulkName
+              onSave={(vendor) => void bulk({ vendor }, "Name set").then(() => setNaming(false))}
+              onCancel={() => setNaming(false)}
+            />
+          ) : (
+            <button className="btn small" onClick={() => setNaming(true)}>
+              Set name…
+            </button>
+          )}
           <button className="btn small" onClick={() => void bulk({ allocation: "direct" }, "Marked direct")}>
             Direct
           </button>
@@ -453,5 +502,42 @@ export function BulkBar({ sel, ids, onChanged }: { sel: TxSelection; ids: number
         </>
       )}
     </div>
+  );
+}
+
+/** The bulk bar's "Set name…": who the selected entries were paid to or by, from the names already used. */
+function BulkName({ onSave, onCancel }: { onSave: (vendor: string) => void; onCancel: () => void }) {
+  const sugg = useApi<{ vendors: { vendor: string }[] }>("suggestions");
+  const [value, setValue] = useState("");
+  return (
+    <form
+      className="bulk-name"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (value.trim()) onSave(value.trim());
+      }}
+    >
+      <input
+        autoFocus
+        list="bulk-vendor-list"
+        value={value}
+        maxLength={200}
+        placeholder="Paid to / paid by"
+        aria-label="Name for the selected entries"
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => e.key === "Escape" && onCancel()}
+      />
+      <datalist id="bulk-vendor-list">
+        {sugg.data?.vendors.map((v) => (
+          <option key={v.vendor} value={v.vendor} />
+        ))}
+      </datalist>
+      <button className="btn small primary" disabled={!value.trim()}>
+        Set
+      </button>
+      <button type="button" className="link small" onClick={onCancel}>
+        Cancel
+      </button>
+    </form>
   );
 }

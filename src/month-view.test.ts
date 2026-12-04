@@ -92,6 +92,24 @@ describe("filtering", () => {
   });
 });
 
+describe("amount order", () => {
+  const tx = (id: number, amount: number) => ({ id, amount, kind: amount > 0 ? "income" : "expense" }) as Tx;
+  const items = [tx(1, -50), tx(2, 900), tx(3, -50), tx(4, -2000)];
+  const order = (sort: string) => applyView(items, readView(new URLSearchParams(`sort=${sort}`))).map((t) => t.id);
+
+  it("sorts by signed amount like the API, ties by entry number", () => {
+    expect(order("amount_desc")).toEqual([2, 3, 1, 4]);
+    expect(order("amount_asc")).toEqual([4, 1, 3, 2]);
+    expect(order("desc")).toEqual([4, 3, 2, 1]);
+    expect(order("bogus")).toEqual([1, 2, 3, 4]);
+  });
+  it("keeps the order in the URL and the export", () => {
+    expect(withView(new URLSearchParams(), { sort: "amount_asc" }).toString()).toBe("sort=amount_asc");
+    expect(withView(new URLSearchParams("sort=amount_asc"), { sort: "asc" }).toString()).toBe("");
+    expect(exportFilters(readView(new URLSearchParams("sort=amount_desc"))).sort).toBe("amount_desc");
+  });
+});
+
 describe("entry names", () => {
   it("drops repeats", () => {
     expect(
