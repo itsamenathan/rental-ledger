@@ -7,12 +7,13 @@ import {
   applyView,
   isNarrowed,
   showCount,
+  type MonthSort,
   type MonthView,
   type Tx,
   type TxLayout,
   type TxShow,
 } from "../month-view.ts";
-import { BulkBar, SelectToggle, TxRow, type RowCtx } from "./TxRows.tsx";
+import { BulkBar, SelectToggle, TxHeader, TxRow, type HeaderSort, type RowCtx } from "./TxRows.tsx";
 
 const CHIPS: { key: TxShow; label: string; optional?: boolean }[] = [
   { key: "all", label: "All" },
@@ -55,6 +56,16 @@ export default function MonthTransactions({
   const pending = usePendingByEntry();
   const sel = useTxSelection();
   const ctx: RowCtx = { canWrite, showProperty, onOpen, onChanged, pending, select: sel.ctx };
+  // Date and Amount in the column names set the same orders as the Order menu
+  const headerSort: HeaderSort = {
+    by: view.sort.startsWith("amount") ? "amount" : "date",
+    dir: view.sort === "asc" || view.sort === "amount_asc" ? "asc" : "desc",
+    onSort: (by) => {
+      const amount = view.sort.startsWith("amount");
+      if (by === "date") setView({ sort: amount ? "asc" : view.sort === "asc" ? "desc" : "asc" });
+      else setView({ sort: amount && view.sort === "amount_desc" ? "amount_asc" : "amount_desc" });
+    },
+  };
   const clear = () => {
     setText("");
     setView({ show: "all", q: "", cat: null });
@@ -110,7 +121,7 @@ export default function MonthTransactions({
             <input
               type="search"
               className="tx-search"
-              placeholder="Search name, note or amount"
+              placeholder="Search name, category, subcategory, note, ref or amount"
               aria-label="Search this month"
               value={text}
               onChange={(e) => {
@@ -135,10 +146,12 @@ export default function MonthTransactions({
             <select
               aria-label="Order"
               value={view.sort}
-              onChange={(e) => setView({ sort: e.target.value === "desc" ? "desc" : "asc" })}
+              onChange={(e) => setView({ sort: e.target.value as MonthSort })}
             >
               <option value="asc">Oldest first</option>
               <option value="desc">Newest first</option>
+              <option value="amount_desc">Largest first</option>
+              <option value="amount_asc">Smallest first</option>
             </select>
             {narrowed && (
               <button className="link" onClick={clear}>
@@ -150,11 +163,14 @@ export default function MonthTransactions({
           {rows.length === 0 ? (
             <p className="muted">Nothing matches.</p>
           ) : layout === "list" ? (
-            <ul className="tx-mini tx-flat">
-              {rows.map((t) => (
-                <TxRow key={t.id} t={t} ctx={ctx} withCategory />
-              ))}
-            </ul>
+            <>
+              <TxHeader ctx={ctx} sort={headerSort} />
+              <ul className="tx-mini tx-flat">
+                {rows.map((t) => (
+                  <TxRow key={t.id} t={t} ctx={ctx} withCategory />
+                ))}
+              </ul>
+            </>
           ) : (
             <CategoryGroups detail={detail} rows={rows} whole={!narrowed} ctx={ctx} />
           )}

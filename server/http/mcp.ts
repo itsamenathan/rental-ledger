@@ -1041,7 +1041,7 @@ export function buildMcpServer(actor: Actor) {
     },
     wrap((args) => {
       const { statement, ...r } = manager.previewManagerMonth(db, args);
-      void statement;
+      statement;
       return r;
     }),
   );

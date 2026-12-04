@@ -3,7 +3,7 @@ import { apiUrl } from "../portfolio.ts";
 import { Link, useSearchParams } from "react-router";
 import { qs, type Transaction, type TxCounts, type TxList } from "../api.ts";
 import TxEditModal from "../components/TxEditModal.tsx";
-import { BulkBar, SelectToggle, TxRow, type RowCtx } from "../components/TxRows.tsx";
+import { BulkBar, SelectToggle, TxHeader, TxRow, type HeaderSort, type RowCtx } from "../components/TxRows.tsx";
 import { money, monthTitle } from "../format.ts";
 import { useApi, usePendingByEntry, useSession, useProperty, useTxSelection, useWorkingYear } from "../hooks.ts";
 
@@ -144,6 +144,16 @@ export default function Transactions() {
     select: sel.ctx,
   };
   // in date order the page reads as months, each heading a link to that month's page
+  // Date and Amount in the column names set the same orders as the Order menu
+  const [sortBy, sortDir] = sort.split("_") as [string, "asc" | "desc"];
+  const headerSort: HeaderSort = {
+    by: sortBy === "date" || sortBy === "amount" ? sortBy : null,
+    dir: sortDir,
+    onSort: (by) => {
+      const next = by === sortBy ? `${by}_${sortDir === "desc" ? "asc" : "desc"}` : `${by}_desc`;
+      set("sort", next === "date_desc" ? "" : next);
+    },
+  };
   const groups = shownSort.startsWith("date_") ? byMonth(data?.items ?? []) : [{ ym: "", items: data?.items ?? [] }];
 
   return (
@@ -208,7 +218,7 @@ export default function Transactions() {
           <input
             type="search"
             className="tx-search"
-            placeholder="Search name, note, ref or amount"
+            placeholder="Search name, category, subcategory, note, ref or amount"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             aria-label="Search"
@@ -339,20 +349,23 @@ export default function Transactions() {
           {data && data.items.length === 0 ? (
             <p className="muted">No transactions match.</p>
           ) : (
-            groups.map((g, i) => (
-              <div key={`${g.ym}-${i}`} className="tx-group">
-                {g.ym && (
-                  <h3 className="group-title">
-                    <Link to={scoped(`/months/${g.ym}`)}>{monthTitle(g.ym)} ›</Link>
-                  </h3>
-                )}
-                <ul className="tx-mini tx-flat">
-                  {g.items.map((t) => (
-                    <TxRow key={t.id} t={t} ctx={ctx} withCategory />
-                  ))}
-                </ul>
-              </div>
-            ))
+            <>
+              {groups.length > 0 && <TxHeader ctx={ctx} sort={headerSort} />}
+              {groups.map((g, i) => (
+                <div key={`${g.ym}-${i}`} className="tx-group">
+                  {g.ym && (
+                    <h3 className="group-title">
+                      <Link to={scoped(`/months/${g.ym}`)}>{monthTitle(g.ym)} ›</Link>
+                    </h3>
+                  )}
+                  <ul className="tx-mini tx-flat">
+                    {g.items.map((t) => (
+                      <TxRow key={t.id} t={t} ctx={ctx} withCategory />
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </>
           )}
         </div>
 
