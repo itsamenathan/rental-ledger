@@ -3882,13 +3882,28 @@ a.section-toggle:hover span:last-child {
 .imp-file {
   display: flex;
   justify-content: space-between;
-  align-items: flex-end;
+  align-items: center;
   gap: 0.5rem 1rem;
   flex-wrap: wrap;
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+.imp-file-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.6rem;
+  min-width: 0;
 }
 .imp-profile {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
   margin: 0;
-  min-width: min(100%, 15rem);
+}
+.imp-profile select {
+  width: auto;
+  max-width: 18rem;
 }
 .imp-matched {
   margin: 0.8rem 0 0;
@@ -3955,11 +3970,13 @@ a.section-toggle:hover span:last-child {
   margin: 1rem 0 0;
 }
 .imp-totals {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem 1.4rem;
-  margin: 0.4rem 0 0.6rem;
-  font-size: 0.95rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.imp-totals .muted {
+  font-weight: 400;
+  margin-right: 0.6rem;
 }
 .imp-sample {
   width: 100%;
@@ -3969,23 +3986,46 @@ a.section-toggle:hover span:last-child {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.imp-flip {
-  flex-wrap: wrap;
-  margin: 0.9rem 0 0.4rem;
-}
-.imp-options {
+.imp-opts {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 0 0.9rem;
-  margin-top: 0.6rem;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: 0.4rem 1.5rem;
+  align-items: start;
+}
+.imp-opts > label {
+  margin: 0;
+}
+.imp-flip {
+  display: grid;
+  gap: 0.2rem;
+  padding-top: 1.6rem;
+}
+.imp-flip label {
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .imp-flip {
+    padding-top: 0.4rem;
+  }
+}
+.imp-window {
+  max-width: 30rem;
+  margin-top: 0.8rem;
+}
+.imp-account .small,
+.imp-window .small {
+  font-weight: 400;
+}
+.imp-footer {
+  margin-top: 1rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--border);
 }
 .imp-save {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem 0.9rem;
-  border-top: 1px solid var(--border);
-  padding-top: 0.8rem;
 }
 .imp-save label {
   margin: 0;
@@ -4186,7 +4226,7 @@ select.imp-need {
   margin-left: 0.4rem;
 }
 .imp-lead {
-  margin: 0.7rem 0 0;
+  flex-basis: 100%;
   color: var(--text-2);
 }
 .imp-toolbar {
@@ -4200,17 +4240,46 @@ select.imp-need {
 .imp-filter {
   flex-wrap: wrap;
 }
-.imp-search {
+.imp-skip-row {
   display: flex;
-  gap: 0.4rem;
-  flex: 1 1 20rem;
-  max-width: 34rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  margin-left: auto;
 }
-.imp-search input {
-  flex: 1;
+.imp-rules-bar {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.imp-skip-row label {
+  margin: 0;
+}
+.imp-skip-row input {
+  flex: 1 1 12rem;
+  width: auto;
+  max-width: 24rem;
   min-width: 0;
 }
-.imp-search .btn {
+@media (max-width: 640px) {
+  .imp-skip-row {
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+  .imp-skip-row label {
+    flex-basis: 100%;
+  }
+  .imp-skip-row input {
+    flex: 1 1 0;
+    max-width: none;
+  }
+}
+.imp-footer .imp-save input:not([type="checkbox"]) {
+  max-width: 20rem;
+}
+.imp-skip-row .btn {
   white-space: nowrap;
 }
 .imp-rules {
@@ -4218,9 +4287,6 @@ select.imp-need {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem;
-  padding: 0.6rem 1rem;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface-2);
 }
 .imp-rule {
   display: inline-flex;
@@ -4321,6 +4387,9 @@ select.imp-need {
 }
 .imp-grid tr.imp-err td {
   background: var(--err-bg);
+}
+.imp-grid tr.imp-not-tx td {
+  color: var(--muted);
 }
 .imp-grid tr.excluded td {
   opacity: 1;

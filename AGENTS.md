@@ -323,7 +323,8 @@ entry, plus last month's manager invoice with lines to add and three "billed aga
   "Jordan's rentals" (Lakeside Duplex, six months of entries), belongs to `jordan@example.com`; `member@` is in both
   (the portfolio switcher shows), and `admin@` runs the server (Settings → Server, and a read-only look into Jordan's).
 - `scripts/harness info` prints the URL, a write and a read API key (`Authorization: Bearer …`), an admin session
-  cookie for curl, `data/sample-bank-export.csv` for trying CSV import, `data/sample-airbnb.ics` (one new
+  cookie for curl, `data/sample-bank-export.csv` for trying CSV import, `data/sample-brokerage-export.csv` (a
+  Fidelity-style cash account: Airbnb deposits among money market reinvestment/dividend pairs) for trying skip rules, `data/sample-airbnb.ics` (one new
   reservation) for trying "Import .ics file" on the Calendar page, and `data/sample-airbnb-reservations.csv` for
   "Import reservations CSV" (Settings → property). Harbor View also has saved owner statements for the last two ended
   quarters (plus the month after), a direct booking across their boundary, the earlier quarter paid and the later one

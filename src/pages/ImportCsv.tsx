@@ -129,6 +129,10 @@ const defaultProfileName = (file: string) =>
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
+/** A mapping as comparable text: the same columns picked in another order are no change. */
+const mappingKey = (m: Mapping) =>
+  JSON.stringify({ ...m, columns: Object.entries(m.columns).sort(([a], [b]) => a.localeCompare(b)) });
+
 // ---------- page ----------
 
 export default function ImportCsv() {
@@ -146,7 +150,8 @@ export default function ImportCsv() {
   /** file lines the user unticked in the column step */
   const [excluded, setExcluded] = useState<Set<number>>(new Set());
   const [previewError, setPreviewError] = useState("");
-  const [saveProfile, setSaveProfile] = useState(true);
+  /** the "save settings" box as the user last set it; null = not touched */
+  const [saveChoice, setSaveChoice] = useState<boolean | null>(null);
   const [profileName, setProfileName] = useState("");
   const [rows, setRows] = useState<ReviewRow[]>([]);
   const [busy, setBusy] = useState(false);
@@ -159,13 +164,9 @@ export default function ImportCsv() {
       const r = await api<Inspection>("import/inspect", { method: "POST", json: { text: t, ...opts } });
       setInfo(r);
       setMapping(r.mapping);
-      if (r.profile) {
-        setProfileName(r.profile.name);
-        setSaveProfile(false);
-      } else if (name != null) {
-        setProfileName(defaultProfileName(name));
-        setSaveProfile(true);
-      }
+      if (r.profile) setProfileName(r.profile.name);
+      else if (name != null) setProfileName(defaultProfileName(name));
+      if (name != null || "profile_id" in opts) setSaveChoice(null);
       setStep("map");
     } catch (e) {
       toast({ text: (e as Error).message, kind: "error" });
@@ -211,14 +212,34 @@ export default function ImportCsv() {
     return () => clearTimeout(timer);
   }, [step, mapping, text, propertyId, windowDays]);
 
+  // With saved settings in use, changes to them (a new skip rule, say) are saved unless the box is unticked. Not
+  // when the chosen settings name columns this file doesn't have: they belong to another kind of file.
+  const changed =
+    !!info?.profile &&
+    !!mapping &&
+    mappingKey(mapping) !== mappingKey(info.mapping) &&
+    Object.values(info.mapping.columns).every((k) => info.columns.some((c) => c.key === k));
+  const saveProfile = saveChoice ?? (info?.profile ? changed : true);
+
   const toReview = async () => {
     if (!preview || !mapping || !info) return;
     if (saveProfile && profileName.trim()) {
       try {
-        await api("import/profiles", {
+        const saved = await api<{ id: number; name: string }>("import/profiles", {
           method: "POST",
           json: { name: profileName.trim(), headers: info.headers, mapping },
         });
+        // What's saved is the new starting point, so coming Back from the review doesn't save it again.
+        const profile = { id: saved.id, name: saved.name };
+        setInfo({
+          ...info,
+          mapping,
+          profile,
+          profiles: [...info.profiles.filter((x) => x.id !== saved.id), profile].sort((a, b) =>
+            a.name.localeCompare(b.name),
+          ),
+        });
+        setSaveChoice(null);
         toast({ text: `Saved settings as “${profileName.trim()}”`, kind: "ok" });
       } catch (e) {
         toast({ text: `Couldn't save the settings: ${(e as Error).message}`, kind: "error" });
@@ -273,7 +294,7 @@ export default function ImportCsv() {
           windowDays={windowDays}
           setWindowDays={setWindowDays}
           saveProfile={saveProfile}
-          setSaveProfile={setSaveProfile}
+          setSaveProfile={setSaveChoice}
           profileName={profileName}
           setProfileName={setProfileName}
           onBack={reset}
@@ -518,10 +539,17 @@ function MapStep(p: MapProps) {
         (filter === "skipped" && isSkipped(x)) ||
         (filter === "error" && x.r?.status === "error")),
   );
-  const matching = q ? rows.filter((x) => x.cells.join(" ").toLowerCase().includes(q)).length : 0;
+  const matchingRows = q ? rows.filter((x) => x.cells.join(" ").toLowerCase().includes(q)) : [];
+  /** matching rows a new rule would take out (not already skipped, not unreadable) */
+  const newSkips = matchingRows.filter((x) => x.r && x.r.status !== "error" && x.r.status !== "skipped").length;
   const nImport = rows.filter(isImport).length;
   const nSkipped = rows.filter(isSkipped).length;
-  const nError = rows.filter((x) => x.r?.status === "error").length;
+  const errorRows = rows.filter((x) => x.r?.status === "error");
+  const nError = errorRows.length;
+  // Blank lines and a bank's footer text aren't a problem with the file or the columns, so don't call them one.
+  const errorLabel = errorRows.every((x) => x.r!.errors[0]?.startsWith("Not a transaction"))
+    ? "Not transactions"
+    : "Can't read";
   const importRows = rows.filter(isImport).map((x) => x.r!);
   const moneyIn = importRows.reduce((n, r) => n + (r.amount! > 0 ? r.amount! : 0), 0);
   const moneyOut = importRows.reduce((n, r) => n + (r.amount! < 0 ? r.amount! : 0), 0);
@@ -549,12 +577,19 @@ function MapStep(p: MapProps) {
       (r) => r.skipped_by && r.skipped_by.endsWith(`“${contains}”`) && (!column || r.skipped_by.startsWith(column)),
     ).length;
 
-  const toggle = (line: number, on: boolean) => {
+  const toggle = (lines: number[], on: boolean) => {
     const next = new Set(p.excluded);
-    if (on) next.delete(line);
-    else next.add(line);
+    for (const line of lines) {
+      if (on) next.delete(line);
+      else next.add(line);
+    }
     p.setExcluded(next);
   };
+  const tickable = visible
+    .slice(0, limit)
+    .filter((x) => x.r && x.r.status !== "error" && x.r.status !== "skipped")
+    .map((x) => x.line);
+  const allTicked = tickable.length > 0 && tickable.every((line) => !p.excluded.has(line));
 
   const blocked = missing.length
     ? `Pick the ${missing.join(" and ")} column${missing.length > 1 ? "s" : ""} using the menus above the columns.`
@@ -565,23 +600,29 @@ function MapStep(p: MapProps) {
         : nImport === 0
           ? "No rows to import."
           : p.saveProfile && !p.profileName.trim()
-            ? "Name the saved settings, or untick “Remember”."
+            ? "Name the settings to save, or untick the box."
             : "";
 
   return (
     <>
-      <section className="card imp-headcard">
+      <section className="card table-card imp-sheet">
         <div className="imp-file">
-          <div>
+          <div className="imp-file-name">
             <strong className="ms-fname">{p.fileName}</strong>
-            <div className="muted small">
+            <span className="muted small">
               {plural(info.row_count, "row")}
               {info.preamble.length > 0 && ` · ${plural(info.preamble.length, "line")} above the header skipped`}
-            </div>
+            </span>
+            {!info.profile && (
+              <div className="small imp-lead">
+                Pick the <strong>date</strong>, <strong>description</strong> and <strong>amount</strong> columns with
+                the menus above them.
+              </div>
+            )}
           </div>
           {info.profiles.length > 0 && (
             <label className="imp-profile">
-              Saved settings
+              <span>Saved settings</span>
               <select
                 value={info.profile?.id ?? ""}
                 onChange={(e) =>
@@ -606,22 +647,6 @@ function MapStep(p: MapProps) {
             </label>
           )}
         </div>
-        <p className="imp-lead">
-          {info.profile ? (
-            <>
-              Using your saved settings <strong>“{info.profile.name}”</strong>. Check the rows below.
-            </>
-          ) : (
-            <>
-              Use the menus above the columns to say which one is the <strong>date</strong>, the{" "}
-              <strong>description</strong> and the <strong>amount</strong>. The first column shows what each row will
-              become.
-            </>
-          )}
-        </p>
-      </section>
-
-      <section className="card table-card imp-sheet">
         <div className="imp-toolbar">
           <div className="segmented imp-filter" role="tablist">
             {(
@@ -629,7 +654,7 @@ function MapStep(p: MapProps) {
                 ["all", `All ${rows.length}`],
                 ["import", `To import ${nImport}`],
                 ["skipped", `Skipped ${nSkipped}`],
-                ["error", `Can't read ${nError}`],
+                ["error", `${errorLabel} ${nError}`],
               ] as [TableFilter, string][]
             )
               .filter(([f]) => f === "all" || f === "import" || (f === "skipped" ? nSkipped : nError) > 0)
@@ -645,39 +670,47 @@ function MapStep(p: MapProps) {
                 </button>
               ))}
           </div>
-          <span className="spacer" />
-          <div className="imp-search">
+          <div className="imp-skip-row">
+            <label htmlFor="imp-skip-text">Skip rows containing</label>
             <input
+              id="imp-skip-text"
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && matching > 0 && addRule()}
-              placeholder="Search rows, e.g. money market"
-              aria-label="Search rows"
+              onKeyDown={(e) => e.key === "Enter" && newSkips > 0 && addRule()}
+              placeholder="e.g. money market"
             />
-            {q && (
-              <button className="btn" disabled={!matching} onClick={addRule}>
-                Skip {plural(matching, "matching row")}
-              </button>
-            )}
+            <button className="btn" disabled={!newSkips} onClick={addRule}>
+              {!q ? "Skip" : newSkips || !matchingRows.length ? `Skip ${plural(newSkips, "row")}` : "Already skipped"}
+            </button>
           </div>
         </div>
-        {mapping.skip_rules.length > 0 && (
-          <div className="imp-rules">
-            <span className="muted small">Skipping rows that</span>
-            {mapping.skip_rules.map((r, i) => (
-              <span key={i} className="chip small imp-rule">
-                {r.column ? `${r.column} contains` : "contain"} “{r.contains}”
-                {preview && <span className="muted"> · {ruleCount(r.contains, r.column)}</span>}
-                <button
-                  className="imp-rule-x"
-                  aria-label={`Stop skipping rows that contain ${r.contains}`}
-                  onClick={() => set({ skip_rules: mapping.skip_rules.filter((_, j) => j !== i) })}
-                >
-                  ×
-                </button>
+        {(q || mapping.skip_rules.length > 0) && (
+          <div className="imp-rules-bar">
+            {q && (
+              <span className="muted small">
+                Showing rows that contain “{query.trim()}”. Skipped rows stay skipped in later files with these
+                settings.
               </span>
-            ))}
+            )}
+            {mapping.skip_rules.length > 0 && (
+              <div className="imp-rules">
+                <span className="muted small">Skipping rows that</span>
+                {mapping.skip_rules.map((r, i) => (
+                  <span key={i} className="chip small imp-rule">
+                    {r.column ? `${r.column} contains` : "contain"} “{r.contains}”
+                    {preview && <span className="muted"> · {ruleCount(r.contains, r.column)}</span>}
+                    <button
+                      className="imp-rule-x"
+                      aria-label={`Stop skipping rows that contain ${r.contains}`}
+                      onClick={() => set({ skip_rules: mapping.skip_rules.filter((_, j) => j !== i) })}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -685,7 +718,16 @@ function MapStep(p: MapProps) {
           <table className="data-table imp-grid">
             <thead>
               <tr>
-                <th className="imp-sticky imp-c-check" />
+                <th className="imp-sticky imp-c-check">
+                  <input
+                    type="checkbox"
+                    checked={allTicked}
+                    disabled={!tickable.length}
+                    onChange={(e) => toggle(tickable, e.target.checked)}
+                    aria-label="Import all rows shown"
+                    title="Tick or untick all rows shown"
+                  />
+                </th>
                 <th className="imp-sticky imp-c-result">Will import as</th>
                 {shownCols.map(({ c }) => {
                   const f = fieldOf(c.key);
@@ -721,14 +763,19 @@ function MapStep(p: MapProps) {
                 const err = r?.status === "error";
                 const skipped = r?.status === "skipped";
                 const off = !!r && !err && !skipped && p.excluded.has(x.line);
+                // A blank line or footer text: nothing to fix, so grey rather than red.
+                const notTx = err && r.errors[0]?.startsWith("Not a transaction");
                 return (
-                  <tr key={x.line} className={err ? "imp-err" : skipped || off ? "excluded" : ""}>
+                  <tr
+                    key={x.line}
+                    className={notTx ? "imp-not-tx" : err ? "imp-err" : skipped || off ? "excluded" : ""}
+                  >
                     <td className="imp-sticky imp-c-check">
                       <input
                         type="checkbox"
                         checked={!!r && !err && !skipped && !off}
                         disabled={!r || err || skipped}
-                        onChange={(e) => toggle(x.line, e.target.checked)}
+                        onChange={(e) => toggle([x.line], e.target.checked)}
                         aria-label={`Import line ${x.line}`}
                         title={skipped ? "Skipped by a rule above" : err ? "Can't be read" : ""}
                       />
@@ -737,7 +784,9 @@ function MapStep(p: MapProps) {
                       {!r ? (
                         <span className="muted">—</span>
                       ) : err ? (
-                        <span className="neg small">{r.errors[0]}</span>
+                        <span className={`small ${notTx ? "muted" : "neg"}`}>
+                          {notTx ? "Not a transaction" : r.errors[0]}
+                        </span>
                       ) : (
                         <span className="imp-result">
                           <span className="muted">{fmtDate(r.date!)}</span>
@@ -764,43 +813,43 @@ function MapStep(p: MapProps) {
             </tbody>
           </table>
         </div>
-        <div className="imp-sheet-foot">
-          {visible.length > limit && (
-            <button className="link small" onClick={() => setLimit(Infinity)}>
-              Show all {visible.length} rows
-            </button>
-          )}
-          {hiddenEmpty > 0 && (
-            <button className="link small" onClick={() => setShowEmpty(!showEmpty)}>
-              {showEmpty ? "Hide empty columns" : `Show ${plural(hiddenEmpty, "empty column")}`}
-            </button>
-          )}
-          <span className="spacer" />
-          <span className="muted small">Line numbers and raw values are kept; nothing is changed in your file.</span>
-        </div>
-      </section>
-
-      <section className="card">
-        {preview && !missing.length && (
-          <div className="imp-totals">
-            <span>
-              <strong>{plural(nImport, "transaction")}</strong> <span className="muted">to import</span>
-            </span>
-            <span>
-              <strong className="pos">{money(moneyIn)}</strong> <span className="muted">in</span>
-            </span>
-            <span>
-              <strong className="neg">{money(moneyOut)}</strong> <span className="muted">out</span>
-            </span>
+        {(visible.length > limit || hiddenEmpty > 0) && (
+          <div className="imp-sheet-foot">
+            {visible.length > limit && (
+              <button className="link small" onClick={() => setLimit(Infinity)}>
+                Show all {visible.length} rows
+              </button>
+            )}
+            {hiddenEmpty > 0 && (
+              <button className="link small" onClick={() => setShowEmpty(!showEmpty)}>
+                {showEmpty ? "Hide empty columns" : `Show ${plural(hiddenEmpty, "empty column")}`}
+              </button>
+            )}
           </div>
         )}
-        <label className="check imp-flip">
-          <input type="checkbox" checked={mapping.negate} onChange={(e) => set({ negate: e.target.checked })} /> Flip
-          signs
-          <span className="muted small">
-            — tick this if money you spent shows in green (common in credit card files)
-          </span>
-        </label>
+      </section>
+
+      <section className="card imp-finish">
+        <div className="imp-opts">
+          {!mapping.columns.account && (
+            <label className="imp-account">
+              Account (optional)
+              <input
+                value={mapping.account}
+                onChange={(e) => set({ account: e.target.value })}
+                placeholder="e.g. Fidelity cash, Chase checking"
+              />
+              <span className="muted small">Shown on each entry as “Paid from” or “Deposited to”.</span>
+            </label>
+          )}
+          <div className="imp-flip">
+            <label className="check">
+              <input type="checkbox" checked={mapping.negate} onChange={(e) => set({ negate: e.target.checked })} />{" "}
+              Flip signs
+            </label>
+            <span className="muted small">If money you spent shows in green (common in credit card files).</span>
+          </div>
+        </div>
         {dirCol && (
           <fieldset className="field imp-direction">
             <legend>Which “{dirCol.label}” values mean money out?</legend>
@@ -829,32 +878,22 @@ function MapStep(p: MapProps) {
           </fieldset>
         )}
 
-        <div className="imp-options">
-          {!mapping.columns.account && (
-            <label>
-              Account name
-              <input
-                value={mapping.account}
-                onChange={(e) => set({ account: e.target.value })}
-                placeholder="e.g. Fidelity cash, Chase checking"
-              />
-            </label>
-          )}
-          <label>
-            Possible duplicate when
+        <details className="imp-advanced">
+          <summary>More options: duplicate check, file format</summary>
+          <label className="imp-window">
+            A row may already be in the ledger if an entry has the same amount
             <select value={p.windowDays} onChange={(e) => p.setWindowDays(Number(e.target.value))}>
-              <option value={0}>Same amount, same day</option>
+              <option value={0}>on the same day</option>
               {[1, 2, 3, 5, 7].map((n) => (
                 <option key={n} value={n}>
-                  Same amount within {plural(n, "day")}
+                  within {plural(n, "day")}
                 </option>
               ))}
             </select>
+            <span className="muted small">
+              The next step leaves likely repeats unticked, for you to tick any that are really new.
+            </span>
           </label>
-        </div>
-
-        <details className="imp-advanced">
-          <summary>File format</summary>
           <div className="imp-format">
             <label>
               Separator
@@ -919,31 +958,38 @@ function MapStep(p: MapProps) {
           </label>
         </details>
 
-        <div className="imp-save">
-          <label className="check">
-            <input type="checkbox" checked={p.saveProfile} onChange={(e) => p.setSaveProfile(e.target.checked)} />{" "}
-            {info.profile
-              ? "Update the saved settings"
-              : "Remember these settings (columns and skip rules) for next time"}
-          </label>
-          {p.saveProfile && (
-            <input
-              value={p.profileName}
-              onChange={(e) => p.setProfileName(e.target.value)}
-              placeholder="Name, e.g. Fidelity cash"
-              aria-label="Name for the saved settings"
-            />
-          )}
-        </div>
-        <div className="form-actions">
-          <button className="btn" onClick={p.onBack}>
-            Back
-          </button>
-          <span className="spacer" />
-          {blocked && <span className="small muted imp-blocked">{blocked}</span>}
-          <button className="btn primary" disabled={!!blocked} onClick={p.onNext}>
-            Next: check {plural(nImport, "row")} against the ledger →
-          </button>
+        <div className="imp-footer">
+          <div className="imp-save">
+            <label className="check">
+              <input type="checkbox" checked={p.saveProfile} onChange={(e) => p.setSaveProfile(e.target.checked)} />{" "}
+              {info.profile ? "Save changes to these settings" : "Remember these settings for next time"}
+            </label>
+            {p.saveProfile && (
+              <input
+                value={p.profileName}
+                onChange={(e) => p.setProfileName(e.target.value)}
+                placeholder="Name, e.g. Fidelity cash"
+                aria-label="Name for the saved settings"
+              />
+            )}
+          </div>
+          <div className="form-actions">
+            <button className="btn" onClick={p.onBack}>
+              Back
+            </button>
+            <span className="spacer" />
+            {blocked ? (
+              <span className="small muted imp-blocked">{blocked}</span>
+            ) : (
+              <span className="imp-totals">
+                <span className="pos">{money(moneyIn)}</span> <span className="muted">in</span>
+                <span className="neg">{money(moneyOut)}</span> <span className="muted">out</span>
+              </span>
+            )}
+            <button className="btn primary" disabled={!!blocked} onClick={p.onNext}>
+              Next: review {plural(nImport, "row")} →
+            </button>
+          </div>
         </div>
       </section>
     </>
@@ -966,7 +1012,8 @@ function ReviewStep({
   const { overview, reloadOverview } = useSession();
   const toast = useToast();
   const [filter, setFilter] = useState<Filter>("all");
-  const [flagReview, setFlagReview] = usePersistentState("csv-flag-review", true);
+  // Off unless ticked. A new key: the old one stored "on" for everyone who had opened this step.
+  const [flagReview, setFlagReview] = usePersistentState("csv-flag-imported", false);
   const [busy, setBusy] = useState(false);
   const [openTx, setOpenTx] = useState<number | null>(null);
   const income = overview.categories.filter((c) => c.kind === "income" && !c.archived);
@@ -1091,7 +1138,7 @@ function ReviewStep({
             value=""
             onChange={(e) => {
               const id = Number(e.target.value);
-              if (id) setVisible((r) => (r.include ? { category_id: id } : {}));
+              if (id) setVisible((r) => (r.include ? { category_id: id, category_source: null } : {}));
             }}
             aria-label="Set category for selected rows"
             className="imp-bulk-cat"
@@ -1156,7 +1203,9 @@ function ReviewStep({
                     <select
                       className={r.include && !r.category_id ? "imp-need" : ""}
                       value={r.category_id ?? ""}
-                      onChange={(e) => update(i, { category_id: Number(e.target.value) || null })}
+                      onChange={(e) =>
+                        update(i, { category_id: Number(e.target.value) || null, category_source: null })
+                      }
                       aria-label="Category"
                       disabled={r.status === "error"}
                     >
@@ -1199,8 +1248,8 @@ function ReviewStep({
             ← Columns
           </button>
           <label className="check imp-flag">
-            <input type="checkbox" checked={flagReview} onChange={(e) => setFlagReview(e.target.checked)} /> Flag for
-            review
+            <input type="checkbox" checked={flagReview} onChange={(e) => setFlagReview(e.target.checked)} /> Flag them
+            to check on To do
           </label>
           <span className="spacer" />
           {needCategory > 0 && (
@@ -1239,6 +1288,14 @@ function StatusCell({ row: r, onOpen }: { row: ReviewRow; onOpen: (id: number) =
       {r.category_source === "history" && r.status === "new" && (
         <span className="badge muted" title="Category from earlier transactions with this vendor">
           auto
+        </span>
+      )}
+      {r.category_source === "default" && (
+        <span
+          className="badge warn"
+          title="Nothing like this is in your ledger yet, so it was put in your first income category. Check it's right."
+        >
+          guessed category
         </span>
       )}
       {m && (

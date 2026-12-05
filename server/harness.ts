@@ -953,6 +953,56 @@ async function reset() {
   ].join("\n");
   writeFileSync(join(config.dataDir, "sample-bank-export.csv"), csv + "\n");
 
+  // A brokerage cash account export (Fidelity's layout) for trying skip rules: Airbnb deposits mixed with money
+  // market reinvestment/dividend pairs that shouldn't be imported, a blank first line and footer text.
+  const usDate = (iso: string) => `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}`;
+  const daysAgo = (n: number) => new Date(today.getTime() - n * 86_400_000).toISOString().slice(0, 10);
+  const brokerageRows: [number, string, string, string, number][] = [
+    [2, "DIRECT DEPOSIT AIRBNB PAYMENTS (Cash)", "", "No Description", 729.96],
+    [
+      5,
+      "REINVESTMENT FIDELITY GOVERNMENT MONEY MARKET (SPAXX) (Cash)",
+      "SPAXX",
+      "FIDELITY GOVERNMENT MONEY MARKET",
+      -41.18,
+    ],
+    [
+      5,
+      "DIVIDEND RECEIVED FIDELITY GOVERNMENT MONEY MARKET (SPAXX) (Cash)",
+      "SPAXX",
+      "FIDELITY GOVERNMENT MONEY MARKET",
+      41.18,
+    ],
+    [9, "DIRECT DEPOSIT AIRBNB PAYMENTS (Cash)", "", "No Description", 562.91],
+    [16, "DIRECT DEPOSIT AIRBNB PAYMENTS (Cash)", "", "No Description", 1138.67],
+    [
+      35,
+      "REINVESTMENT FIDELITY GOVERNMENT MONEY MARKET (SPAXX) (Cash)",
+      "SPAXX",
+      "FIDELITY GOVERNMENT MONEY MARKET",
+      -39.72,
+    ],
+    [
+      35,
+      "DIVIDEND RECEIVED FIDELITY GOVERNMENT MONEY MARKET (SPAXX) (Cash)",
+      "SPAXX",
+      "FIDELITY GOVERNMENT MONEY MARKET",
+      39.72,
+    ],
+  ];
+  const brokerage = [
+    "",
+    "Run Date,Action,Symbol,Description,Type,Price ($),Quantity,Commission ($),Fees ($),Accrued Interest ($),Amount ($),Cash Balance ($),Settlement Date",
+    ...brokerageRows.map(
+      ([ago, action, symbol, description, amount]) =>
+        `${usDate(daysAgo(ago))},"${action}",${symbol},${description},Cash,1,${symbol ? amount.toFixed(2) : 0},,,,${amount.toFixed(2)},,`,
+    ),
+    "",
+    '"The data and information in this spreadsheet is provided to you solely for your use and is not for distribution."',
+    `"Date downloaded ${usDate(todayIso)} 9:41 am"`,
+  ].join("\n");
+  writeFileSync(join(config.dataDir, "sample-brokerage-export.csv"), brokerage + "\n");
+
   // An updated Airbnb export with one new reservation, for trying "Import .ics file" on the Calendar page.
   const lastStay = data.stays.at(-1)!;
   const newStart = new Date(Date.parse(`${lastStay.end}T00:00:00Z`) + 4 * 86_400_000).toISOString().slice(0, 10);
@@ -988,6 +1038,7 @@ async function reset() {
     transactions: data.rows.length + data.second.rows.length,
     receipts: receipts.length,
     sample_csv: join(config.dataDir, "sample-bank-export.csv"),
+    sample_brokerage_csv: join(config.dataDir, "sample-brokerage-export.csv"),
     sample_ics: join(config.dataDir, "sample-airbnb.ics"),
     sample_reservations_csv: join(config.dataDir, "sample-airbnb-reservations.csv"),
     seeded_for: today.toISOString().slice(0, 10),
