@@ -5,7 +5,9 @@ import { qs, type Transaction, type TxCounts, type TxList } from "../api.ts";
 import TxEditModal from "../components/TxEditModal.tsx";
 import { BulkBar, SelectToggle, TxHeader, TxRow, type HeaderSort, type RowCtx } from "../components/TxRows.tsx";
 import { money, monthTitle } from "../format.ts";
+import { nestLinked } from "../month-view.ts";
 import { useApi, usePendingByEntry, useSession, useProperty, useTxSelection, useWorkingYear } from "../hooks.ts";
+import HelpLink from "../components/HelpLink.tsx";
 
 const PAGE = 100;
 /** Every filter the page sends to the API, so links from other pages (To do, Reports, Files…) keep working. */
@@ -159,7 +161,9 @@ export default function Transactions() {
   return (
     <div className="page">
       <header className="page-head">
-        <h1>Transactions</h1>
+        <h1>
+          Transactions <HelpLink topic="entries" />
+        </h1>
         <div className="head-actions">
           <a className="btn" href={apiUrl(`/api/export/transactions.csv${qs({ ...filters, sort })}`)}>
             Export CSV
@@ -359,9 +363,13 @@ export default function Transactions() {
                     </h3>
                   )}
                   <ul className="tx-mini tx-flat">
-                    {g.items.map((t) => (
-                      <TxRow key={t.id} t={t} ctx={ctx} withCategory />
-                    ))}
+                    {(() => {
+                      // in date order a Stripe fee and its add-back sit under their deposit
+                      const listed = g.ym ? nestLinked(g.items) : { rows: g.items, nested: new Map() };
+                      return listed.rows.map((t) => (
+                        <TxRow key={t.id} t={t} ctx={ctx} withCategory nested={listed.nested.get(t.id)} />
+                      ));
+                    })()}
                   </ul>
                 </div>
               ))}

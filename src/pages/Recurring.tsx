@@ -2,6 +2,7 @@ import { Link } from "react-router";
 import { api, dismissRecurring, type Recurring, type RecurringSeries } from "../api.ts";
 import { fmtDate, money, monthLabel, monthShort, shiftMonth, thisMonth } from "../format.ts";
 import { useApi, useSession, useToast, useScopedPath, useProperty } from "../hooks.ts";
+import HelpLink from "../components/HelpLink.tsx";
 
 const STATUS: Record<RecurringSeries["status"], { text: string; cls: string }> = {
   ok: { text: "Up to date", cls: "ok" },
@@ -59,7 +60,9 @@ export default function RecurringPage() {
   return (
     <div className="page">
       <header className="page-head">
-        <h1>Recurring</h1>
+        <h1>
+          Recurring <HelpLink topic="recurring" />
+        </h1>
       </header>
       <p className="muted small">
         Learned automatically from your history: anything with the same category, vendor and subcategory that's been

@@ -6,6 +6,7 @@ import { YearSelect } from "../lib.tsx";
 import { Link, useSearchParams } from "react-router";
 import { OwnerStaysPanel } from "../components/OwnerStays.tsx";
 import { plural, type MonthCompare, type OwnerStay } from "../owner-stays.ts";
+import HelpLink from "../components/HelpLink.tsx";
 
 interface Row {
   /** null: a month that only has owner stays */
@@ -110,7 +111,9 @@ export default function Occupancy() {
   return (
     <div className="page">
       <header className="page-head">
-        <h1>Occupancy</h1>
+        <h1>
+          Occupancy <HelpLink topic="occupancy" />
+        </h1>
         <div className="head-actions">
           <YearSelect value={year} onChange={setYear} />
         </div>

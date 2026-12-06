@@ -1,0 +1,460 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { Link, useLocation } from "react-router";
+
+/**
+ * How the app works, one section per feature, grouped in the contents list on the left (a row of links on a phone)
+ * and searchable. Pages link to their section with `HelpLink` (`/help#<id>`), which scrolls to it. Links to outside services are the generic pages: they open the person's own
+ * account once signed in (never put an account id here; the repo is public).
+ */
+interface Section {
+  id: string;
+  /** Heading in the contents list */
+  group: string;
+  title: string;
+  /** One line under the title */
+  summary: string;
+  body: ReactNode;
+}
+
+/** "Getting the file": the steps in a highlighted box, with a button to the provider's page. */
+const GetFile = ({ href, label, children }: { href: string; label: string; children: ReactNode }) => (
+  <div className="help-callout">
+    <div className="help-callout-head">
+      <strong>Getting the file</strong>
+      <a className="btn small" href={href} target="_blank" rel="noreferrer">
+        {label} ↗
+      </a>
+    </div>
+    {children}
+  </div>
+);
+
+const HELP_SECTIONS: Section[] = [
+  {
+    id: "start",
+    group: "Basics",
+    summary: "Portfolios, properties and where to begin.",
+    title: "Getting started",
+    body: (
+      <>
+        <p>
+          A <strong>portfolio</strong> is one person's or household's rentals. Each <strong>property</strong> in it
+          keeps its own books: entries, occupancy, calendar, tax year and manager paperwork. The picker at the top of
+          the sidebar switches property, or shows <strong>All properties</strong> added together (Overview, Month,
+          Categories, Recurring, To do, Transactions and Files). If you can open other portfolios, they're listed in the
+          same picker.
+        </p>
+        <p>
+          Start with <Link to="/settings/properties">Settings → Properties</Link> (one per rental) and{" "}
+          <Link to="/settings/categories">Settings → Categories</Link>. The starter categories are the lines of your tax
+          preparer's rental worksheet, so most entries land on the right line without extra work.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "entries",
+    group: "Basics",
+    summary: "Adding income and expenses, and marking what needs a second look.",
+    title: "Entries, categories and review",
+    body: (
+      <>
+        <p>
+          Every amount is an <strong>entry</strong>: income is positive, expenses negative. Pick a category and,
+          optionally, a subcategory (free text, e.g. Management Fee › Acme PM), a vendor and a note. Each entry is{" "}
+          <strong>direct</strong> (only for the rental) or <strong>indirect</strong> (shared with personal use); the
+          category's default fills it in and you can change it per entry.
+        </p>
+        <ul>
+          <li>
+            <strong>Needs review</strong>: tick it when you're not sure about a category or amount. It shows on To do
+            until you clear it.
+          </li>
+          <li>
+            <strong>Possibly depreciable</strong>: a reminder for your preparer (e.g. a new appliance). It changes no
+            totals; the tax report lists these entries.
+          </li>
+          <li>
+            Deleting acts at once and offers <strong>Undo</strong> in the message at the bottom. Every change is in{" "}
+            <Link to="/settings/audit">Change history</Link>.
+          </li>
+          <li>
+            Without a connection, new entries and edits wait on the device and are sent when you're back online. If
+            someone changed the same entry meanwhile, you choose which version to keep.
+          </li>
+        </ul>
+        <p>
+          On Month and Transactions, the chips, search and "Select" act on the entries shown; "Export CSV" downloads
+          exactly what's on screen.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "receipts",
+    group: "Basics",
+    summary: "Attaching, scanning and finding receipts.",
+    title: "Receipts and files",
+    body: (
+      <>
+        <p>
+          Attach receipts to an entry when you add or edit it: drop a file, take a <strong>Photo</strong>, or use{" "}
+          <strong>Scan</strong>, which finds the page edges, flattens it, makes a PDF (several pages in one) and reads
+          the total and date to fill an empty amount. Scanning happens on your device.
+        </p>
+        <p>
+          Whether an entry <strong>needs a receipt</strong> follows one rule set in{" "}
+          <Link to="/settings/categories">Categories</Link>: each category (and, if you like, each subcategory) asks
+          always, above an amount, or never; vendors on the "never ask" list are skipped everywhere. The Files page
+          lists every stored file by month and the entries still missing one.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "import",
+    group: "Bringing data in",
+    summary: "Add a bank or credit card download without typing.",
+    title: "Importing a bank or card CSV",
+    body: (
+      <>
+        <ol className="help-steps">
+          <li>Download transactions from your bank or card as CSV.</li>
+          <li>
+            Open <strong>Import</strong> (a button on Transactions) and drop the file. The app suggests which column is
+            the date, amount and description; check them, and save the settings so the next file from that bank is set
+            up for you.
+          </li>
+          <li>
+            Every row is checked against your ledger: <strong>duplicate</strong> (already there),{" "}
+            <strong>possible</strong> (same amount a few days apart; look before adding) or new. Skip rules leave out
+            rows you never want (e.g. transfers between your own accounts).
+          </li>
+        </ol>
+        <p>Stripe and Airbnb exports are recognised on their own and go to their fee imports below.</p>
+      </>
+    ),
+  },
+  {
+    id: "stripe",
+    group: "Bringing data in",
+    summary: "Book the card fees Stripe keeps from direct and VRBO payouts.",
+    title: "Stripe card fees",
+    body: (
+      <>
+        <p>
+          Stripe pays out what guests paid by card <em>minus its fees</em>, so the deposit in your bank (and your
+          ledger) is net. For taxes the fees are an expense and income is what guests paid. The import adds, for each
+          payout that matches a deposit, the fees as an expense (Commissions › Stripe) and the same amount back as
+          income (Rental Income › Stripe fees), on the deposit's date and linked to it. The deposit itself isn't
+          changed, so your bank, manager statements and state tax still match.
+        </p>
+        <GetFile href="https://dashboard.stripe.com/payments" label="Open Stripe Payments">
+          <ol className="help-steps">
+            <li>
+              Sign in to Stripe and open <strong>Payments</strong> (the button opens your own account).
+            </li>
+            <li>Set the date range you want (e.g. the whole year, or all time).</li>
+            <li>
+              Click <strong>Export</strong> and under Columns choose <strong>All columns</strong>. The default columns
+              leave out the payout (Transfer) and fee details the import needs.
+            </li>
+            <li>
+              Drop the downloaded file (unified_payments.csv) on <strong>Import</strong>.
+            </li>
+          </ol>
+        </GetFile>
+        <p>
+          Importing the same file again adds nothing, and Undo on the done screen removes what was added. Refunds and
+          disputes are only listed: Stripe takes them out of a later payout, so enter them by hand. The first import
+          sets Commissions › Stripe to never need a receipt; the export is the record.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "airbnb",
+    group: "Bringing data in",
+    summary: "Book the host fee Airbnb keeps from each payout.",
+    title: "Airbnb host fees",
+    body: (
+      <>
+        <p>
+          Airbnb deposits your earnings <em>minus its host service fee</em>. The import works like Stripe's: for each
+          payout that matches a deposit it adds the fee as an expense (Commissions › Airbnb) and the same amount back as
+          income (Rental Income › Airbnb fees), linked to the deposit, which isn't changed. Resolution adjustments are
+          already in the deposit and are only noted. Taxes Airbnb collected and paid for you aren't income and are left
+          out.
+        </p>
+        <GetFile href="https://www.airbnb.com/earnings" label="Open Airbnb Earnings">
+          <ol className="help-steps">
+            <li>
+              Sign in to Airbnb and open <strong>Earnings</strong>, then the <strong>Paid</strong> tab.
+            </li>
+            <li>
+              Use <strong>Export CSV</strong>. Pick the dates, and under <strong>What to include</strong> select
+              everything.
+            </li>
+            <li>
+              If you host several listings, export one listing at a time, open the property it belongs to, and drop the
+              file on <strong>Import</strong>.
+            </li>
+          </ol>
+        </GetFile>
+        <p>
+          A payout that hasn't reached your bank yet shows as "Not in the bank yet": import the file again once the
+          deposit is in the ledger. The first import sets Commissions › Airbnb to never need a receipt.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "manager",
+    group: "Bringing data in",
+    summary: "Check the manager's monthly statement and invoice against your books.",
+    title: "Manager statements and invoices",
+    body: (
+      <>
+        <p>
+          If a property manager sends a monthly owner statement (CSV) and invoice (PDF), drop them on the{" "}
+          <strong>Manager</strong> page. Each is filed under the month it covers and compared with your ledger:
+        </p>
+        <ul>
+          <li>
+            <strong>Payouts</strong>: each reservation's payout is looked for among your deposits (Airbnb as one
+            deposit; VRBO as a deposit plus balance, or inside a Stripe transfer).
+          </li>
+          <li>
+            <strong>Invoice lines</strong> missing from the ledger can be added in one step, with the subcategory your
+            earlier entries used.
+          </li>
+          <li>
+            <strong>Warnings</strong> point out differences (a payout that doesn't match, a charge billed again). "Mark
+            as explained" hides one until the amounts change.
+          </li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    id: "recurring",
+    group: "Staying on top",
+    summary: "Bills the app expects, and the ones that are missing.",
+    title: "Recurring bills",
+    body: (
+      <p>
+        Learned from your history: anything with the same category, vendor and subcategory paid on a steady schedule
+        (monthly, quarterly, yearly). When an expected payment doesn't show up it's flagged on the Month page and To do.
+        Tell the app a month is fine, or that a series has ended, and it stops asking.
+      </p>
+    ),
+  },
+  {
+    id: "todo",
+    group: "Staying on top",
+    summary: "Everything waiting for you, in one list.",
+    title: "To do",
+    body: (
+      <p>
+        One list of what needs a look: entries flagged for review or not marked direct/indirect, missing receipts,
+        probable duplicates, missing recurring bills, manager months with lines to add, occupancy that differs from the
+        calendar, likely owner stays, and state tax due soon. The number next to To do in the menu counts them.
+      </p>
+    ),
+  },
+  {
+    id: "calendar",
+    group: "Stays",
+    summary: "Booking calendars, older reservations and your own stays.",
+    title: "Calendar, reservations and owner stays",
+    body: (
+      <>
+        <p>
+          In <strong>Property</strong> settings, add each listing's calendar link (Airbnb: the listing's Availability →
+          Connect calendars → Export calendar; VRBO: Calendar → Import/Export → Export). The Calendar page shows each
+          stay as a bar from check-in to checkout and refreshes the links on its own.
+        </p>
+        <p>
+          Airbnb's calendar link only reaches back about 60 days. For older stays, export your reservations from Airbnb
+          (Reservations → Export) and use <strong>Import reservations CSV</strong> in Property settings. Saved manager
+          statements add their stays too.
+        </p>
+        <p>
+          <strong>Owner stays</strong> are your own nights at the property (personal use). Add them on the Occupancy
+          page; blocked calendar dates that look like a stay are suggested on To do.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "occupancy",
+    group: "Stays",
+    summary: "Nights rented and personal use, month by month.",
+    title: "Occupancy",
+    body: (
+      <p>
+        Nights rented, check-ins and personal nights per month, which the tax report needs. For months that have ended,
+        the app compares your numbers with the calendar and offers to fill them in; it never overwrites them on its own.
+        "Keep mine" keeps your numbers until either side changes.
+      </p>
+    ),
+  },
+  {
+    id: "taxes",
+    group: "Taxes",
+    summary: "Your preparer's worksheet, filled in.",
+    title: "Tax report",
+    body: (
+      <>
+        <p>
+          The <strong>Taxes</strong> page fills in your preparer's rental worksheet from your records: each category on
+          the line it's named after, direct and indirect at full amounts. The preparer does the tax math.
+        </p>
+        <ul>
+          <li>
+            Under <strong>General information</strong>, enter the year's 1098 mortgage interest and anything your escrow
+            paid (property tax, insurance). Mortgage payments themselves are never copied.
+          </li>
+          <li>Days rented and personal use come from Occupancy.</li>
+          <li>
+            "Before you file" lists what's still open. The preparer package (zip) holds the filled-in sheet, a summary
+            and the year's receipts.
+          </li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    id: "state-tax",
+    group: "Taxes",
+    summary: "Quarterly lodging tax on bookings the platform doesn't collect.",
+    title: "State sales tax",
+    body: (
+      <>
+        <p>
+          For quarterly lodging tax on bookings the platform doesn't collect for you: the page adds up the owner payout
+          of every non-Airbnb reservation by checkout date, from your saved manager statements. It doesn't compute the
+          tax; enter the gross on the state's return.
+        </p>
+        <p>
+          The return is due the 20th after the quarter ends. Add your Location ID on the page to get reminders on To do.
+          "Mark paid" records the payment as a Taxes expense, with the confirmation attached.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "sharing",
+    group: "Your account",
+    summary: "Inviting people, and keys for scripts and AI assistants.",
+    title: "People, access and agents",
+    body: (
+      <>
+        <p>
+          <Link to="/settings/people">Who has access</Link>: invite people by link (valid 7 days) as admin, member (can
+          edit) or viewer (read only). A portfolio always keeps at least one admin.
+        </p>
+        <p>
+          <Link to="/settings/api-keys">API keys & agents</Link>: keys for scripts or an AI assistant (MCP). A key
+          belongs to this portfolio and can be read-only.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: "data",
+    group: "Your account",
+    summary: "Getting a copy of everything.",
+    title: "Your data",
+    body: (
+      <p>
+        <Link to="/settings/download">Download everything</Link> gives a zip of this portfolio's entries and files.
+        Whole-server backups and restores are for the server's admin (Settings → Server).
+      </p>
+    ),
+  },
+];
+
+export default function Help() {
+  const { hash } = useLocation();
+  const [q, setQ] = useState("");
+  const [current, setCurrent] = useState(HELP_SECTIONS[0]!.id);
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = words.length
+    ? HELP_SECTIONS.filter((s) => {
+        const text = `${s.title} ${s.summary} ${document.getElementById(s.id)?.textContent ?? ""}`.toLowerCase();
+        return words.every((w) => text.includes(w));
+      })
+    : HELP_SECTIONS;
+  const groups = [...new Set(HELP_SECTIONS.map((s) => s.group))];
+
+  // `/help#stripe` (from a page's "?" link) scrolls to that section.
+  useEffect(() => {
+    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: "start" });
+  }, [hash]);
+  // The contents list marks the section being read.
+  useEffect(() => {
+    const seen = new IntersectionObserver(
+      (entries) => {
+        const top = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+        if (top) setCurrent(top.target.id);
+      },
+      { rootMargin: "0px 0px -70% 0px" },
+    );
+    for (const s of HELP_SECTIONS) {
+      const el = document.getElementById(s.id);
+      if (el) seen.observe(el);
+    }
+    return () => seen.disconnect();
+  }, []);
+
+  return (
+    <div className="page help-page">
+      <header className="help-hero">
+        <h1>Help</h1>
+        <p>How each part of the app works, and where to get the files it reads.</p>
+        <input
+          type="search"
+          className="help-search"
+          placeholder="Search help, e.g. Stripe, receipts, 1098"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          aria-label="Search help"
+        />
+      </header>
+      <div className="help-layout">
+        <nav className="help-toc" aria-label="Contents">
+          {groups.map((g) => (
+            <div key={g} className="help-toc-group">
+              <div className="nav-title">{g}</div>
+              {HELP_SECTIONS.filter((s) => s.group === g).map((s) => (
+                <Link
+                  key={s.id}
+                  to={`/help#${s.id}`}
+                  className={[current === s.id ? "current" : "", shown.includes(s) ? "" : "dim"].join(" ").trim()}
+                >
+                  {s.title}
+                </Link>
+              ))}
+            </div>
+          ))}
+        </nav>
+        <div className="help-sections">
+          {!shown.length && <p className="empty">Nothing in Help mentions “{q.trim()}”.</p>}
+          {HELP_SECTIONS.map((s) => (
+            <section key={s.id} id={s.id} className="card help-section" hidden={!shown.includes(s)}>
+              <div className="help-section-head">
+                <span className="help-group">{s.group}</span>
+                <h2>{s.title}</h2>
+                <p className="help-summary">{s.summary}</p>
+              </div>
+              <div className="help-body">{s.body}</div>
+            </section>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

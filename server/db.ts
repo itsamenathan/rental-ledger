@@ -85,7 +85,12 @@ function runMigrations(db: DB, path: string) {
  */
 export function fillSlugs(db: DB) {
   const c = db.$client;
-  const rows = c.prepare("SELECT id, portfolio_id AS p, name FROM properties WHERE slug = '' ORDER BY id").all() as {
+  // Empty (before migration 0017) or a word that became reserved later (e.g. "help"): the page would shadow it.
+  const reservedList = [...RESERVED_PROPERTY_SLUGS];
+  const reserved = reservedList.map(() => "?").join(",");
+  const rows = c
+    .prepare(`SELECT id, portfolio_id AS p, name FROM properties WHERE slug = '' OR slug IN (${reserved}) ORDER BY id`)
+    .all(...reservedList) as {
     id: number;
     p: number;
     name: string;

@@ -169,6 +169,20 @@
       "when": 1796409136093,
       "tag": "0023_drop-schedule-e-line",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1796498930832,
+      "tag": "0024_transaction-links",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1796521322597,
+      "tag": "0025_transaction-links-index",
+      "breakpoints": true
     }
   ]
 }

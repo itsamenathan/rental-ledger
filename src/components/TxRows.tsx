@@ -4,7 +4,7 @@ import { api, type Attachment } from "../api.ts";
 import { fmtDate } from "../format.ts";
 import { useApi, useSession, useToast, type TxSelection } from "../hooks.ts";
 import { AllocationBadge, Amount } from "../lib.tsx";
-import { txParts, type Tx } from "../month-view.ts";
+import { linkSummary, txParts, type Tx } from "../month-view.ts";
 
 /**
  * One entry as a list row, shared by the Month page and the Transactions page: date, name (with its memo and flag
@@ -32,7 +32,7 @@ const PENDING_TEXT: Record<string, string> = {
   attach: "Receipt waiting to sync",
 };
 
-function TxLabel({ t, withCategory }: { t: Tx; withCategory?: boolean }) {
+function TxLabel({ t, withCategory, nested }: { t: Tx; withCategory?: boolean; nested?: boolean }) {
   const { main, rest } = txParts(t, { subcategoryApart: withCategory });
   // no payee or note: the name would only repeat the Category column, so a dash there (a phone has no such column
   // and keeps the name)
@@ -54,9 +54,15 @@ function TxLabel({ t, withCategory }: { t: Tx; withCategory?: boolean }) {
           {r}
         </small>
       ))}
+      <LinkLine t={t} nested={nested} />
       {t.needs_review && <small className="tx-note">⚑ {t.review_note || "Flagged for review"}</small>}
     </>
   );
+}
+
+function LinkLine({ t, nested }: { t: Tx; nested?: boolean }) {
+  const text = linkSummary(t, nested);
+  return text ? <small className="tx-sub tx-link">{text}</small> : null;
 }
 
 export function TxRow({
@@ -64,10 +70,13 @@ export function TxRow({
   ctx,
   withCategory,
   note,
+  nested,
 }: {
   t: Tx;
   ctx: RowCtx;
   withCategory?: boolean;
+  /** Sits under the entry it belongs with (`nestLinked`); "last" ends the group. */
+  nested?: "mid" | "last";
   /** a short extra, e.g. where the change came from: after the name, or on the date line on a phone */
   note?: string;
 }) {
@@ -98,6 +107,7 @@ export function TxRow({
     selected && "selected",
     ctx.actions === false && "no-actions",
     over && "drop-over",
+    nested && `tx-nested ${nested}`,
   ].filter(Boolean);
   return (
     <li className={cls.join(" ")} {...drop}>
@@ -114,7 +124,7 @@ export function TxRow({
       <button className="row-btn" onClick={() => (ctx.select ? ctx.select.toggle(t.id) : ctx.onOpen(t.id))}>
         <span className="tx-date">{fmtDate(t.date)}</span>
         <span className="tx-name">
-          <TxLabel t={t} withCategory={withCategory} />
+          <TxLabel t={t} withCategory={withCategory} nested={!!nested} />
           {where.length > 0 && !withCategory && <small className="tx-where"> · {where.join(" · ")}</small>}
           {note && <small className="tx-where"> · {note}</small>}
           {pending && (

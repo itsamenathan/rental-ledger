@@ -7,6 +7,7 @@ import { useApi, useSession, useToast, useScopedPath, useProperty, useWorkingYea
 import TxEditModal from "../components/TxEditModal.tsx";
 import { MonthNav } from "../components/MonthPicker.tsx";
 import { YearSelect } from "../lib.tsx";
+import HelpLink from "../components/HelpLink.tsx";
 
 // ---------------- types ----------------
 
@@ -216,7 +217,9 @@ function YearView() {
   return (
     <div className="page ms">
       <header className="page-head">
-        <h1>Manager statements</h1>
+        <h1>
+          Manager statements <HelpLink topic="manager" />
+        </h1>
         <div className="head-actions">
           <YearSelect value={year} onChange={setYear} />
         </div>

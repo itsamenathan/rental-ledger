@@ -9,10 +9,13 @@ export const ALL_PAGES = new Set(["", "months", "categories", "recurring", "tran
 export const propertyFor = (properties: Property[], seg: string | null | undefined) =>
   seg ? properties.find((p) => p.slug === seg || String(p.id) === seg) : undefined;
 
-/** App path → the same page under property segment `seg` (a property's slug, or "all"); /settings stays. */
+/** The portfolio's own pages, outside any property: their links stay as they are. */
+const PORTFOLIO_PAGES = ["/settings", "/help"];
+
+/** App path → the same page under property segment `seg` (a property's slug, or "all"); /settings and /help stay. */
 export function scopePath(seg: string, to: string) {
-  if (!to.startsWith("/") || to === "/settings" || to.startsWith("/settings/") || to.startsWith("/settings?"))
-    return to;
+  const portfolioPage = PORTFOLIO_PAGES.some((p) => to.startsWith(p) && /^([/?#]|$)/.test(to.slice(p.length)));
+  if (!to.startsWith("/") || portfolioPage) return to;
   if (to === "/") return `/${seg}`;
   if (to.startsWith("/?") || to.startsWith("/#")) return `/${seg}${to.slice(1)}`;
   return `/${seg}${to}`;

@@ -20,6 +20,7 @@ import { txParts } from "../month-view.ts";
 import { useDismissAlert } from "../recurring-dismiss.ts";
 import { Amount } from "../lib.tsx";
 import { dueText } from "../state-tax.ts";
+import HelpLink from "../components/HelpLink.tsx";
 
 export interface TodoSummary {
   total: number;
@@ -176,7 +177,9 @@ export default function Todo() {
   return (
     <div className="page">
       <header className="page-head">
-        <h1>To do</h1>
+        <h1>
+          To do <HelpLink topic="todo" />
+        </h1>
       </header>
       {total === 0 && (
         <div className="card all-clear">

@@ -18,6 +18,7 @@ import {
 } from "../hooks.ts";
 import { uploadOrQueue } from "../outbox.ts";
 import { Amount, Modal, YearSelect } from "../lib.tsx";
+import HelpLink from "../components/HelpLink.tsx";
 
 const size = (b: number) =>
   b < 1024 ? `${b} B` : b < 1024 * 1024 ? `${Math.round(b / 1024)} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`;
@@ -147,7 +148,13 @@ export default function Files() {
   return (
     <div className="page">
       <header className="page-head">
-        {month ? <MonthNav ym={month} to={monthPath} /> : <h1>Files</h1>}
+        {month ? (
+          <MonthNav ym={month} to={monthPath} />
+        ) : (
+          <h1>
+            Files <HelpLink topic="receipts" />
+          </h1>
+        )}
         <div className="head-actions">
           {/* a year is picked the way it is everywhere else: the year menu */}
           {year && <YearSelect value={Number(year)} onChange={(v) => go({ year: String(v) })} />}

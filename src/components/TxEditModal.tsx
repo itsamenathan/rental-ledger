@@ -1,18 +1,19 @@
 import { api, ApiError, type Attachment, type Transaction } from "../api.ts";
-import { money } from "../format.ts";
+import { fmtDate, money } from "../format.ts";
+import { useState } from "react";
 import { useApi, useSession, useToast } from "../hooks.ts";
 import { Modal } from "../lib.tsx";
 import { enqueueDelete, isUnreachable, SAVE_TIMEOUT_MS, timeout } from "../outbox.ts";
 import TxForm from "./TxForm.tsx";
-import { txParts } from "../month-view.ts";
+import { feePayout, grossLabel, txParts, type PayoutLine } from "../month-view.ts";
 
 /**
  * Load a transaction and edit it in a dialog. Deleting offers an undo toast. With no connection, the last copy the
  * app saw (`initial`, e.g. the list row) is used, and edits/deletes wait on this device until it reconnects.
  */
 export default function TxEditModal({
-  id,
-  initial,
+  id: opened,
+  initial: openedInitial,
   onClose,
   onChanged,
 }: {
@@ -21,11 +22,16 @@ export default function TxEditModal({
   onClose: () => void;
   onChanged: () => void;
 }) {
+  // A linked entry (e.g. a deposit's Stripe or Airbnb fee) opens in the same dialog.
+  const [id, setId] = useState(opened);
+  const initial = id === opened ? openedInitial : undefined;
   const loaded = useApi<Transaction & { attachments: Attachment[] }>(`transactions/${id}`);
   const { canWrite, user } = useSession();
   const toast = useToast();
-  const fallback = !loaded.data && loaded.error && initial ? { ...initial, attachments: [] } : null;
-  const data = loaded.data ?? fallback;
+  // After opening a linked entry, the previous one's data stays until the new answer arrives: never edit with it.
+  const current = loaded.dataPath === `transactions/${id}` ? loaded.data : null;
+  const fallback = !current && loaded.error && initial ? { ...initial, attachments: [] } : null;
+  const data = current ?? fallback;
   const error = data ? null : loaded.error;
   const label = data ? `${txParts(data).main} · ${money(data.amount)}` : "";
 
@@ -36,9 +42,14 @@ export default function TxEditModal({
   };
 
   const del = async () => {
+    let pairDeleted = false;
     try {
       const guard = data ? `?expected_updated_at=${encodeURIComponent(data.updated_at)}` : "";
-      await api(`transactions/${id}${guard}`, { method: "DELETE", signal: timeout(SAVE_TIMEOUT_MS) });
+      const r = await api<{ partner_id?: number }>(`transactions/${id}${guard}`, {
+        method: "DELETE",
+        signal: timeout(SAVE_TIMEOUT_MS),
+      });
+      pairDeleted = r.partner_id != null;
     } catch (err) {
       if (!data || !isUnreachable(err)) {
         const text =
@@ -56,7 +67,8 @@ export default function TxEditModal({
     onChanged();
     onClose();
     toast({
-      text: "Transaction deleted",
+      // A payout fee and its add-back go together (deleting one deletes both; Undo restores both).
+      text: pairDeleted ? "Fee and its add-back deleted" : "Transaction deleted",
       kind: "ok",
       action: {
         label: "Undo",
@@ -78,7 +90,7 @@ export default function TxEditModal({
         <p className="muted">Loading…</p>
       ) : canWrite ? (
         <TxForm
-          key={fallback ? "offline" : "online"}
+          key={`${id}-${fallback ? "offline" : "online"}`}
           existing={data}
           onSaved={() => {
             toast({ text: "Saved", kind: "ok" });
@@ -87,10 +99,76 @@ export default function TxEditModal({
           }}
           onQueued={queued}
           onDelete={() => void del()}
+          extra={<LinkedPanel t={data} onOpen={setId} />}
         />
       ) : (
         <pre className="readonly">{JSON.stringify(data, null, 2)}</pre>
       )}
     </Modal>
+  );
+}
+
+/**
+ * The entries this one belongs with, read-only. A Stripe or Airbnb payout shows as its breakdown (the gross, the fee,
+ * the deposit, the fee added back), the same from all three entries; any line opens that entry here.
+ */
+function LinkedPanel({ t, onOpen }: { t: Transaction; onOpen: (id: number) => void }) {
+  const p = feePayout(t);
+  if (p) {
+    const row = (label: string, line: PayoutLine | null, note?: string) =>
+      line && (
+        <li className={line.id === t.id ? "current" : ""}>
+          {line.id === t.id ? (
+            <span className="lp-label">{label}</span>
+          ) : (
+            <button type="button" className="link lp-label" onClick={() => onOpen(line.id)}>
+              {label}
+            </button>
+          )}
+          <span className="lp-amount">{money(line.amount)}</span>
+          <span className="lp-where muted small">
+            {line.id === t.id ? "this entry" : (note ?? [line.category, line.subcategory].filter(Boolean).join(" › "))}
+          </span>
+        </li>
+      );
+    return (
+      <section className="linked-panel">
+        <h3>
+          {p.provider} payout · {fmtDate(p.deposit.date)}
+        </h3>
+        <ul>
+          <li>
+            <span className="lp-label">{p.provider === "Stripe" ? "Guest paid by card" : "Earned before fees"}</span>
+            <span className="lp-amount">{money(p.gross)}</span>
+            <span className="lp-where" />
+          </li>
+          {row(`${p.provider} fee`, p.fee)}
+          {row("Deposited to the bank", p.deposit, `${p.deposit.name} · ${p.deposit.category}`)}
+          {row("Fee added back to income", p.addBack)}
+        </ul>
+        <p className="muted small">
+          Income on your books is the {money(p.gross)} {grossLabel(p.provider)}; the {money(-p.fee.amount)} fee is an
+          expense.
+        </p>
+      </section>
+    );
+  }
+  const links = t.links ?? [];
+  if (!links.length) return null;
+  return (
+    <section className="linked-panel">
+      <h3>Goes with</h3>
+      <ul>
+        {links.map((l) => (
+          <li key={l.id}>
+            <button type="button" className="link lp-label" onClick={() => onOpen(l.id)}>
+              {txParts(l).main}
+            </button>
+            <span className="lp-amount">{money(l.amount)}</span>
+            <span className="lp-where muted small">{fmtDate(l.date)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

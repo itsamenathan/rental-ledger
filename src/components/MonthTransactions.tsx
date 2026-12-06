@@ -6,6 +6,7 @@ import { Amount } from "../lib.tsx";
 import {
   applyView,
   isNarrowed,
+  nestLinked,
   showCount,
   type MonthSort,
   type MonthView,
@@ -48,6 +49,8 @@ export default function MonthTransactions({
   const layout = view.layout ?? saved;
   const [text, setText] = useState(view.q);
   const rows = applyView(items, view);
+  // in date order a Stripe fee and its add-back sit under their deposit
+  const listed = view.sort === "asc" || view.sort === "desc" ? nestLinked(rows) : { rows, nested: new Map() };
   const net = rows.reduce((sum, t) => sum + t.amount, 0);
   const narrowed = isNarrowed(view);
   const categories = [...new Map(items.map((t) => [t.category_id, t.category])).entries()].sort((a, b) =>
@@ -166,8 +169,8 @@ export default function MonthTransactions({
             <>
               <TxHeader ctx={ctx} sort={headerSort} />
               <ul className="tx-mini tx-flat">
-                {rows.map((t) => (
-                  <TxRow key={t.id} t={t} ctx={ctx} withCategory />
+                {listed.rows.map((t) => (
+                  <TxRow key={t.id} t={t} ctx={ctx} withCategory nested={listed.nested.get(t.id)} />
                 ))}
               </ul>
             </>

@@ -10,6 +10,7 @@ import type { DB } from "../db.ts";
 import { categories, recurringDismissals, transactions } from "../db/schema.ts";
 import { currentPortfolioId, propertyScope } from "../portfolio.ts";
 import { audit, badRequest, notFound, requireWrite, type Actor } from "../context.ts";
+import { notFeeImport } from "./fee-sources.ts";
 
 const CADENCES = [1, 2, 3, 4, 6, 12] as const;
 const CADENCE_LABEL: Record<number, string> = {
@@ -363,7 +364,7 @@ export function recurring(db: DB, opts: RecurringOptions = {}) {
     })
     .from(t)
     .innerJoin(categories, eq(categories.id, t.categoryId))
-    .where(and(isNull(t.deletedAt), gte(t.date, since), propertyScope(db, t.propertyId, opts.propertyId)))
+    .where(and(isNull(t.deletedAt), gte(t.date, since), notFeeImport, propertyScope(db, t.propertyId, opts.propertyId)))
     .orderBy(t.date, t.id)
     .all();
 

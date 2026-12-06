@@ -13,6 +13,7 @@ const { users } = await import("./db/schema.ts");
 const ledger = await import("./services/ledger.ts");
 const ms = await import("./services/manager-statement.ts");
 const docs = await import("./services/manager-documents.ts");
+const stripe = await import("./services/stripe-import.ts");
 
 // All names, ids and amounts below are invented.
 const HEADER =
@@ -222,6 +223,28 @@ describe("reconcile + apply", () => {
     const p = ms.previewManagerMonth(db, { invoice_text: text, month: "2026-10" });
     expect(p.subcategory).toBe("");
     expect(p.lines[0]).toMatchObject({ category: "Services", status: "missing" });
+  });
+
+  it("ignores the Stripe import's fee and add-back rows", () => {
+    const { db, actor } = setup();
+    const add = (date: string, amount: number) =>
+      ledger.createTransaction(db, null, { date, amount, category: "Rental Income" });
+    add("2026-06-03", 300.15);
+    add("2026-09-20", 700.35);
+    add("2026-10-07", 250); // a deposit the statement doesn't explain
+    const statement = csv(row("G", "vrbo", "2026-10-02", "2026-10-05", "$1,000.50", "V1", "$40.00"));
+    // a $40 commission line on the invoice, the same amount as the Stripe fee below
+    const invoice = "Management 1 $30.00 $30.00\nVrbo Commission Reimbursement 1 $40.00 $40.00\nTotal: $70.00";
+    const input = { statement_csv: statement, invoice_text: invoice };
+    const before = ms.previewManagerMonth(db, input);
+    const text = [
+      "id,Created date (UTC),Amount,Fee,Status,Transfer",
+      "ch_1,2026-10-05 10:00:00,290.00,40.00,Paid,po_1",
+    ].join("\n");
+    // fee −$40 and add-back +$40 on Oct 7: neither is a deposit nor the invoice's commission line
+    expect(stripe.commitStripe(db, actor, { text, payouts: ["po_1"], category: "Platform Fees" }).created).toBe(2);
+    expect(ms.previewManagerMonth(db, input)).toEqual(before);
+    expect(before.unlisted_income.map((u) => u.amount)).toEqual([250]);
   });
 
   it("matches a VRBO payout paid as a ~30% deposit plus the balance, and checks fees billed back", () => {

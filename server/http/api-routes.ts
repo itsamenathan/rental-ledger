@@ -27,6 +27,8 @@ import * as repeats from "../services/invoice-repeats.ts";
 import * as stateTax from "../services/state-tax.ts";
 import { transactionsCsv } from "../services/csv.ts";
 import * as csvImport from "../services/csv-import.ts";
+import * as airbnbImport from "../services/airbnb-import.ts";
+import * as stripeImport from "../services/stripe-import.ts";
 import { listAudit, listServerAudit } from "../services/audit.ts";
 import * as portfolios from "../services/portfolios.ts";
 import * as invites from "../services/invites.ts";
@@ -153,7 +155,8 @@ api.post("/transactions/bulk-delete", async (c) => {
 api.get("/transactions/:id", (c) => {
   const db = getDb();
   const t = ledger.getTransaction(db, id(c));
-  return c.json({ ...t, attachments: files.listAttachments(db, t.id) });
+  const links = ledger.linksFor(db, [t]).get(t.id) ?? [];
+  return c.json({ ...t, links, attachments: files.listAttachments(db, t.id) });
 });
 api.patch("/transactions/:id", async (c) =>
   c.json(ledger.updateTransaction(getDb(), actorOf(c), id(c), await body(c))),
@@ -235,6 +238,12 @@ api.get("/suggestions", (c) => c.json(ledger.suggestions(getDb())));
 api.post("/import/inspect", async (c) => c.json(csvImport.inspectCsv(getDb(), await body(c))));
 api.post("/import/preview", async (c) => c.json(csvImport.previewImport(getDb(), await body(c))));
 api.post("/import/commit", async (c) => c.json(csvImport.commitImport(getDb(), actorOf(c), await body(c))));
+/** Stripe payments export: card fees per payout as an expense plus the same amount added back to income. */
+api.post("/import/stripe/preview", async (c) => c.json(stripeImport.previewStripe(getDb(), await body(c))));
+api.post("/import/stripe/commit", async (c) => c.json(stripeImport.commitStripe(getDb(), actorOf(c), await body(c))));
+/** Airbnb earnings export: host service fees per payout, the same way. */
+api.post("/import/airbnb/preview", async (c) => c.json(airbnbImport.previewAirbnb(getDb(), await body(c))));
+api.post("/import/airbnb/commit", async (c) => c.json(airbnbImport.commitAirbnb(getDb(), actorOf(c), await body(c))));
 api.get("/import/profiles", (c) => c.json(csvImport.listProfiles(getDb())));
 api.post("/import/profiles", async (c) => c.json(csvImport.saveProfile(getDb(), actorOf(c), await body(c))));
 api.delete("/import/profiles/:id", (c) => c.json(csvImport.deleteProfile(getDb(), actorOf(c), id(c))));

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { api, ApiError, type Allocation, type Attachment, type Transaction } from "../api.ts";
 import { fmtDate, fmtDayDate, money, today } from "../format.ts";
 import { useApi, useSession, useProperty, useConfirm } from "../hooks.ts";
@@ -58,6 +58,8 @@ interface Props {
   /** Edit a new entry that is still waiting on this device (not yet on the server). */
   queued?: OutboxEntry;
   onDelete?: () => void;
+  /** Shown at the end of the form, above Delete / Save (e.g. the edit dialog's Stripe payout breakdown) */
+  extra?: ReactNode;
 }
 
 /** Fields the form edits, as sent to the server (also what an offline edit compares against). */
@@ -128,7 +130,7 @@ function changedFields(before: Seed, payload: Record<string, unknown>) {
   return patch;
 }
 
-export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueued, onDelete }: Props) {
+export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueued, onDelete, extra }: Props) {
   const { overview, user } = useSession();
   const confirm = useConfirm();
   const sugg = useApi<Suggestions>("suggestions");
@@ -691,6 +693,7 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
         </details>
       </div>
 
+      {extra}
       <div className="form-actions ef-foot">
         {error && <div className="alert error">{error}</div>}
         {onDelete && (

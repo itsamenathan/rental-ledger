@@ -5,6 +5,7 @@
 import { sql } from "drizzle-orm";
 import {
   blob,
+  type AnySQLiteColumn,
   check,
   foreignKey,
   index,
@@ -267,6 +268,8 @@ export const transactions = sqliteTable(
     externalId: text("external_id"),
     /** Random id the app generates when an entry is saved (offline outbox); a replay returns the existing row. */
     clientId: text("client_id"),
+    /** The entry this one belongs with, e.g. a Stripe fee and its add-back point at their deposit. Null = none. */
+    linkedTo: integer("linked_to").references((): AnySQLiteColumn => transactions.id),
     createdAt: createdAt(),
     createdBy: integer("created_by").references(() => users.id),
     updatedAt: text("updated_at").notNull().default(now),
@@ -293,6 +296,9 @@ export const transactions = sqliteTable(
       .where(sql`${t.deletedAt} IS NULL`),
     index("tx_property_date").on(t.propertyId, t.date),
     index("tx_category").on(t.categoryId),
+    index("tx_linked_to")
+      .on(t.linkedTo)
+      .where(sql`${t.linkedTo} IS NOT NULL`),
     index("tx_review")
       .on(t.needsReview)
       .where(sql`${t.needsReview} = 1 AND ${t.deletedAt} IS NULL`),

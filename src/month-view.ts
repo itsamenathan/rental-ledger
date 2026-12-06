@@ -4,7 +4,8 @@
  * entries. The search and the filters mean the same as the API's `q`, `kind`, `needs_review`, `needs_receipt` and
  * `category`, so "Export CSV" can send them and download what is on screen.
  */
-import type { Transaction } from "./api.ts";
+import type { Transaction, TxLink } from "./api.ts";
+import { fmtDate, money } from "./format.ts";
 
 export type Tx = Transaction;
 export type TxShow = "all" | "income" | "expense" | "review" | "receipt";
@@ -141,4 +142,103 @@ export function txParts(
     return true;
   });
   return { main: parts[0] ?? t.category, rest: parts.slice(1), hasName: parts.length > 0 };
+}
+
+/** The fee imports' `source` values (server/services/fee-sources.ts) and the name shown for each. */
+export const FEE_SOURCES: Record<string, string> = { stripe: "Stripe", airbnb: "Airbnb" };
+const isFee = (x: { source: string }) => x.source in FEE_SOURCES;
+
+/** One line of a payout: the deposit, the fee the provider kept, or that fee added back to income. */
+export interface PayoutLine {
+  id: number;
+  date: string;
+  amount: number;
+  name: string;
+  category: string;
+  subcategory: string;
+}
+
+/**
+ * A Stripe or Airbnb payout seen from any of its three entries (the deposit, its fee, the fee added back), or null
+ * when the entry isn't part of one. `self` says which of the three `t` is; `gross` is the amount before fees;
+ * `provider` is "Stripe" or "Airbnb".
+ */
+export function feePayout(
+  t: Pick<Tx, "id" | "date" | "amount" | "category" | "subcategory" | "vendor" | "description" | "source" | "links">,
+) {
+  const links = t.links ?? [];
+  const all = [{ ...t, relation: "self" as const }, ...links];
+  const fee = all.find((x) => isFee(x) && x.amount < 0);
+  const addBack = all.find((x) => isFee(x) && x.amount > 0 && x.source === fee?.source);
+  const deposit = all.find((x) => !isFee(x));
+  if (!fee || !deposit) return null;
+  const line = (x: (typeof all)[number]): PayoutLine => ({
+    id: x.id,
+    date: x.date,
+    amount: x.amount,
+    name: txParts(x).main,
+    category: x.category,
+    subcategory: x.subcategory,
+  });
+  return {
+    provider: FEE_SOURCES[fee.source]!,
+    deposit: line(deposit),
+    fee: line(fee),
+    addBack: addBack ? line(addBack) : null,
+    gross: Math.round((deposit.amount - fee.amount) * 100) / 100,
+    self: t.id === deposit.id ? ("deposit" as const) : t.id === fee.id ? ("fee" as const) : ("addBack" as const),
+  };
+}
+
+/** What the amount before fees is called: guests pay Stripe by card; Airbnb's is the host's gross earnings. */
+export const grossLabel = (provider: string) => (provider === "Stripe" ? "the guest paid" : "earned before fees");
+
+/**
+ * The plain-words line under an entry that belongs with others. `nested`: the row sits right under its deposit, so it
+ * needn't name it.
+ */
+export function linkSummary(t: Parameters<typeof feePayout>[0], nested = false): string | null {
+  const p = feePayout(t);
+  if (p) {
+    const payout = `the ${fmtDate(p.deposit.date)} ${p.deposit.name} payout`;
+    const kept = `${p.provider} kept ${money(-p.fee.amount)}`;
+    if (p.self === "deposit")
+      return p.provider === "Stripe"
+        ? `Guest paid ${money(p.gross)} by card; ${kept}`
+        : `Earned ${money(p.gross)}; ${kept}`;
+    if (p.self === "fee") return nested ? `${p.provider}'s cut of this payout` : `${p.provider}'s cut of ${payout}`;
+    return nested
+      ? `Brings income up to the ${money(p.gross)} ${grossLabel(p.provider)}`
+      : `Brings ${payout} up to the ${money(p.gross)} ${grossLabel(p.provider)}`;
+  }
+  const links = t.links ?? [];
+  const name = (l: TxLink) => `${txParts(l).main} ${money(l.amount)}`;
+  const parent = links.find((l) => l.relation === "parent");
+  if (parent) return `Goes with ${name(parent)} on ${fmtDate(parent.date)}`;
+  const children = links.filter((l) => l.relation === "child");
+  return children.length ? `Goes with ${children.map(name).join(" · ")}` : null;
+}
+
+/**
+ * Entries that belong with another entry on the same list move to just under it (expense first, then income), so a
+ * deposit shows with its Stripe or Airbnb fee and add-back. `nested` marks the moved rows; the last one under a parent is "last".
+ */
+export function nestLinked<T extends Pick<Tx, "id" | "amount" | "linked_to">>(rows: T[]) {
+  const ids = new Set(rows.map((r) => r.id));
+  const kids = new Map<number, T[]>();
+  for (const r of rows)
+    if (r.linked_to != null && ids.has(r.linked_to)) kids.set(r.linked_to, [...(kids.get(r.linked_to) ?? []), r]);
+  const nested = new Map<number, "mid" | "last">();
+  if (!kids.size) return { rows, nested };
+  const out: T[] = [];
+  for (const r of rows) {
+    if (r.linked_to != null && ids.has(r.linked_to)) continue;
+    out.push(r);
+    const under = (kids.get(r.id) ?? []).sort((a, b) => a.amount - b.amount || a.id - b.id);
+    under.forEach((k, i) => {
+      out.push(k);
+      nested.set(k.id, i === under.length - 1 ? "last" : "mid");
+    });
+  }
+  return { rows: out, nested };
 }
