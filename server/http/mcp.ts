@@ -23,6 +23,8 @@ import * as docs from "../services/manager-documents.ts";
 import * as repeats from "../services/invoice-repeats.ts";
 import * as stateTax from "../services/state-tax.ts";
 import * as csvImport from "../services/csv-import.ts";
+import * as airbnbImport from "../services/airbnb-import.ts";
+import * as stripeImport from "../services/stripe-import.ts";
 import { listAudit } from "../services/audit.ts";
 import { currentPortfolio } from "../services/portfolios.ts";
 import type { Env } from "./middleware.ts";
@@ -70,6 +72,10 @@ Guidance for agents:
 - For a bank/card/provider CSV, use inspect_csv (suggests a column mapping, or a saved profile) then
   preview_csv_import, which flags rows already in the ledger (duplicate) or probably there (possible: same amount
   within a few days). Show possible matches to the user before adding them.
+- A Stripe payments export (columns id, Fee, Transfer…) is not a bank file: use preview_stripe_fees and
+  import_stripe_fees. Deposits stay as they are; each payout gets its fee as an expense plus the same amount added
+  back to income, so income is what guests paid. Airbnb's earnings export (columns Type, Paid out,
+  Service fee…) works the same way: preview_airbnb_fees and import_airbnb_fees.
 - When unsure of a category or allocation, still record the transaction but set needs_review=true with a
   review_note explaining the doubt. Never guess silently.
 - Recurring bills are learned from history (get_recurring). When the user says a flagged gap is fine or a
@@ -262,11 +268,15 @@ export function buildMcpServer(actor: Actor) {
   server.registerTool(
     "get_transaction",
     {
-      description: "Get one transaction with its attachments.",
+      description:
+        "Get one transaction with its attachments and linked entries (`links`: e.g. a Stripe or Airbnb deposit's fee and add-back).",
       inputSchema: { id: z.number().int() },
       annotations: ro,
     },
-    wrap(({ id }) => ({ ...ledger.getTransaction(db, id), attachments: files.listAttachments(db, id) })),
+    wrap(({ id }) => {
+      const t = ledger.getTransaction(db, id);
+      return { ...t, links: ledger.linksFor(db, [t]).get(id) ?? [], attachments: files.listAttachments(db, id) };
+    }),
   );
 
   server.registerTool(
@@ -1249,6 +1259,90 @@ export function buildMcpServer(actor: Actor) {
         })),
       };
     }),
+  );
+
+  server.registerTool(
+    "preview_stripe_fees",
+    {
+      description:
+        "Read a Stripe payments export (Payments → Export, all columns) WITHOUT writing: charges grouped by payout, each matched to its Rental Income deposit (exact net amount). Status per payout: ready (fee entries can be added), imported, unmatched (no deposit found), pending (not paid out yet). Also totals per year (what guests paid, fees, deposited) and warnings for refunds/disputes, which must be entered by hand.",
+      inputSchema: { text: z.string().describe("The CSV file's text"), property: one },
+    },
+    wrap((args) => {
+      const r = stripeImport.previewStripe(db, args);
+      return {
+        ...r,
+        payouts: r.payouts.map(({ charges, ...p }) => ({
+          ...p,
+          charges: charges.map((c) => ({
+            id: c.id,
+            date: c.date,
+            amount: c.amount,
+            fee: c.fee,
+            guest: c.guest,
+            reservation_id: c.reservation_id,
+          })),
+        })),
+      };
+    }),
+  );
+
+  server.registerTool(
+    "import_stripe_fees",
+    {
+      description:
+        "For each chosen ready payout from preview_stripe_fees, add the card fees as an expense (category default Commissions, subcategory Stripe) and the same amount back as income (subcategory Stripe fees), dated like the deposit. The deposit itself is not changed. Importing again adds nothing.",
+      inputSchema: {
+        text: z.string().describe("The CSV file's text"),
+        property: one,
+        payouts: z.array(z.string()).min(1).describe("Payout ids (po_…) with status ready"),
+        category: z.union([z.number().int(), z.string()]).optional().describe("Expense category for the fees"),
+      },
+    },
+    wrap((args) => stripeImport.commitStripe(db, actor, args)),
+  );
+
+  server.registerTool(
+    "preview_airbnb_fees",
+    {
+      description:
+        'Read an Airbnb earnings export (Earnings → Paid → Export CSV, everything under "What to include") WITHOUT writing: each payout (by reference code) with the reservations and adjustments it paid, matched to its Rental Income deposit (exact Paid out amount). Fees = the host service fee (+ fast pay fee); gross = paid out + fees. Status per payout: ready, imported, unmatched (no deposit found), pending (on its way or not paid out yet). Also totals per year. Airbnb remitted tax is not income and is left out.',
+      inputSchema: { text: z.string().describe("The CSV file's text"), property: one },
+    },
+    wrap((args) => {
+      const r = airbnbImport.previewAirbnb(db, args);
+      return {
+        ...r,
+        payouts: r.payouts.map(({ lines, ...p }) => ({
+          ...p,
+          lines: lines.map((l) => ({
+            type: l.type,
+            confirmation_code: l.confirmation_code,
+            guest: l.guest,
+            start: l.start,
+            end: l.end,
+            amount: l.amount,
+            service_fee: l.service_fee,
+            gross: l.gross,
+          })),
+        })),
+      };
+    }),
+  );
+
+  server.registerTool(
+    "import_airbnb_fees",
+    {
+      description:
+        "For each chosen ready payout from preview_airbnb_fees, add Airbnb's fees as an expense (category default Commissions, subcategory Airbnb) and the same amount back as income (subcategory Airbnb fees), dated like the deposit. The deposit itself is not changed. Importing again adds nothing.",
+      inputSchema: {
+        text: z.string().describe("The CSV file's text"),
+        property: one,
+        payouts: z.array(z.string()).min(1).describe("Payout reference codes (M-…) with status ready"),
+        category: z.union([z.number().int(), z.string()]).optional().describe("Expense category for the fees"),
+      },
+    },
+    wrap((args) => airbnbImport.commitAirbnb(db, actor, args)),
   );
 
   server.registerTool(

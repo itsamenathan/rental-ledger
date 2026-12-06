@@ -217,6 +217,9 @@ export default function Calendar() {
               you stayed.
             </li>
           </ul>
+          <p>
+            <Link to="/help#calendar">More in Help</Link>: linking your calendars and importing past stays.
+          </p>
         </div>
       )}
 

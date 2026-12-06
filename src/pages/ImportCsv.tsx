@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { Link } from "react-router";
 import { api } from "../api.ts";
+import PayoutFeeImport from "../components/PayoutFeeImport.tsx";
 import TxEditModal from "../components/TxEditModal.tsx";
 import { fmtDate, money } from "../format.ts";
+import { feeExportKind, type FeeExport } from "../fee-exports.ts";
 import { usePersistentState, useSession, useToast, useScopedPath, useProperty } from "../hooks.ts";
+import HelpLink from "../components/HelpLink.tsx";
 
 // ---------- types (mirror server/services/csv-import.ts) ----------
 
@@ -156,6 +159,8 @@ export default function ImportCsv() {
   const [rows, setRows] = useState<ReviewRow[]>([]);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
+  /** A Stripe or Airbnb payout export: its own review (fees per payout) instead of the column steps */
+  const [feeExport, setFeeExport] = useState<FeeExport | null>(null);
 
   /** `name`: the file name, on first open (a re-read for format changes keeps what the user typed). */
   const inspect = async (t: string, opts: Record<string, unknown> = {}, name?: string) => {
@@ -185,6 +190,8 @@ export default function ImportCsv() {
     setText(t);
     setPreview(null);
     setResult(null);
+    const kind = feeExportKind(t);
+    if (kind) return setFeeExport(kind);
     await inspect(t, {}, f.name);
   };
 
@@ -255,6 +262,7 @@ export default function ImportCsv() {
   };
 
   const reset = () => {
+    setFeeExport(null);
     setStep("upload");
     setText("");
     setInfo(null);
@@ -268,17 +276,21 @@ export default function ImportCsv() {
   return (
     <div className="page imp">
       <header className="page-head">
-        <h1>Import transactions</h1>
-        {step !== "upload" && step !== "done" && (
+        <h1>
+          Import transactions <HelpLink topic="import" />
+        </h1>
+        {!feeExport && step !== "upload" && step !== "done" && (
           <button className="btn" onClick={reset}>
             Start over
           </button>
         )}
       </header>
 
-      <Stepper step={step} />
+      {feeExport && <PayoutFeeImport kind={feeExport} text={text} fileName={fileName} onReset={reset} />}
 
-      {step === "upload" && <UploadStep busy={busy} onFile={(f) => void openFile(f)} />}
+      {!feeExport && <Stepper step={step} />}
+
+      {!feeExport && step === "upload" && <UploadStep busy={busy} onFile={(f) => void openFile(f)} />}
 
       {step === "map" && info && mapping && (
         <MapStep
@@ -426,6 +438,11 @@ function UploadStep({ busy, onFile }: { busy: boolean; onFile: (f: File | undefi
         </li>
         <li>
           <strong>No double entries.</strong> Every row is checked against your ledger before anything is added.
+        </li>
+        <li>
+          <strong>Stripe and Airbnb fees.</strong> Drop Stripe's payments export (Payments → Export, all columns) or
+          Airbnb's earnings export to add the fees kept from each payout. Where to get them:{" "}
+          <Link to="/help#stripe">Stripe</Link>, <Link to="/help#airbnb">Airbnb</Link>.
         </li>
       </ul>
     </section>

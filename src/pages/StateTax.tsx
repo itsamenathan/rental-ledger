@@ -6,6 +6,7 @@ import { useApi, usePersistentState, useProperty, useScopedPath, useSession, use
 import { Modal, YearSelect } from "../lib.tsx";
 import TxEditModal from "../components/TxEditModal.tsx";
 import { dueText } from "../state-tax.ts";
+import HelpLink from "../components/HelpLink.tsx";
 
 /** One quarter from GET /api/state-tax (server/services/state-tax.ts). */
 interface StateTaxQuarter {
@@ -101,7 +102,9 @@ export default function StateTax() {
   return (
     <div className="page state-tax">
       <header className="page-head">
-        <h1>State sales tax</h1>
+        <h1>
+          State sales tax <HelpLink topic="state-tax" />
+        </h1>
         <div className="head-actions">
           <YearSelect value={year} onChange={setYear} />
         </div>

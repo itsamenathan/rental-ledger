@@ -60,7 +60,7 @@ export const RESERVED_PORTFOLIO_SLUGS = new Set([
 ]);
 
 /** Second path segments that are the portfolio's own pages, never a property. */
-export const RESERVED_PROPERTY_SLUGS = new Set(["all", "settings", "p"]);
+export const RESERVED_PROPERTY_SLUGS = new Set(["all", "settings", "help", "p"]);
 
 const SHAPE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const SLUG_MAX = 40;

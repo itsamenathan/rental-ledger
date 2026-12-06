@@ -1,0 +1,1 @@
+CREATE INDEX `tx_linked_to` ON `transactions` (`linked_to`) WHERE "transactions"."linked_to" IS NOT NULL;

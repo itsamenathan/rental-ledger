@@ -1,0 +1,1 @@
+ALTER TABLE `transactions` ADD `linked_to` integer REFERENCES transactions(id);

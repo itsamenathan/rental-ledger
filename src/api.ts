@@ -103,6 +103,10 @@ export interface Transaction {
   review_note: string;
   source: string;
   external_id: string | null;
+  /** The entry this one belongs with (e.g. a Stripe fee → its deposit) */
+  linked_to: number | null;
+  /** Entries linked with this one, both ways (lists and the single-entry read) */
+  links?: TxLink[];
   attachment_count: number;
   /** Only in lists: an expense that should have a receipt and doesn't. */
   needs_receipt?: boolean;
@@ -110,6 +114,19 @@ export interface Transaction {
   created_by: string | null;
   updated_at: string;
   updated_by: string | null;
+}
+
+export interface TxLink {
+  id: number;
+  date: string;
+  amount: number;
+  category: string;
+  subcategory: string;
+  vendor: string;
+  description: string;
+  source: string;
+  /** parent: what this entry belongs with; child: belongs with this one; sibling: the parent's other child */
+  relation: "parent" | "child" | "sibling";
 }
 
 export interface Attachment {

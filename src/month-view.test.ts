@@ -2,7 +2,10 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   applyView,
   exportFilters,
+  linkSummary,
   matchesSearch,
+  nestLinked,
+  feePayout,
   readView,
   txParts,
   viewSearch,
@@ -135,5 +138,68 @@ describe("entry names", () => {
       rest: [],
       hasName: true,
     });
+  });
+});
+
+describe("Stripe and Airbnb payouts", () => {
+  const base = { category: "Rental Income", subcategory: "", vendor: "", description: "", date: "2026-03-07" };
+  const deposit = { ...base, id: 1, amount: 979.05, source: "web", vendor: "VRBO", linked_to: null as number | null };
+  const fee = {
+    ...base,
+    id: 2,
+    amount: -40.04,
+    source: "stripe",
+    category: "Commissions",
+    subcategory: "Stripe",
+    description: "Stripe fee",
+    linked_to: 1,
+  };
+  const back = {
+    ...base,
+    id: 3,
+    amount: 40.04,
+    source: "stripe",
+    subcategory: "Stripe fees",
+    description: "Stripe fee added back",
+    linked_to: 1,
+  };
+  const link = (x: typeof deposit, relation: "parent" | "child" | "sibling") => ({ ...x, relation });
+  const dep = { ...deposit, links: [link(fee, "child"), link(back, "child")] };
+  const f = { ...fee, links: [link(deposit, "parent"), link(back, "sibling")] };
+  const b = { ...back, links: [link(deposit, "parent"), link(fee, "sibling")] };
+
+  it("reads the same payout from each of its entries", () => {
+    for (const t of [dep, f, b])
+      expect(feePayout(t)).toMatchObject({ gross: 1019.09, deposit: { id: 1 }, fee: { id: 2 }, addBack: { id: 3 } });
+    expect(feePayout(f)).toMatchObject({ self: "fee", provider: "Stripe" });
+    expect(feePayout(deposit)).toBeNull();
+  });
+
+  it("words an Airbnb payout as earnings, not a card payment", () => {
+    const air = (x: typeof fee) => ({ ...x, source: "airbnb", subcategory: x.subcategory.replace("Stripe", "Airbnb") });
+    const depA = { ...deposit, vendor: "Airbnb", links: [link(air(fee), "child"), link(air(back), "child")] };
+    const backA = { ...air(back), links: [link(deposit, "parent"), link(air(fee), "sibling")] };
+    expect(feePayout(depA)?.provider).toBe("Airbnb");
+    expect(linkSummary(depA)).toBe("Earned $1,019.09; Airbnb kept $40.04");
+    expect(linkSummary(backA, true)).toBe("Brings income up to the $1,019.09 earned before fees");
+  });
+
+  it("says what each entry is, naming the payout when it isn't right under it", () => {
+    expect(linkSummary(dep)).toBe("Guest paid $1,019.09 by card; Stripe kept $40.04");
+    expect(linkSummary(f, true)).toBe("Stripe's cut of this payout");
+    expect(linkSummary(f)).toMatch(/^Stripe's cut of the .* VRBO payout$/);
+    expect(linkSummary(b, true)).toBe("Brings income up to the $1,019.09 the guest paid");
+  });
+
+  it("moves a deposit's fee and add-back under it, expense first", () => {
+    const other = { id: 9, amount: 5, linked_to: null };
+    const { rows, nested } = nestLinked([back, fee, other, deposit]);
+    expect(rows.map((r) => r.id)).toEqual([9, 1, 2, 3]);
+    expect([...nested]).toEqual([
+      [2, "mid"],
+      [3, "last"],
+    ]);
+    // without the deposit on the list, nothing moves
+    expect(nestLinked([back, fee]).rows.map((r) => r.id)).toEqual([3, 2]);
   });
 });

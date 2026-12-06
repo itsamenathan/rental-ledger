@@ -14,6 +14,7 @@ import { auditLog, categories, managerAcknowledgements, managerDocuments, transa
 import { propertyScope } from "../portfolio.ts";
 import { audit, badRequest, cents, requireWrite, type Actor } from "../context.ts";
 import { parseCsv } from "./csv.ts";
+import { notFeeImport } from "./fee-sources.ts";
 import { dismissedPhrases, findInvoiceRepeats } from "./invoice-repeats.ts";
 import { createTransaction, listCategories, resolvePropertyId, updateTransaction, type Category } from "./ledger.ts";
 
@@ -687,6 +688,8 @@ function ledgerRows(db: DB, propertyId: number, kind: "income" | "expense", from
         eq(categories.kind, kind),
         gte(transactions.date, from),
         lte(transactions.date, to),
+        // The fee imports' fee and add-back rows (Stripe, Airbnb) are never deposits or invoice lines.
+        notFeeImport,
       ),
     )
     .orderBy(transactions.date, transactions.id)

@@ -1,0 +1,318 @@
+/**
+ * Payout fees, shared by the Stripe (`stripe-import.ts`) and Airbnb (`airbnb-import.ts`) exports.
+ *
+ * Both pay out what the guest paid minus their fees, so the deposits in the ledger (Rental Income, from the bank) are
+ * net. For the preparer the fees are an expense and the income is the gross. The deposit rows are never changed:
+ * manager reconciliation, the bank-CSV duplicate check and the state tax figures all match deposits by their exact
+ * amount. Instead each payout that matches a deposit gets two rows on the deposit's date:
+ *  - the fees as an expense (default category "Commissions", subcategory = the provider's name), and
+ *  - the same amount back as income in the deposit's category ("<provider> fees"),
+ * so deposit + add-back = the gross, and the net is unchanged. Both carry `source` = the provider (`FEE_SOURCES`),
+ * `linked_to` = the deposit and an external id per payout (`<source>:<payout>:fee` / `:gross`), so importing the same
+ * file again adds nothing, and the amount matchers (manager statements, bank CSV, recurring bills) leave them out
+ * (`notFeeImport`). The first import into a fee subcategory with no receipt rule of its own sets it to never ask
+ * (the export is the record; dozens of fee rows would otherwise each "need a receipt"); it can be changed in
+ * Categories afterwards.
+ *
+ * A payout matches an unclaimed income row (no fee rows linked to it yet) of the property with exactly its net amount, closest to the payout's date
+ * (on or after it first; hand-entered dates can be weeks off, hence the wide window and a note).
+ */
+import { and, eq, gte, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { z } from "zod";
+import type { DB } from "../db.ts";
+import { tx } from "../db.ts";
+import { auditLog, categories, subcategories, transactions as t } from "../db/schema.ts";
+import { currentPortfolioId } from "../portfolio.ts";
+import { audit, badRequest, cents, requireWrite, type Actor } from "../context.ts";
+import { setSubcategoryReceiptRule } from "./categories.ts";
+import * as ledger from "./ledger.ts";
+import { FEE_SOURCES, notFeeImport, type FeeSource } from "./fee-sources.ts";
+
+export const DEFAULT_FEE_CATEGORY = "Commissions";
+/** How far a deposit may be dated from its payout (hand-entered dates can be weeks off). */
+const WINDOW_DAYS = 35;
+
+export interface FeeProvider {
+  source: FeeSource;
+  /** Words for the deposit's date when it's unusually far from the payout's (`gap` days, negative = before). */
+  dateNote(gap: number): string;
+}
+
+export type PayoutStatus = "ready" | "imported" | "unmatched" | "pending";
+
+export interface FeePayout {
+  /** The provider's payout id (Stripe po_…, Airbnb's reference code); null for charges not paid out yet */
+  payout_id: string | null;
+  status: PayoutStatus;
+  /** The day the payout was made (Stripe: its last charge); the deposit follows a few days later */
+  date: string;
+  /** Before fees: what guests paid (Stripe) or the gross earnings (Airbnb) */
+  gross: number;
+  fees: number;
+  net: number;
+  guests: string[];
+  deposit: { id: number; date: string; amount: number; category: string } | null;
+  /** The fee and add-back entries when already imported */
+  imported_ids: number[];
+  /** Only deposits dated on or after this day may match (Airbnb: a payout still on its way) */
+  min_deposit_date?: string;
+  /** Deleted entries from an earlier import of this payout (their external ids are freed when it's added again) */
+  deleted_ids?: number[];
+  notes: string[];
+}
+
+export const feePreviewInput = z.object({
+  text: z.string().min(1).max(5_000_000).describe("The export (CSV text)"),
+  property: z.union([z.number().int(), z.string()]).optional().describe("Property id or name"),
+});
+
+export const feeCommitInput = feePreviewInput.extend({
+  payouts: z.array(z.string().min(1)).min(1).max(5000).describe("Payout ids to add fee entries for"),
+  category: z
+    .union([z.number().int(), z.string()])
+    .default(DEFAULT_FEE_CATEGORY)
+    .describe("Expense category for the fees (default Commissions)"),
+});
+
+const dayNumber = (d: string) => Date.parse(`${d}T00:00:00Z`) / 86_400_000;
+const shift = (d: string, n: number) => new Date((dayNumber(d) + n) * 86_400_000).toISOString().slice(0, 10);
+export const r2 = (n: number) => Math.round(n * 100) / 100;
+export const usd = (n: number) =>
+  `$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+const externalIds = (source: FeeSource, payoutId: string) => ({
+  fee: `${source}:${payoutId}:fee`,
+  gross: `${source}:${payoutId}:gross`,
+});
+
+/**
+ * Sets each payout's status: imported (live fee rows exist), ready (a deposit matched) or unmatched with a note.
+ * `payouts` come in "unmatched"; ones already "pending" are left alone.
+ */
+export function matchPayouts(db: DB, provider: FeeProvider, propertyId: number, payouts: FeePayout[]) {
+  const portfolio = currentPortfolioId(db);
+  const withId = payouts.filter((p) => p.payout_id != null && p.status === "unmatched");
+
+  // Already imported: a live row with one of the payout's external ids. Rows deleted since (e.g. the import was
+  // undone) don't count; adding the payout again frees their ids (`commitPayoutFees`).
+  const allIds = withId.flatMap((p) => Object.values(externalIds(provider.source, p.payout_id!)));
+  const existing = new Map<string, { id: number; deleted: boolean }>();
+  for (let i = 0; i < allIds.length; i += 500)
+    for (const r of db
+      .select({ id: t.id, ext: t.externalId, deletedAt: t.deletedAt })
+      .from(t)
+      .where(and(inArray(t.externalId, allIds.slice(i, i + 500)), eq(t.portfolioId, portfolio)))
+      .all())
+      existing.set(r.ext!, { id: r.id, deleted: r.deletedAt != null });
+  for (const p of withId) {
+    const ids = externalIds(provider.source, p.payout_id!);
+    const rows = [existing.get(ids.fee), existing.get(ids.gross)].filter((x) => x != null);
+    const live = rows.filter((r) => !r.deleted);
+    if (live.length) {
+      p.status = "imported";
+      p.imported_ids = live.map((r) => r.id);
+    } else if (rows.length) {
+      p.deleted_ids = rows.map((r) => r.id);
+      p.notes.push("Added before and then deleted; adding it again makes new entries.");
+    }
+  }
+
+  // Match the rest to deposits: same property, exact net, closest date in the window; one deposit per payout.
+  const open = withId.filter((p) => p.status === "unmatched").sort((a, b) => a.date.localeCompare(b.date));
+  if (open.length) {
+    const cands = db
+      .select({ id: t.id, date: t.date, amountCents: t.amountCents, category: categories.name })
+      .from(t)
+      .innerJoin(categories, eq(categories.id, t.categoryId))
+      .where(
+        and(
+          isNull(t.deletedAt),
+          eq(t.portfolioId, portfolio),
+          eq(t.propertyId, propertyId),
+          eq(categories.kind, "income"),
+          notFeeImport,
+          // Not a deposit that already has fee rows (from an earlier import, or the other provider's).
+          sql`not exists (select 1 from transactions c where c.linked_to = ${t.id} and c.deleted_at is null)`,
+          gte(t.date, shift(open[0]!.date, -WINDOW_DAYS)),
+          lte(t.date, shift(open.at(-1)!.date, WINDOW_DAYS)),
+        ),
+      )
+      .all();
+    // Every (payout, deposit) pair by distance; a deposit on or after the payout beats one the same distance before.
+    const pairs = open.flatMap((p) =>
+      cands
+        .filter((c) => c.amountCents === cents(p.net) && (!p.min_deposit_date || c.date >= p.min_deposit_date))
+        .map((c) => {
+          const gap = dayNumber(c.date) - dayNumber(p.date);
+          return { p, c, gap, rank: Math.abs(gap) * 2 + (gap < 0 ? 1 : 0) };
+        })
+        .filter((x) => Math.abs(x.gap) <= WINDOW_DAYS),
+    );
+    pairs.sort((a, b) => a.rank - b.rank || a.c.id - b.c.id);
+    const claimed = new Set<number>();
+    for (const { p, c, gap } of pairs) {
+      if (p.deposit || claimed.has(c.id)) continue;
+      claimed.add(c.id);
+      p.deposit = { id: c.id, date: c.date, amount: c.amountCents / 100, category: c.category };
+      p.status = "ready";
+      if (gap < 0 || gap > 10) p.notes.push(provider.dateNote(gap));
+    }
+  }
+  const first = db
+    .select({ date: sql<string>`min(${t.date})` })
+    .from(t)
+    .where(and(isNull(t.deletedAt), eq(t.portfolioId, portfolio), eq(t.propertyId, propertyId)))
+    .get()?.date;
+  for (const p of withId)
+    if (p.status === "unmatched")
+      p.notes.push(
+        first && p.date < first
+          ? "Before this property's ledger starts."
+          : `No ${usd(p.net)} deposit found near ${p.date}. If it's missing, add it as Rental Income, then import this file again.`,
+      );
+}
+
+/** Per year (of the deposit, else the payout): the gross, the fees, what was deposited. Newest first. */
+export function yearTotals(payouts: FeePayout[]) {
+  const years = new Map<
+    string,
+    { gross: number; fees: number; net: number; imported_fees: number; ready_fees: number }
+  >();
+  for (const p of payouts) {
+    if (p.payout_id == null) continue;
+    const y = (p.deposit?.date ?? p.date).slice(0, 4);
+    const s = years.get(y) ?? { gross: 0, fees: 0, net: 0, imported_fees: 0, ready_fees: 0 };
+    s.gross = r2(s.gross + p.gross);
+    s.fees = r2(s.fees + p.fees);
+    s.net = r2(s.net + p.net);
+    if (p.status === "imported") s.imported_fees = r2(s.imported_fees + p.fees);
+    if (p.status === "ready") s.ready_fees = r2(s.ready_fees + p.fees);
+    years.set(y, s);
+  }
+  return [...years].sort(([a], [b]) => b.localeCompare(a)).map(([year, s]) => ({ year: Number(year), ...s }));
+}
+
+export function statusCounts(payouts: FeePayout[]) {
+  const count = (s: PayoutStatus) => payouts.filter((p) => p.status === s && p.payout_id != null).length;
+  return { ready: count("ready"), imported: count("imported"), unmatched: count("unmatched") };
+}
+
+/** Add the fee expense and the matching income add-back for each chosen payout that is ready. */
+export function commitPayoutFees(
+  db: DB,
+  actor: Actor,
+  provider: FeeProvider,
+  raw: unknown,
+  preview: (input: z.infer<typeof feePreviewInput>) => { property_id: number; payouts: FeePayout[] },
+) {
+  requireWrite(actor);
+  const input = feeCommitInput.parse(raw);
+  const name = FEE_SOURCES[provider.source];
+  const feeCategory = ledger.resolveCategory(db, input.category);
+  if (feeCategory.kind !== "expense")
+    throw badRequest(`${feeCategory.name} is an income category; pick an expense category for the fees`);
+  return tx(db, () => {
+    const pv = preview(input);
+    const wanted = new Set(input.payouts);
+    const chosen = pv.payouts.filter((p) => p.payout_id && wanted.has(p.payout_id));
+    const ready = chosen.filter((p) => p.status === "ready");
+    const adding = ready.filter((p) => p.fees > 0);
+    const unknown = input.payouts.filter((id) => !pv.payouts.some((p) => p.payout_id === id));
+    const rows = adding.flatMap((p) => {
+      const d = p.deposit!;
+      const ids = externalIds(provider.source, p.payout_id!);
+      const base = { property_id: pv.property_id, date: d.date, reference: p.payout_id! };
+      return [
+        {
+          ...base,
+          amount: -p.fees,
+          category_id: feeCategory.id,
+          subcategory: name,
+          // Short on purpose: both are linked to the deposit (linked_to), which the lists show.
+          description: `${name} fee`,
+          external_id: ids.fee,
+        },
+        {
+          ...base,
+          amount: p.fees,
+          category: d.category,
+          subcategory: `${name} fees`,
+          description: `${name} fee added back`,
+          external_id: ids.gross,
+        },
+      ];
+    });
+    // External ids stay unique on deleted rows too; free those of an earlier, deleted import of these payouts.
+    const released = ready.flatMap((p) => p.deleted_ids ?? []);
+    if (released.length)
+      db.update(t)
+        .set({ externalId: null })
+        .where(and(inArray(t.id, released), isNotNull(t.deletedAt)))
+        .run();
+    const depositOf = adding.flatMap((p) => [p.deposit!.id, p.deposit!.id]);
+    const r = rows.length
+      ? ledger.bulkCreate(db, actor, { transactions: rows, skip_duplicates: false }, { source: provider.source })
+      : { created: 0, duplicates: 0, errors: 0, results: [] };
+    const errors = r.results.filter((x) => x.status === "error");
+    if (errors.length) throw badRequest(`Couldn't add the fee entries: ${errors.map((e) => e.error).join("; ")}`);
+    // Both rows of a payout belong with its deposit (the lists show them together; the deposit itself is untouched).
+    for (const res of r.results)
+      if (res.status === "created" && res.id != null)
+        db.update(t).set({ linkedTo: depositOf[res.index] }).where(eq(t.id, res.id)).run();
+    const entry = r.created
+      ? db
+          .select({ id: auditLog.id })
+          .from(auditLog)
+          .where(
+            and(
+              eq(auditLog.action, "bulk_create"),
+              eq(auditLog.entity, "transaction"),
+              eq(auditLog.portfolioId, currentPortfolioId(db)),
+            ),
+          )
+          .orderBy(sql`${auditLog.id} desc`)
+          .get()
+      : undefined;
+    // The export is the record for these fees: unless the subcategory has its own rule already, never ask for receipts.
+    let receiptRuleSet = false;
+    if (r.created) {
+      const sub = db
+        .select({ policy: subcategories.receiptPolicy })
+        .from(subcategories)
+        .where(
+          and(eq(subcategories.categoryId, feeCategory.id), eq(sql`lower(${subcategories.name})`, name.toLowerCase())),
+        )
+        .get();
+      if (!sub?.policy) {
+        setSubcategoryReceiptRule(db, actor, { category: feeCategory.id, name, receipt_policy: "never" });
+        receiptRuleSet = true;
+      }
+    }
+    const fees = r2(adding.reduce((a, p) => a + p.fees, 0));
+    if (r.created)
+      audit(db, actor, `${provider.source}_import`, "transaction", null, {
+        payouts: adding.map((p) => p.payout_id),
+        fees,
+        category: feeCategory.name,
+        released_deleted: released,
+        // entry id → the deposit it belongs with (`linked_to`)
+        links: Object.fromEntries(
+          r.results.filter((x) => x.status === "created" && x.id != null).map((x) => [x.id, depositOf[x.index]]),
+        ),
+      });
+    return {
+      created: r.created,
+      payouts: adding.length,
+      fees,
+      skipped: [
+        ...chosen.filter((p) => p.status !== "ready").map((p) => ({ payout_id: p.payout_id, reason: p.status })),
+        ...ready.filter((p) => p.fees <= 0).map((p) => ({ payout_id: p.payout_id, reason: "no fees" })),
+        ...unknown.map((id) => ({ payout_id: id, reason: "not in this file" })),
+      ],
+      audit_id: entry?.id ?? null,
+      /** True when this import set "<category> › <provider>" to never need a receipt */
+      receipt_rule_set: receiptRuleSet,
+    };
+  });
+}

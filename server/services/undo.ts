@@ -115,7 +115,13 @@ function plan(r: Row): Plan | null {
                 .from(transactions)
                 .where(and(inArray(transactions.id, ids), isNull(transactions.deletedAt)))
                 .all();
-              for (const t of live) ledger.deleteTransaction(db, a, t.id);
+              // Deleting a payout fee also deletes its add-back, which may be next on the list.
+              const gone = new Set<number>();
+              for (const t of live)
+                if (!gone.has(t.id)) {
+                  const r = ledger.deleteTransaction(db, a, t.id);
+                  if (r.partner_id) gone.add(r.partner_id);
+                }
             },
           }
         : null;

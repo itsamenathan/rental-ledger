@@ -17,6 +17,7 @@ import { auditLog, categories, importProfiles, transactions as t } from "../db/s
 import { currentPortfolioId } from "../portfolio.ts";
 import { audit, badRequest, cents, notFound, requireWrite, type Actor } from "../context.ts";
 import { parseCsv } from "./csv.ts";
+import { notFeeImport } from "./fee-sources.ts";
 import * as ledger from "./ledger.ts";
 
 // ======================= mapping =======================
@@ -821,6 +822,8 @@ function findMatches(db: DB, rows: PreviewRow[], windowDays: number) {
         isNull(t.deletedAt),
         eq(t.portfolioId, currentPortfolioId(db)),
         inArray(t.propertyId, props),
+        // Stripe/Airbnb fee and add-back rows aren't on any bank statement; only their external id (step 1) can match.
+        notFeeImport,
         gte(t.date, shift(dates[0]!, -windowDays)),
         lte(t.date, shift(dates.at(-1)!, windowDays)),
       ),

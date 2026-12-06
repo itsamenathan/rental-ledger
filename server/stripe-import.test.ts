@@ -1,0 +1,183 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vite-plus/test";
+
+process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "rental-test-"));
+
+const { openDb } = await import("./db.ts");
+const { seedDefaults } = await import("./seed.ts");
+const { TEST_CATEGORIES } = await import("./test-categories.ts");
+const { users } = await import("./db/schema.ts");
+const ledger = await import("./services/ledger.ts");
+const stripe = await import("./services/stripe-import.ts");
+const imp = await import("./services/csv-import.ts");
+const { undoAudit } = await import("./services/undo.ts");
+
+const HEAD =
+  "id,Created date (UTC),Amount,Amount Refunded,Currency,Captured,Description,Fee,Mode,Refunded date (UTC),Status,Customer Description,Disputed Amount,Application Fee,Transfer";
+const row = (
+  id: string,
+  date: string,
+  amount: string,
+  fee: string,
+  transfer: string,
+  extra: { status?: string; refunded?: string; disputed?: string; mode?: string; app?: string; guest?: string } = {},
+) =>
+  [
+    id,
+    `${date} 22:05:57`,
+    amount,
+    extra.refunded ?? "0.00",
+    "usd",
+    extra.status === "Failed" ? "false" : "true",
+    `"Charge Id: 1, Reservation Id: 6${id.slice(-4)}"`,
+    fee,
+    extra.mode ?? "Live",
+    extra.refunded ? "2026-08-01 00:00:00" : "",
+    extra.status ?? "Paid",
+    `"Channel: homeaway - Guest: ""${extra.guest ?? "Ann Guest"}"" - Stay 2026.09.17 -> 2026.09.20 - Payout Fee: 1 USD"`,
+    extra.disputed ?? "",
+    extra.app ?? "0.00",
+    transfer,
+  ].join(",");
+
+function setup() {
+  const db = openDb(":memory:");
+  seedDefaults(db, TEST_CATEGORIES);
+  ledger.createCategory(db, null, { name: "Commissions", kind: "expense", default_allocation: "direct" });
+  const user = db.insert(users).values({ email: "t@example.com", role: "admin" }).returning().get();
+  const actor = { user: { ...user, role: "admin" as const }, apiKeyId: null, canWrite: true, via: "web" as const };
+  const add = (date: string, amount: number, category = "Rental Income", extra: Record<string, unknown> = {}) =>
+    ledger.createTransaction(db, null, { date, amount, category, ...extra });
+  return { db, actor, add };
+}
+
+const FILE = [
+  HEAD,
+  // two charges paid out together, net 1380.50 + 1222.15 = 2602.65
+  row("ch_0001", "2026-06-17", "1460.63", "80.13", "po_A", { app: "37.47", guest: "Corbin" }),
+  row("ch_0002", "2026-06-17", "1272.06", "49.91", "po_A", { app: "12.72", guest: "Audrey" }),
+  // one charge, net 978.04
+  row("ch_0003", "2026-07-01", "1018.04", "40.00", "po_B"),
+  // no deposit in the ledger
+  row("ch_0004", "2026-08-20", "1479.50", "58.01", "po_C"),
+  // failed, test mode: ignored
+  row("ch_0005", "2026-07-02", "500.00", "0.00", "", { status: "Failed" }),
+  row("ch_0006", "2026-07-03", "500.00", "20.00", "po_T", { mode: "Test" }),
+  // not paid out yet
+  row("ch_0007", "2026-11-30", "300.00", "9.00", ""),
+].join("\n");
+
+describe("Stripe payments export", () => {
+  it("recognises the export and reads charges", () => {
+    expect(stripe.isStripeExport(HEAD.split(","))).toBe(true);
+    expect(stripe.isStripeExport(["Date", "Amount", "Description"])).toBe(false);
+    const p = stripe.parseStripeCsv(FILE);
+    expect(p.skipped).toBe(2);
+    expect(p.charges).toHaveLength(5);
+    expect(p.charges[0]).toMatchObject({
+      guest: "Corbin",
+      channel: "homeaway",
+      payout_id: "po_A",
+      application_fee: 37.47,
+    });
+  });
+
+  it("matches payouts to deposits by net amount and adds fee + add-back rows", () => {
+    const { db, actor, add } = setup();
+    const depA = add("2026-06-22", 2602.65);
+    // a hand-entered deposit dated weeks before its charge still matches, with a note
+    const depB = add("2026-06-10", 978.04);
+    const p = stripe.previewStripe(db, { text: FILE });
+    const byId = Object.fromEntries(p.payouts.map((x) => [x.payout_id ?? "pending", x]));
+    expect(byId.po_A).toMatchObject({ status: "ready", gross: 2732.69, fees: 130.04, net: 2602.65 });
+    expect(byId.po_A!.deposit?.id).toBe(depA.id);
+    expect(byId.po_B!.deposit?.id).toBe(depB.id);
+    expect(byId.po_B!.notes.join(" ")).toMatch(/21 days before/);
+    expect(byId.po_C!.status).toBe("unmatched");
+    expect(byId.pending!.status).toBe("pending");
+    expect(p.years).toEqual([
+      expect.objectContaining({ year: 2026, gross: 5230.23, fees: 228.05, ready_fees: 170.04 }),
+    ]);
+
+    const r = stripe.commitStripe(db, actor, { text: FILE, payouts: ["po_A", "po_B", "po_C"] });
+    expect(r).toMatchObject({ created: 4, payouts: 2, fees: 170.04 });
+    expect(r.skipped).toEqual([{ payout_id: "po_C", reason: "unmatched" }]);
+    const rows = ledger.listTransactions(db, { year: 2026, limit: 100 }).items;
+    const fee = rows.find((x) => x.external_id === "stripe:po_A:fee")!;
+    const back = rows.find((x) => x.external_id === "stripe:po_A:gross")!;
+    expect(fee).toMatchObject({
+      date: "2026-06-22",
+      amount: -130.04,
+      category: "Commissions",
+      subcategory: "Stripe",
+      source: "stripe",
+    });
+    expect(fee.description).toBe("Stripe fee");
+    // both belong with the deposit: it lists them, and each lists the deposit (parent) and the other (sibling)
+    expect([fee.linked_to, back.linked_to]).toEqual([depA.id, depA.id]);
+    const dep = rows.find((x) => x.id === depA.id)!;
+    expect(dep.links.map((l) => [l.id, l.relation])).toEqual([
+      [fee.id, "child"],
+      [back.id, "child"],
+    ]);
+    expect(fee.links.map((l) => [l.id, l.relation])).toEqual([
+      [depA.id, "parent"],
+      [back.id, "sibling"],
+    ]);
+    expect(back).toMatchObject({
+      date: "2026-06-22",
+      amount: 130.04,
+      category: "Rental Income",
+      subcategory: "Stripe fees",
+    });
+    // the deposits are untouched; deposit + add-back = what guests paid
+    expect(ledger.getTransaction(db, depA.id).amount).toBe(2602.65);
+    const income = rows.filter((x) => x.kind === "income").reduce((a, x) => a + x.amount, 0);
+    expect(Math.round(income * 100) / 100).toBe(2602.65 + 978.04 + 170.04);
+
+    // importing the same file again adds nothing
+    const again = stripe.previewStripe(db, { text: FILE });
+    expect(again.summary).toMatchObject({ ready: 0, imported: 2, unmatched: 1 });
+    expect(stripe.commitStripe(db, actor, { text: FILE, payouts: ["po_A"] }).created).toBe(0);
+
+    // Undo removes both rows of every payout, and they can be added again
+    undoAudit(db, actor, r.audit_id!);
+    expect(stripe.previewStripe(db, { text: FILE }).summary.ready).toBe(2);
+    expect(stripe.commitStripe(db, actor, { text: FILE, payouts: ["po_A", "po_B"] }).created).toBe(4);
+    expect(stripe.previewStripe(db, { text: FILE }).summary.imported).toBe(2);
+  });
+
+  it("warns about refunds and disputes instead of guessing", () => {
+    const { db } = setup();
+    const text = [
+      HEAD,
+      row("ch_0010", "2026-07-01", "1000.00", "30.00", "po_R", { refunded: "200.00" }),
+      row("ch_0011", "2026-07-02", "800.00", "25.00", "po_D", { disputed: "800.00" }),
+    ].join("\n");
+    const p = stripe.previewStripe(db, { text });
+    expect(p.warnings.join("\n")).toMatch(/\$200\.00 of the 2026-07-01 charge .* refunded on 2026-08-01/);
+    expect(p.warnings.join("\n")).toMatch(/disputed \(\$800\.00\)/);
+  });
+
+  it("refuses an income category for the fees and a file that isn't a Stripe export", () => {
+    const { db, actor } = setup();
+    expect(() => stripe.commitStripe(db, actor, { text: FILE, payouts: ["po_A"], category: "Rental Income" })).toThrow(
+      /income category/,
+    );
+    expect(() => stripe.previewStripe(db, { text: "Date,Amount\n2026-01-01,5" })).toThrow(/Stripe payments export/);
+  });
+
+  it("keeps the fee and add-back rows out of the bank CSV duplicate check", () => {
+    const { db, actor, add } = setup();
+    add("2026-07-03", 978.04);
+    stripe.commitStripe(db, actor, { text: FILE, payouts: ["po_B"] });
+    const bank = "Date,Description,Amount\n2026-07-03,FEE REFUND,40.00\n2026-07-03,CARD,-40.00\n";
+    const p = imp.previewImport(db, {
+      text: bank,
+      mapping: { columns: { date: "Date", reference: "Description", amount: "Amount" }, date_format: "YMD" },
+    });
+    expect(p.rows.map((r) => r.status)).toEqual(["new", "new"]);
+  });
+});

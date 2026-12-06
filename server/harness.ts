@@ -608,6 +608,50 @@ const GUESTS = [
 ];
 
 /**
+ * Airbnb's earnings export (Earnings → Paid → Export CSV) for the host-fee import, newest first: each deposit as a
+ * payout sent 2 days before it with its reservation (15.5% host fee), the fourth with a resolution adjustment, plus
+ * one payout the ledger doesn't have and one still on its way. Starts with a BOM like the real file.
+ */
+export function sampleAirbnbTransactionsCsv(deposits: { date: string; amount: number }[], todayIso: string) {
+  const shiftIso = (iso: string, n: number) =>
+    new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const usDate = (iso: string) => `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}`;
+  const guests = ["Avery Lane", "Blake Moreno", "Casey Ward", "Devon Price", "Emery Stone", "Finley Shaw"];
+  const blocks: string[][] = [];
+  const payout = (n: number, sent: string, paid: number, lines: { amount: number; type?: string }[]) => {
+    const guest = guests[(n + 3) % guests.length]!;
+    const code = `HMHARNESS${String(n).padStart(2, "0")}`;
+    blocks.push([
+      `${usDate(sent)},${usDate(shiftIso(sent, 7))},Payout,,,,,,,,,,,,,"Transfer to Alex, Checking 0000 (USD)",M-HARNESS${String(n).padStart(4, "0")},USD,,${paid.toFixed(2)},,,,,,,`,
+      ...lines.map((l) => {
+        if (l.type)
+          return `${usDate(sent)},,${l.type},${code},,,,,,${guest},,,,,,,,USD,${l.amount.toFixed(2)},,,,,,${l.amount.toFixed(2)},,`;
+        const grossCents = Math.round((l.amount / 0.845) * 100);
+        const fee = (grossCents - Math.round(l.amount * 100)) / 100;
+        const start = shiftIso(sent, -1);
+        return `${usDate(sent)},,Reservation,${code},Past guest,${usDate(shiftIso(sent, -30))},${usDate(start)},${usDate(shiftIso(start, 3))},3,${guest},,2,0,0,Harbor View Cottage,,,USD,${l.amount.toFixed(2)},,${fee.toFixed(2)},,95.00,,${(grossCents / 100).toFixed(2)},${((grossCents * 0.09) / 100).toFixed(2)},${sent.slice(0, 4)}`;
+      }),
+    ]);
+  };
+  deposits.forEach((r, n) =>
+    payout(
+      n,
+      shiftIso(r.date, -2),
+      r.amount,
+      n === 3 ? [{ amount: r.amount + 45 }, { amount: -45, type: "Resolution Adjustment" }] : [{ amount: r.amount }],
+    ),
+  );
+  payout(90, shiftIso(todayIso, -25), 641.3, [{ amount: 641.3 }]);
+  payout(91, shiftIso(todayIso, -1), 488.75, [{ amount: 488.75 }]);
+  return (
+    [
+      "Date,Arriving by date,Type,Confirmation code,Booking status,Booking date,Start date,End date,Nights,Guest,Contact,Adults,Children,Infants,Listing,Details,Reference code,Currency,Amount,Paid out,Service fee,Fast pay fee,Cleaning fee,Resort fee,Gross earnings,Airbnb remitted tax,Earnings year",
+      ...blocks.reverse().flat(),
+    ].join("\n") + "\n"
+  );
+}
+
+/**
  * Airbnb's reservations export (Reservations → Export → CSV) for every Airbnb stay, plus one cancelled request,
  * for trying "Import reservations CSV". Its codes match the sample .ics feed.
  */
@@ -1003,6 +1047,77 @@ async function reset() {
   ].join("\n");
   writeFileSync(join(config.dataDir, "sample-brokerage-export.csv"), brokerage + "\n");
 
+  // A Stripe payments export (Payments → Export) for trying the card-fee import: the last VRBO deposits, each paid
+  // out after Stripe's fee, one payout the ledger doesn't have, a failed charge and one not paid out yet.
+  const vrboDeposits = data.rows.filter((r) => r.vendor === "VRBO" && r.date <= todayIso).slice(-10);
+  const shiftIso = (iso: string, n: number) =>
+    new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const guests = ["Avery Lane", "Blake Moreno", "Casey Ward", "Devon Price", "Emery Stone", "Finley Shaw"];
+  const charge = (n: number, date: string, gross: number, fee: number, payout: string, status = "Paid") => {
+    const guest = guests[n % guests.length]!;
+    return [
+      `ch_harness${String(n).padStart(4, "0")}`,
+      `${date} 22:05:57`,
+      gross.toFixed(2),
+      "0.00",
+      "usd",
+      status === "Paid" ? "true" : "false",
+      `"Charge Id: ${9000 + n}, Reservation Id: ${70000 + n}"`,
+      status === "Paid" ? fee.toFixed(2) : "0.00",
+      "Live",
+      "",
+      status,
+      `"Channel: homeaway - Guest: ""${guest}"" - Stay ${date.replace(/-/g, ".")} -> ${shiftIso(date, 3).replace(/-/g, ".")} - Payout Fee: ${gross.toFixed(2)} USD"`,
+      "",
+      status === "Paid" ? (Math.round(gross) / 100).toFixed(2) : "0.00",
+      status === "Paid" ? payout : "",
+    ].join(",");
+  };
+  const stripeLines = vrboDeposits.map((r, n) => {
+    // gross such that gross − (3.9% + 30¢) is the deposit
+    const grossCents = Math.round(((r.amount + 0.3) / 0.961) * 100);
+    return charge(
+      n,
+      shiftIso(r.date, -2),
+      grossCents / 100,
+      (grossCents - Math.round(r.amount * 100)) / 100,
+      `po_harness${n}`,
+    );
+  });
+  const recent = shiftIso(todayIso, -20);
+  stripeLines.push(charge(90, recent, 512.4, 20.28, "po_harness_missing"));
+  stripeLines.push(charge(91, shiftIso(recent, 1), 512.4, 0, "", "Failed"));
+  stripeLines.push(charge(92, shiftIso(todayIso, -1), 288.1, 11.54, ""));
+  const stripeCsv =
+    [
+      "id,Created date (UTC),Amount,Amount Refunded,Currency,Captured,Description,Fee,Mode,Refunded date (UTC),Status,Customer Description,Disputed Amount,Application Fee,Transfer",
+      ...stripeLines.reverse(),
+    ].join("\n") + "\n";
+  writeFileSync(join(config.dataDir, "sample-stripe-payments.csv"), stripeCsv);
+  // The older half already imported, so lists show fees linked to their deposits ("↳") and the file shows both
+  // "Added" and "To add" payouts.
+  const stripeImport = await import("./services/stripe-import.ts");
+  await inPortfolio(1, async () => {
+    const preview = stripeImport.previewStripe(db, { text: stripeCsv, property: property.id });
+    const ready = preview.payouts.filter((x) => x.status === "ready"); // newest first
+    const older = ready.slice(Math.ceil(ready.length / 2)).map((x) => x.payout_id!);
+    if (older.length) stripeImport.commitStripe(db, admin, { text: stripeCsv, property: property.id, payouts: older });
+  });
+
+  // Airbnb's earnings export for the host-fee import (sampleAirbnbTransactionsCsv)
+  const airbnbCsv = sampleAirbnbTransactionsCsv(
+    data.rows.filter((r) => r.vendor === "Airbnb" && r.date <= todayIso).slice(-10),
+    todayIso,
+  );
+  writeFileSync(join(config.dataDir, "sample-airbnb-transactions.csv"), "﻿" + airbnbCsv);
+  const airbnbImport = await import("./services/airbnb-import.ts");
+  await inPortfolio(1, async () => {
+    const preview = airbnbImport.previewAirbnb(db, { text: airbnbCsv, property: property.id });
+    const ready = preview.payouts.filter((x) => x.status === "ready"); // newest first
+    const older = ready.slice(Math.ceil(ready.length / 2)).map((x) => x.payout_id!);
+    if (older.length) airbnbImport.commitAirbnb(db, admin, { text: airbnbCsv, property: property.id, payouts: older });
+  });
+
   // An updated Airbnb export with one new reservation, for trying "Import .ics file" on the Calendar page.
   const lastStay = data.stays.at(-1)!;
   const newStart = new Date(Date.parse(`${lastStay.end}T00:00:00Z`) + 4 * 86_400_000).toISOString().slice(0, 10);
@@ -1039,6 +1154,8 @@ async function reset() {
     receipts: receipts.length,
     sample_csv: join(config.dataDir, "sample-bank-export.csv"),
     sample_brokerage_csv: join(config.dataDir, "sample-brokerage-export.csv"),
+    sample_stripe_csv: join(config.dataDir, "sample-stripe-payments.csv"),
+    sample_airbnb_transactions_csv: join(config.dataDir, "sample-airbnb-transactions.csv"),
     sample_ics: join(config.dataDir, "sample-airbnb.ics"),
     sample_reservations_csv: join(config.dataDir, "sample-airbnb-reservations.csv"),
     seeded_for: today.toISOString().slice(0, 10),

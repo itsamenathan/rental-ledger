@@ -5,6 +5,7 @@ import { api, qs } from "../api.ts";
 import { money, THIS_YEAR } from "../format.ts";
 import { useApi, usePersistentState, useSession, useToast, useScopedPath, useProperty } from "../hooks.ts";
 import { YearSelect } from "../lib.tsx";
+import HelpLink from "../components/HelpLink.tsx";
 
 interface Line {
   category_id: number;
@@ -65,7 +66,9 @@ export default function Reports() {
   return (
     <div className="page report">
       <header className="page-head no-print">
-        <h1>Tax report</h1>
+        <h1>
+          Tax report <HelpLink topic="taxes" />
+        </h1>
         <div className="head-actions">
           <YearSelect value={year} onChange={setYear} />
           <button className="btn" onClick={() => window.print()}>

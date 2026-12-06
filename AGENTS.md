@@ -96,7 +96,7 @@ release. Add a tool name to select part of the graph. For example, run
   portfolio and starts over at `/`.
 - In the app every page lives under `/<property slug>/…` inside the portfolio (`/all/…` for Overview, Month, Categories,
   Recurring, To do, Transactions, Files; `ALL_PAGES` in `src/scope.ts`), e.g. `/alexs-portfolio/harbor-view/occupancy`.
-  Property slugs are unique per portfolio, made like portfolio slugs, never `all`/`settings`/`p` or a bare number (a number
+  Property slugs are unique per portfolio, made like portfolio slugs, never `all`/`settings`/`help`/`p` or a bare number (a number
   is an old id: `/p/<id>/…` and `/<id>/…` redirect to the slug). `useProperty().key` stays the id (or "all") for
   `qs`, the picker and storage; `.segment` is what goes in the URL. Build links with `useScopedPath()` (another property's page, e.g. a To do row's:
   `usePropertyPath()(propertyId, to)`, never the id in the URL) and send `useProperty().qs`
@@ -165,6 +165,35 @@ release. Add a tool name to select part of the graph. For example, run
   asks with `useConfirm()` (the app's dialog, `ConfirmProvider` in lib.tsx; focus on Cancel when `danger`), never
   `window.confirm`. Folding sections use `<details>`/`<summary>` (shared triangle marker, drawn in index.css; never a typed ▸/▾, which is tiny) or a
   `.section-toggle` button with a `.fold-mark`.
+- Payout fees (`server/services/payout-fees.ts`, shared by `stripe-import.ts` for Stripe's payments export and
+  `airbnb-import.ts` for Airbnb's earnings export; the Import page switches to `PayoutFeeImport` when
+  `feeExportKind` in `src/fee-exports.ts` recognises the header): deposits are booked net (they match the bank) and
+  are never changed, because manager reconciliation, the bank-CSV duplicate check and state tax match deposits by
+  exact amount. Each payout (Stripe `Transfer` po_…, dated by its last charge; Airbnb `Reference code` M-…, dated by
+  the payout row, with the reservation/adjustment rows under it) that matches an unclaimed income row (no live fee rows linked to it yet) with
+  exactly its net amount (±35 days) gets two rows on the deposit's date: the fees as an expense (default Commissions, subcategory
+  "Stripe"/"Airbnb") and the same amount back as income ("Stripe fees"/"Airbnb fees"), `source` = "stripe"/"airbnb"
+  (`FEE_SOURCES` in `fee-sources.ts`, mirrored in month-view.ts), external ids `<source>:<payout>:fee`/`:gross`, and
+  `linked_to` = the deposit. `transactions.linked_to` is a general "belongs with" link: lists and the single-entry
+  read add `links` (parent / child / sibling, with `source`; live entries only, `linksFor` in ledger.ts). In date
+  order the Month and Transactions lists move a fee and its add-back under their deposit (`nestLinked`), each with a
+  plain-words line (`linkSummary`: "Guest paid … by card; Stripe kept …", "Earned …; Airbnb kept …"); the edit dialog
+  shows the payout's breakdown (`LinkedPanel`, from `feePayout` in month-view.ts) above Delete/Save, each line opening
+  that entry. Anything that matches entries by amount filters them out with `notFeeImport` (manager `ledgerRows`, bank
+  CSV `findMatches`, recurring, and the fee imports' own deposit matching). Stripe refunds and disputes are warnings
+  only (the export doesn't say which payout they hit); Stripe's `Fee` already includes `Application Fee` (the booking
+  platform's share). Airbnb: fees = Service fee + Fast pay fee, gross = Paid out + fees (resolution adjustments are
+  already in the deposit, noted only), remitted tax is left out, and a payout whose "arriving by" date hasn't passed
+  is pending and can only match a deposit dated on or after the payout. A fee and its add-back are deleted and
+  restored together (`feePartner` in ledger.ts); re-adding a deleted payout frees the old rows' external ids, and those
+  rows can't be restored beside the new pair. Header tests live in `fee-export-headers.ts`, shared with the app. The
+  first import into a fee subcategory with no receipt rule of its own sets it to "never" (the
+  export is the record; `receipt_rule_set` in the result).
+- Help (`src/pages/Help.tsx`, `/help` in the portfolio, in the sidebar under Settings): one folding section per
+  feature, opened by `#<id>`; pages put `HelpLink topic=…` (a "?") after their title. When a feature changes how it
+  works or which file it reads, update its section in the same change. Outside services are linked by their generic
+  pages (e.g. dashboard.stripe.com/payments, airbnb.com/earnings), never a URL with someone's account id: the repo
+  is public.
 - Recurring-bill detection (`server/services/recurring.ts`) is computed from history on each request; the only stored
   state is user feedback in `recurring_dismissals` (month = '' means stop tracking the series). Tests in
   `server/recurring.test.ts` pin the rules with a fixed `today`.
@@ -324,7 +353,12 @@ entry, plus last month's manager invoice with lines to add and three "billed aga
   (the portfolio switcher shows), and `admin@` runs the server (Settings → Server, and a read-only look into Jordan's).
 - `scripts/harness info` prints the URL, a write and a read API key (`Authorization: Bearer …`), an admin session
   cookie for curl, `data/sample-bank-export.csv` for trying CSV import, `data/sample-brokerage-export.csv` (a
-  Fidelity-style cash account: Airbnb deposits among money market reinvestment/dividend pairs) for trying skip rules, `data/sample-airbnb.ics` (one new
+  Fidelity-style cash account: Airbnb deposits among money market reinvestment/dividend pairs) for trying skip rules,
+  `data/sample-stripe-payments.csv` (Stripe payments export for Harbor View's VRBO deposits, plus one payout with no
+  deposit and one not paid out yet; the older half is already imported, so those deposits show their linked Stripe
+  fee and add-back) for the Stripe fee import, `data/sample-airbnb-transactions.csv` (Airbnb earnings export for
+  Harbor View's Airbnb deposits, one with a resolution adjustment, one with no deposit and one on its way; older half
+  imported) for the Airbnb fee import, `data/sample-airbnb.ics` (one new
   reservation) for trying "Import .ics file" on the Calendar page, and `data/sample-airbnb-reservations.csv` for
   "Import reservations CSV" (Settings → property). Harbor View also has saved owner statements for the last two ended
   quarters (plus the month after), a direct booking across their boundary, the earlier quarter paid and the later one

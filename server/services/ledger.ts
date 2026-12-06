@@ -30,6 +30,7 @@ import {
   transactions,
   users,
 } from "../db/schema.ts";
+import { isFeeSource } from "./fee-sources.ts";
 import {
   AppError,
   audit,
@@ -540,6 +541,7 @@ function selectTx(db: DB) {
       review_note: transactions.reviewNote,
       source: transactions.source,
       external_id: transactions.externalId,
+      linked_to: transactions.linkedTo,
       attachment_count: attachmentCount,
       created_at: transactions.createdAt,
       created_by: createdByUser.email,
@@ -742,14 +744,68 @@ export function listTransactions(db: DB, raw: unknown) {
         )
       : [],
   );
+  const linked = linksFor(db, items);
   return {
-    items: items.map((i) => ({ ...i, needs_receipt: missing.has(i.id) })),
+    items: items.map((i) => ({ ...i, needs_receipt: missing.has(i.id), links: linked.get(i.id) ?? [] })),
     total: agg.total,
     totals: { net: agg.net / 100, income: agg.income / 100, expense: agg.expense / 100 },
     ...(q.counts ? { counts: transactionCounts(db, q) } : {}),
     limit: q.limit,
     offset: q.offset,
   };
+}
+
+export interface TxLink {
+  id: number;
+  date: string;
+  amount: number;
+  category: string;
+  subcategory: string;
+  vendor: string;
+  description: string;
+  /** e.g. "stripe" for the Stripe import's fee and add-back */
+  source: string;
+  /** parent: the entry this one belongs with; child: one that belongs with this; sibling: another child of its parent */
+  relation: "parent" | "child" | "sibling";
+}
+
+/**
+ * The live entries linked to each of these (`linked_to`: e.g. a Stripe fee and its add-back point at their deposit),
+ * so a deposit shows its fees and a fee shows its deposit and the add-back.
+ */
+export function linksFor(db: DB, items: { id: number; linked_to: number | null }[]): Map<number, TxLink[]> {
+  const out = new Map<number, TxLink[]>();
+  const roots = [...new Set(items.map((i) => i.linked_to ?? i.id))];
+  if (!roots.length) return out;
+  const members = db
+    .select({
+      id: t.id,
+      linked_to: t.linkedTo,
+      date: t.date,
+      amount: sql<number>`${t.amountCents} / 100.0`,
+      category: categories.name,
+      subcategory: t.subcategory,
+      vendor: t.vendor,
+      description: t.description,
+      source: t.source,
+    })
+    .from(t)
+    .innerJoin(categories, eq(categories.id, t.categoryId))
+    .where(and(isNull(t.deletedAt), txInPortfolio(db), or(inArray(t.id, roots), inArray(t.linkedTo, roots))))
+    .orderBy(t.id)
+    .all();
+  for (const i of items) {
+    const root = i.linked_to ?? i.id;
+    const links = members
+      .filter((m) => m.id !== i.id && (m.id === root || m.linked_to === root))
+      .map(({ linked_to: _l, ...m }) => ({
+        ...m,
+        relation: (m.id === root ? "parent" : i.linked_to == null ? "child" : "sibling") as TxLink["relation"],
+      }));
+    // an entry with no link either way has none; one whose parent is gone keeps its siblings
+    if (links.length) out.set(i.id, links);
+  }
+  return out;
 }
 
 /**
@@ -940,25 +996,72 @@ export function updateTransaction(db: DB, actor: Actor, id: number, raw: unknown
   });
 }
 
-export function deleteTransaction(db: DB, actor: Actor, id: number, expectedUpdatedAt?: string | null) {
-  requireWrite(actor);
-  const before = getTransaction(db, id);
-  assertUnchanged(before, expectedUpdatedAt);
-  db.update(t).set({ deletedAt: nowIso, updatedBy: actor.user.id }).where(eq(t.id, id)).run();
-  audit(db, actor, "delete", "transaction", id, before);
-  return { id, deleted: true };
+/**
+ * The other half of a payout-fee pair (`payout-fees.ts`: the fee expense and its income add-back), live or deleted.
+ * The two are deleted and restored together, so a payout never counts only one of them.
+ */
+function feePartner(db: DB, id: number, deleted: boolean) {
+  const row = db
+    .select({ source: t.source, ext: t.externalId, linkedTo: t.linkedTo })
+    .from(t)
+    .where(and(eq(t.id, id), txInPortfolio(db)))
+    .get();
+  if (!row?.ext || !isFeeSource(row.source)) return undefined;
+  const m = /^(.*):(fee|gross)$/.exec(row.ext);
+  if (!m) return undefined;
+  return db
+    .select({ id: t.id })
+    .from(t)
+    .where(
+      and(
+        eq(t.externalId, `${m[1]}:${m[2] === "fee" ? "gross" : "fee"}`),
+        deleted ? isNotNull(t.deletedAt) : isNull(t.deletedAt),
+        txInPortfolio(db),
+      ),
+    )
+    .get()?.id;
 }
 
+export function deleteTransaction(db: DB, actor: Actor, id: number, expectedUpdatedAt?: string | null) {
+  requireWrite(actor);
+  return tx(db, () => {
+    const before = getTransaction(db, id);
+    assertUnchanged(before, expectedUpdatedAt);
+    const partner = feePartner(db, id, false);
+    for (const [rowId, row] of [
+      [id, before],
+      ...(partner ? ([[partner, getTransaction(db, partner)]] as const) : []),
+    ] as const) {
+      db.update(t).set({ deletedAt: nowIso, updatedBy: actor.user.id }).where(eq(t.id, rowId)).run();
+      audit(db, actor, "delete", "transaction", rowId, row);
+    }
+    return { id, deleted: true, ...(partner ? { partner_id: partner } : {}) };
+  });
+}
+
+/** Restoring an entry that is already live does nothing (e.g. undoing the delete of a fee pair's second half). */
 export function restoreTransaction(db: DB, actor: Actor, id: number) {
   requireWrite(actor);
-  const r = db
-    .update(t)
-    .set({ deletedAt: null, updatedBy: actor.user.id })
-    .where(and(eq(t.id, id), isNotNull(t.deletedAt), txInPortfolio(db)))
-    .run();
-  if (!r.changes) throw notFound(`Deleted transaction ${id}`);
-  audit(db, actor, "restore", "transaction", id);
-  return getTransaction(db, id);
+  return tx(db, () => {
+    const row = db
+      .select({ deletedAt: t.deletedAt, source: t.source, ext: t.externalId })
+      .from(t)
+      .where(and(eq(t.id, id), txInPortfolio(db)))
+      .get();
+    if (!row) throw notFound(`Deleted transaction ${id}`);
+    if (row.deletedAt == null) return getTransaction(db, id);
+    // Adding a payout's fees again frees the old rows' external ids (`commitPayoutFees`): new rows replaced them.
+    if (isFeeSource(row.source) && !row.ext)
+      throw badRequest(
+        "This fee entry was replaced when its payout was imported again, so restoring it would count the fee twice.",
+      );
+    const partner = feePartner(db, id, true);
+    for (const rowId of [id, ...(partner ? [partner] : [])]) {
+      db.update(t).set({ deletedAt: null, updatedBy: actor.user.id }).where(eq(t.id, rowId)).run();
+      audit(db, actor, "restore", "transaction", rowId);
+    }
+    return getTransaction(db, id);
+  });
 }
 
 // ---------- bulk ----------
@@ -1082,7 +1185,17 @@ export function bulkUpdate(db: DB, actor: Actor, raw: unknown) {
 
 export function bulkDelete(db: DB, actor: Actor, ids: number[]) {
   requireWrite(actor);
-  return tx(db, () => ({ deleted: ids.map((id) => deleteTransaction(db, actor, id).id) }));
+  return tx(db, () => {
+    // A fee pair goes together: its other half may be on the list too.
+    const gone = new Set<number>();
+    for (const id of ids) {
+      if (gone.has(id)) continue;
+      const r = deleteTransaction(db, actor, id);
+      gone.add(id);
+      if (r.partner_id) gone.add(r.partner_id);
+    }
+    return { deleted: [...gone] };
+  });
 }
 
 // ---------- autocomplete ----------
