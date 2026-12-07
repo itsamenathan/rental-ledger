@@ -3155,6 +3155,104 @@ details[open] > summary::before,
   width: 100%;
   font-weight: 600;
 }
+/* the shell's "you are here" (PropertySwitcher): portfolio over property, a button when there's something to switch */
+.scope-switcher {
+  position: relative;
+}
+.scope-current {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 0.5rem;
+  align-items: center;
+  width: 100%;
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+.scope-button {
+  cursor: pointer;
+}
+.scope-button:hover,
+.scope-button[aria-expanded="true"] {
+  background: var(--surface-2);
+}
+.scope-portfolio {
+  grid-column: 1;
+  font-size: var(--text-xs);
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scope-property {
+  grid-column: 1;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* the same drawn chevron as a select's, pointing down; up while open */
+.scope-chevron {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  width: 0.45rem;
+  height: 0.45rem;
+  border-right: 2px solid var(--text-2);
+  border-bottom: 2px solid var(--text-2);
+  transform: translateY(-25%) rotate(45deg);
+}
+.scope-button[aria-expanded="true"] .scope-chevron {
+  transform: translateY(25%) rotate(-135deg);
+}
+.scope-pop {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  width: max(100%, 18rem);
+  max-width: calc(100vw - 2rem);
+  max-height: min(70vh, 28rem);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 0.3rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+}
+.scope-pop-title {
+  padding: 0.45rem 0.65rem 0.25rem;
+  font-size: var(--text-xs);
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.scope-pop-sep {
+  margin: 0.3rem 0;
+  border-top: 1px solid var(--border);
+}
+.menu-item.scope-item {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 1rem;
+}
+.menu-item.scope-item[aria-checked="true"] {
+  font-weight: 600;
+}
+.scope-check {
+  width: 1rem;
+  color: var(--accent);
+}
 .sidebar-switcher {
   margin: 0 0 0.75rem;
 }
@@ -5588,6 +5686,114 @@ table.conflict thead th {
 .table-card > h2 {
   padding: 1rem 1rem 0;
 }
+/* "What can each role do?" on Who has access and Server → Logins */
+.role-guide {
+  margin: 0 0 0.75rem;
+  font-size: var(--text-sm);
+}
+.role-guide summary {
+  color: var(--text-2);
+}
+.role-guide dl {
+  margin: 0.5rem 0 0;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.4rem 1rem;
+  max-width: 75ch;
+}
+.role-guide dt {
+  font-weight: 650;
+}
+.role-guide dd {
+  margin: 0;
+  color: var(--text-2);
+}
+/* Server → Logins: one line per login (who | where | Manage), and its Manage dialog */
+.login-list {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+.login-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  padding: 0.7rem 0;
+  border-top: 1px solid var(--border);
+}
+.login-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  overflow-wrap: anywhere;
+}
+.login-name strong {
+  font-weight: 600;
+}
+.login-who .muted {
+  overflow-wrap: anywhere;
+}
+.login-where {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+.login-meta {
+  margin-top: 0;
+}
+.modal-h3 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 1rem;
+}
+.login-access {
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.login-access li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.45rem 0.6rem 0.45rem 0.8rem;
+}
+.login-access li + li {
+  border-top: 1px solid var(--border);
+}
+.login-access select {
+  width: auto;
+}
+.login-footer {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+@media (max-width: 640px) {
+  .role-guide dl {
+    grid-template-columns: 1fr;
+    gap: 0.15rem;
+  }
+  .role-guide dd {
+    margin-bottom: 0.4rem;
+  }
+  /* who, then where, with Manage beside who */
+  .login-list li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .login-list .login-where {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .login-list li > .btn {
+    grid-row: 1;
+    grid-column: 2;
+  }
+}
+
 .card-pad-x {
   padding-left: 1rem;
   padding-right: 1rem;

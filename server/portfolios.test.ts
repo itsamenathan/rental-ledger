@@ -817,6 +817,125 @@ describe("roles, the server's administrator and invites", () => {
     expect(joined.map((j) => j.portfolioId)).toEqual([2]);
   });
 
+  it("lets the server's administrator change a login's role anywhere and delete a login, keeping its history", async () => {
+    const root = await loginAs("root@example.com", "root password 1");
+    const made = await call(
+      "POST",
+      "/api/admin/users",
+      { email: "Gone@example.com", password: "gone password 1", role: "viewer", portfolio_id: 2 },
+      root,
+    );
+    expect(made.status).toBe(201);
+    const goneId = JSON.parse(made.text).id as number;
+    // a portfolio admin who doesn't run the server can't use either
+    expect(
+      (await call("PATCH", `/api/admin/users/${goneId}/membership`, { portfolio_id: 2, role: "admin" })).status,
+    ).toBe(403);
+    expect((await call("DELETE", `/api/admin/users/${goneId}`)).status).toBe(403);
+
+    // a role in a portfolio root only looks into, audited there
+    const role = await call(
+      "PATCH",
+      `/api/admin/users/${goneId}/membership`,
+      { portfolio_id: 2, role: "member" },
+      root,
+    );
+    expect(role.status).toBe(200);
+    expect(JSON.parse(role.text).portfolios).toEqual([
+      { slug: "canaryslug", name: "Canary portfolio", role: "member" },
+    ]);
+    const changed = db
+      .select()
+      .from(schema.auditLog)
+      .where(and(eq(schema.auditLog.entity, "membership"), eq(schema.auditLog.action, "update")))
+      .all()
+      .filter((r) => r.entityId === goneId);
+    expect(changed.map((r) => r.portfolioId)).toEqual([2]);
+
+    // what they made keeps their name after the login is deleted
+    const gone = await loginAs("gone@example.com", "gone password 1");
+    const actor: Actor = { user: auth.getUser(db, goneId), apiKeyId: null, canWrite: true, via: "web" };
+    const entry = inPortfolio(2, () =>
+      ledger.createTransaction(
+        db,
+        { ...actor, user: { ...actor.user, role: "member" } },
+        {
+          property_id: B.property,
+          date: "2026-03-22",
+          amount: -12,
+          category: B.category,
+          vendor: "GoneVendor",
+        },
+      ),
+    );
+    await inPortfolio(2, () =>
+      uploads.stageUpload(db, actor, {
+        filename: "gone.pdf",
+        contentType: "application/pdf",
+        data: new TextEncoder().encode("%PDF-1.4\n% gone's unsaved upload\n%%EOF\n"),
+      }),
+    );
+
+    expect((await call("DELETE", "/api/admin/users/1", undefined, root)).status).toBe(400); // not yourself
+    // a portfolio's last admin stays: neither demoted nor deleted
+    const solo = JSON.parse(
+      (await call("POST", "/api/admin/portfolios", { name: "Solo portfolio", join: false }, root)).text,
+    ) as { id: number };
+    const soloAdmin = JSON.parse(
+      (
+        await call(
+          "POST",
+          "/api/admin/users",
+          { email: "solo@example.com", password: "solo password 1", role: "admin", portfolio_id: solo.id },
+          root,
+        )
+      ).text,
+    ) as { id: number };
+    const demote = await call(
+      "PATCH",
+      `/api/admin/users/${soloAdmin.id}/membership`,
+      { portfolio_id: solo.id, role: "member" },
+      root,
+    );
+    expect(demote.status).toBe(400);
+    const alone = await call("DELETE", `/api/admin/users/${soloAdmin.id}`, undefined, root);
+    expect(alone.status).toBe(400);
+    expect(alone.text).toMatch(/only admin of Solo portfolio/);
+    await call("PATCH", `/api/admin/portfolios/${solo.id}`, { archived: true }, root);
+
+    expect((await call("DELETE", `/api/admin/users/${goneId}`, undefined, root)).status).toBe(200);
+    expect(JSON.parse((await call("GET", "/api/auth/me", undefined, gone)).text).user).toBeNull(); // signed out
+    const signIn = await app.request("/api/auth/login", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "gone@example.com", password: "gone password 1" }),
+    });
+    expect(signIn.status).toBe(401);
+    expect(db.select().from(schema.memberships).where(eq(schema.memberships.userId, goneId)).all()).toEqual([]);
+    expect(db.select().from(schema.pendingUploads).where(eq(schema.pendingUploads.createdBy, goneId)).all()).toEqual(
+      [],
+    );
+    const row = db.select().from(schema.users).where(eq(schema.users.id, goneId)).get()!;
+    expect([row.email, row.passwordHash, !!row.deletedAt]).toEqual(["gone@example.com", null, true]);
+    const kept = db.select().from(schema.transactions).where(eq(schema.transactions.id, entry.id)).get()!;
+    expect(kept.createdBy).toBe(goneId);
+    expect(
+      JSON.parse((await call("GET", "/api/admin/users", undefined, root)).text).map((u: { id: number }) => u.id),
+    ).not.toContain(goneId);
+    expect((await call("DELETE", `/api/admin/users/${goneId}`, undefined, root)).status).toBe(404);
+    expect((await call("PATCH", `/api/admin/users/${goneId}`, { name: "x" }, root)).status).toBe(404);
+
+    // the email is free again, for a new login
+    const again = await call(
+      "POST",
+      "/api/admin/users",
+      { email: "gone@example.com", password: "gone password 2", role: "viewer", portfolio_id: 2 },
+      root,
+    );
+    expect(again.status).toBe(201);
+    expect(JSON.parse(again.text).id).not.toBe(goneId);
+  });
+
   it("keeps the server's own activity on the Server pages, out of every portfolio's log", async () => {
     expect((await call("GET", "/api/admin/audit")).status).toBe(403);
     const root = await loginAs("root@example.com", "root password 1");

@@ -40,10 +40,11 @@ const HELP_SECTIONS: Section[] = [
       <>
         <p>
           A <strong>portfolio</strong> is one person's or household's rentals. Each <strong>property</strong> in it
-          keeps its own books: entries, occupancy, calendar, tax year and manager paperwork. The picker at the top of
-          the sidebar switches property, or shows <strong>All properties</strong> added together (Overview, Month,
-          Categories, Recurring, To do, Transactions and Files). If you can open other portfolios, they're listed in the
-          same picker.
+          keeps its own books: entries, occupancy, calendar, tax year and manager paperwork. The box at the top of the
+          sidebar always shows where you are: the portfolio's name above the property's. Click it to pick another
+          property, or <strong>All properties</strong> added together (Overview, Month, Categories, Recurring, To do,
+          Transactions and Files). If you can open other portfolios, they're listed under{" "}
+          <strong>Switch portfolio</strong> in the same menu; switching keeps the page you're on where it can.
         </p>
         <p>
           Start with <Link to="/settings/properties">Settings → Properties</Link> (one per rental) and{" "}
@@ -375,6 +376,16 @@ const HELP_SECTIONS: Section[] = [
         <p>
           <Link to="/settings/people">Who has access</Link>: invite people by link (valid 7 days) as admin, member (can
           edit) or viewer (read only). A portfolio always keeps at least one admin.
+        </p>
+        <p>
+          Admins can do everything members can, plus decide who has access (invites, roles, removing people), rename the
+          portfolio, and delete or merge categories. "What can each role do?" on that page spells it out.
+        </p>
+        <p>
+          The server's administrator (whoever runs this server, not a portfolio role) manages every login under Settings
+          → Server → Logins: passwords, disabling, a login's role in each of its portfolios, and deleting a login. A
+          deleted login can't sign in and leaves every portfolio; entries and history keep its name, and its email can
+          be used for a new login.
         </p>
         <p>
           <Link to="/settings/api-keys">API keys & agents</Link>: keys for scripts or an AI assistant (MCP). A key

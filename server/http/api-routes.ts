@@ -671,3 +671,9 @@ api.get("/admin/audit", (c) =>
 api.patch("/admin/users/:id", async (c) =>
   c.json(await portfolios.updateLogin(getDb(), browserOnly(c), id(c), await body(c))),
 );
+/** The login's role in one of its portfolios (`portfolio_id`), whatever the administrator's own role there. */
+api.patch("/admin/users/:id/membership", async (c) =>
+  c.json(portfolios.setLoginRole(getDb(), browserOnly(c), id(c), await body(c))),
+);
+/** Delete a login: it loses every portfolio and every way in; history keeps its name. Can't be undone. */
+api.delete("/admin/users/:id", async (c) => c.json(await portfolios.deleteLogin(getDb(), browserOnly(c), id(c))));

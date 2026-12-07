@@ -77,7 +77,11 @@ release. Add a tool name to select part of the graph. For example, run
   0017 leaves existing properties' slugs empty and `fillSlugs` (`server/db.ts`, after every migrate) fills them. A page whose first
   segment is reserved (old links like `/transactions` or `/p/<id>/…`, the installed app's start) goes to the last
   portfolio used (`portfolio-last`), or the only one; a portfolio the login can't open goes to the start of one it can;
-  `/invite/<token>` renders outside any portfolio. Per-portfolio localStorage keys use `portfolioKey()`. Outbox
+  `/invite/<token>` renders outside any portfolio. Server → Logins (`ServerLogins`) sets a login's role in any of its
+  portfolios (`setLoginRole`, audited there) and deletes logins (`deleteLogin`): the row stays with `users.deleted_at`
+  (history and `created_by` keep naming it), memberships/sessions/password/SSO go, keys are revoked, pending uploads
+  released; the email unique index skips deleted rows, and every login lookup filters `deleted_at IS NULL`. Role
+  wording lives once in `RoleGuide` (Portfolios.tsx). Per-portfolio localStorage keys use `portfolioKey()`. Outbox
   entries carry their portfolio's `portfolio_id` (not the slug, which can change) and replay into it, older ones into
   portfolio 1 (`setOutboxPortfolios`); the service worker caches `auth/me`/`overview`/`suggestions`
   per `?portfolio=`. Words: the UI says **portfolio** for several properties together ("Other portfolios", "All
@@ -90,8 +94,12 @@ release. Add a tool name to select part of the graph. For example, run
   `server/services/portfolio-export.ts`, the people's own copy since a backup holds everyone) and Server (instance admin only, `/settings/server/*`: All portfolios, Logins, Backup &
   restore, Server activity = `GET /api/admin/audit`). Put a new page in the group whose scope it changes; the
   portfolio pages are in `src/pages/Portfolios.tsx`. Change history labels access entries in plain words
-  (`describeAccess` in Settings.tsx). The shell's one picker (`PropertySwitcher`) lists this portfolio's properties
-  and, under "Other portfolios", the login's other portfolios. A refusal because the caller has no access to this
+  (`describeAccess` in Settings.tsx). The shell's `PropertySwitcher` is one "you are here" box that always shows
+  the portfolio's name over the property's (or All properties); when there's anything to switch it's a button opening a
+  menu: "Properties in <portfolio>" (+ All properties with several) and "Switch portfolio" (the login's other
+  portfolios with their property counts, from `property_count` in `auth/me`'s portfolios; a full page load into the
+  same settings/help page, else that page's `/all/…` view, never a property remembered from this one:
+  `pathInOtherPortfolio`). A refusal because the caller has no access to this
   portfolio carries `details.code = "no_access"`; `api()` then fires `PORTFOLIO_LOST_EVENT` and the app forgets the
   portfolio and starts over at `/`.
 - In the app every page lives under `/<property slug>/…` inside the portfolio (`/all/…` for Overview, Month, Categories,
@@ -100,7 +108,7 @@ release. Add a tool name to select part of the graph. For example, run
   is an old id: `/p/<id>/…` and `/<id>/…` redirect to the slug). `useProperty().key` stays the id (or "all") for
   `qs`, the picker and storage; `.segment` is what goes in the URL. Build links with `useScopedPath()` (another property's page, e.g. a To do row's:
   `usePropertyPath()(propertyId, to)`, never the id in the URL) and send `useProperty().qs`
-  on API calls; the shell's `PropertySwitcher` is the only property picker (hidden with one active property). Old
+  on API calls; the shell's `PropertySwitcher` is the only property picker. Old
   URLs redirect to the last property used. `/settings` is the login's and the portfolio's (Account, Preferences,
   People, Server…); `/<property slug>/settings` is the property's own.
 - Possibly depreciable flag (`possible_depreciation` + `depreciation_note` on an expense, `docs/depreciation.md`): a reminder
