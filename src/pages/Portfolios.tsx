@@ -10,6 +10,7 @@ import { useApi, useConfirm, useSession, useToast } from "../hooks.ts";
 import { apiUrl, forgetPortfolio, movePortfolio, openPortfolio, PORTFOLIO_SLUG } from "../portfolio.ts";
 import { fmtDate } from "../format.ts";
 import { Modal } from "../lib.tsx";
+import HelpLink from "../components/HelpLink.tsx";
 import { slugTyping } from "../../server/slugs.ts";
 
 const ROLE_LABEL: Record<Role, string> = {
@@ -343,7 +344,7 @@ export function PortfolioGeneral() {
               {instanceAdmin && ". Bookmarks and links to the old address stop working when it changes"}.
             </p>
             <button
-              className="btn"
+              className="btn primary"
               disabled={!name.trim() || (name.trim() === portfolio.name && slug === portfolio.slug)}
             >
               Save
@@ -358,7 +359,7 @@ export function PortfolioGeneral() {
             Stop having access to {portfolio.name}. Nothing in it changes.
             {user.role === "admin" && " If you're the only admin, make someone else an admin first."}
           </p>
-          <button className="btn danger" onClick={() => void leave()}>
+          <button className="btn danger-outline" onClick={() => void leave()}>
             Leave {portfolio.name}
           </button>
         </section>
@@ -372,7 +373,9 @@ export function DownloadPortfolio() {
   const { portfolio } = useSession();
   return (
     <section className="card">
-      <h2>Download everything</h2>
+      <h2>
+        Download everything <HelpLink topic="data" />
+      </h2>
       <p className="muted">
         One zip with all of {portfolio.name}: every transaction, property, category, occupancy month, owner stay and
         tax-year input as spreadsheets (CSV), plus every receipt and manager statement as files. Keep it as your own
@@ -401,7 +404,6 @@ export function People() {
   const [invite, setInvite] = useState<{ role: Role; note: string }>({ role: "member", note: "" });
   const [made, setMade] = useState<string | null>(null);
   const toast = useToast();
-  const confirm = useConfirm();
   if (!admin) return <Navigate to="/settings" replace />;
   const fail = (err: unknown) => toast({ text: (err as Error).message, kind: "error" });
 
@@ -413,20 +415,19 @@ export function People() {
       fail(err);
     }
   };
+  // Both can be undone (the server restores the role, and the API keys the removal stopped), so no question first.
   const remove = async (m: Member) => {
-    if (
-      !(await confirm({
-        title: `Remove ${m.name || m.email}?`,
-        message: `They lose access to ${portfolio.name} straight away and their API keys for it stop working. Their login and any other portfolios they're in stay.`,
-        confirm: "Remove",
-        danger: true,
-      }))
-    )
-      return;
     try {
       await api(`users/${m.id}`, { method: "DELETE" });
       void members.reload();
-      toast({ text: `${m.email} removed`, kind: "ok" });
+      toast({
+        text: `${m.name || m.email} can no longer open ${portfolio.name}`,
+        kind: "ok",
+        action: {
+          label: "Undo",
+          run: () => void api(`users/${m.id}/restore`, { method: "POST" }).then(() => members.reload(), fail),
+        },
+      });
     } catch (err) {
       fail(err);
     }
@@ -448,6 +449,14 @@ export function People() {
     try {
       await api(`invites/${i.id}`, { method: "DELETE" });
       void pending.reload();
+      toast({
+        text: "Invite link revoked",
+        kind: "ok",
+        action: {
+          label: "Undo",
+          run: () => void api(`invites/${i.id}/restore`, { method: "POST" }).then(() => pending.reload(), fail),
+        },
+      });
     } catch (err) {
       fail(err);
     }
@@ -456,7 +465,9 @@ export function People() {
   return (
     <>
       <section className="card table-card">
-        <h2>Who has access</h2>
+        <h2>
+          Who has access <HelpLink topic="sharing" />
+        </h2>
         <p className="muted card-pad-x">
           Members add and fix entries, viewers only look (good for an accountant), admins also manage who has access.
           {` Roles apply to ${portfolio.name} only; someone's password and sign-in belong to their login, which can be in other portfolios too.`}
@@ -495,7 +506,7 @@ export function People() {
                 </td>
                 <td>
                   {m.id !== user.id && (
-                    <button className="link" onClick={() => void remove(m)}>
+                    <button className="btn small danger-outline" onClick={() => void remove(m)}>
                       Remove
                     </button>
                   )}
@@ -539,7 +550,7 @@ export function People() {
             <input readOnly value={made} onFocus={(e) => e.target.select()} aria-label="Invite link" />
             <button
               type="button"
-              className="btn"
+              className="btn small"
               onClick={() => void copy(made).then((ok) => ok && toast({ text: "Copied", kind: "ok" }))}
             >
               Copy
@@ -566,8 +577,8 @@ export function People() {
                     {i.expired ? " (expired)" : ""}
                   </td>
                   <td>
-                    <button type="button" className="link" onClick={() => void revoke(i)}>
-                      Cancel
+                    <button type="button" className="btn small danger-outline" onClick={() => void revoke(i)}>
+                      Revoke
                     </button>
                   </td>
                 </tr>
@@ -694,17 +705,19 @@ export function ServerPortfolios({ standalone = false }: { standalone?: boolean 
                 </td>
                 <td>{p.members}</td>
                 <td>{p.my_role ?? "not a member"}</td>
-                <td className="row-actions">
-                  {!p.archived && (
-                    <button className="link" onClick={() => void firstAdminLink(p)}>
-                      Admin invite link
-                    </button>
-                  )}
-                  {p.slug !== PORTFOLIO_SLUG && (
-                    <button className="link" onClick={() => void archive(p)}>
-                      {p.archived ? "Unarchive" : "Archive"}
-                    </button>
-                  )}
+                <td>
+                  <div className="actions">
+                    {!p.archived && (
+                      <button className="btn small" onClick={() => void firstAdminLink(p)}>
+                        Admin invite link
+                      </button>
+                    )}
+                    {p.slug !== PORTFOLIO_SLUG && (
+                      <button className="btn small" onClick={() => void archive(p)}>
+                        {p.archived ? "Unarchive" : "Archive"}
+                      </button>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}
@@ -831,15 +844,17 @@ export function ServerLogins() {
                     ? "disabled"
                     : [u.has_password ? "password" : null, u.has_sso ? "SSO" : null].filter(Boolean).join(", ") || "—"}
                 </td>
-                <td className="row-actions">
-                  <button className="link" onClick={() => (setPw(""), setPwFor(u))}>
-                    Set password
-                  </button>
-                  {!u.instance_admin && (
-                    <button className="link" onClick={() => void patchLogin(u, { disabled: !u.disabled })}>
-                      {u.disabled ? "Enable" : "Disable"}
+                <td>
+                  <div className="actions">
+                    <button className="btn small" onClick={() => (setPw(""), setPwFor(u))}>
+                      Set password
                     </button>
-                  )}
+                    {!u.instance_admin && (
+                      <button className="btn small" onClick={() => void patchLogin(u, { disabled: !u.disabled })}>
+                        {u.disabled ? "Enable" : "Disable"}
+                      </button>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}

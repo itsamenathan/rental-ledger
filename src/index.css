@@ -24,10 +24,15 @@
   --serious: #ec835a;
   --critical: #d03b3b;
   --warn-bg: #fff6e0;
+  /* amber text and icons for "needs a look" (flagged, needs a receipt) */
+  --warn-text: #a86e00;
   --err-bg: #fdecea;
   --ok-bg: #e8f5ec;
   --shadow: 0 1px 2px rgb(0 0 0 / 5%), 0 1px 3px rgb(0 0 0 / 4%);
   --radius: 10px;
+  /* the type scale: body text is 1rem (15px), and small text is one of these two, nothing in between */
+  --text-sm: 0.85rem;
+  --text-xs: 0.75rem;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 15px;
   line-height: 1.45;
@@ -59,6 +64,7 @@
     --series-other: #5e5d59;
     --grid: #2a2a28;
     --warn-bg: #3a2f12;
+    --warn-text: #d99a2b;
     --err-bg: #3b1a18;
     --ok-bg: #16301f;
     --shadow: none;
@@ -86,6 +92,7 @@
   --series-other: #5e5d59;
   --grid: #2a2a28;
   --warn-bg: #3a2f12;
+  --warn-text: #d99a2b;
   --err-bg: #3b1a18;
   --ok-bg: #16301f;
   --shadow: none;
@@ -121,6 +128,13 @@ h3 {
 }
 a {
   color: var(--accent);
+}
+/* a name in a table that opens it reads as the row's title, not as a sentence's link */
+td > a:not(.btn) {
+  text-decoration: none;
+}
+td > a:not(.btn):hover {
+  text-decoration: underline;
 }
 code,
 pre {
@@ -195,7 +209,7 @@ pre {
   background: var(--warning);
   color: #1a1a19;
   border-radius: 999px;
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   font-weight: 700;
   padding: 0 0.45rem;
   min-width: 1.4rem;
@@ -210,7 +224,7 @@ pre {
   gap: 0.5rem;
 }
 .who {
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -242,6 +256,20 @@ pre {
   justify-content: space-between;
   gap: 1rem;
   flex-wrap: wrap;
+}
+/* a row's or card's own buttons, side by side (in a table cell: wrap them in this, never make the td flex) */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+/* one or two sentences under a page's title saying what the page is for */
+.page-intro {
+  margin: -0.5rem 0 0;
+  max-width: 75ch;
+  color: var(--muted);
+  font-size: var(--text-sm);
 }
 .head-actions {
   display: flex;
@@ -281,7 +309,7 @@ pre {
     flex-direction: column;
     align-items: center;
     gap: 2px;
-    font-size: 0.68rem;
+    font-size: var(--text-xs);
     color: var(--muted);
     text-decoration: none;
     min-width: 56px;
@@ -291,7 +319,7 @@ pre {
     background: none;
     border: 0;
     font: inherit;
-    font-size: 0.68rem;
+    font-size: var(--text-xs);
     cursor: pointer;
   }
   .bottom-nav a.active,
@@ -392,7 +420,7 @@ pre {
   color: var(--muted);
 }
 .small {
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
 }
 .empty {
   text-align: center;
@@ -400,7 +428,7 @@ pre {
   padding: 2rem;
 }
 .meta {
-  font-size: 0.78rem;
+  font-size: var(--text-xs);
   color: var(--muted);
   margin: 0.25rem 0 0;
 }
@@ -416,7 +444,7 @@ label {
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   font-weight: 550;
   color: var(--text-2);
   margin-bottom: 0.85rem;
@@ -428,7 +456,7 @@ fieldset.field {
   min-width: 0;
 }
 fieldset.field legend {
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   font-weight: 550;
   color: var(--text-2);
   padding: 0;
@@ -486,7 +514,7 @@ label.check {
 .hint {
   color: var(--muted);
   font-weight: 400;
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
   cursor: help;
 }
 .row-2,
@@ -582,7 +610,7 @@ label.check {
 .btn.small {
   min-height: 32px;
   padding: 0.25rem 0.7rem;
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
 }
 .btn.block {
   width: 100%;
@@ -622,7 +650,7 @@ label.check {
   text-decoration: underline;
 }
 .link.small {
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
 }
 .link.danger {
   color: var(--neg);
@@ -695,7 +723,7 @@ label.check {
 }
 .chip {
   font: inherit;
-  font-size: 0.88rem;
+  font-size: var(--text-sm);
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
@@ -745,7 +773,7 @@ label.check {
 }
 .badge {
   display: inline-block;
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   font-weight: 600;
   padding: 0.1rem 0.5rem;
   border-radius: 999px;
@@ -880,7 +908,7 @@ label.check {
 }
 .readonly {
   white-space: pre-wrap;
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
 }
 
 /* ---------- tiles ---------- */
@@ -907,7 +935,7 @@ label.check {
   min-width: 0;
 }
 .tile-label {
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
   color: var(--text-2);
   font-weight: 550;
 }
@@ -917,11 +945,11 @@ label.check {
   letter-spacing: -0.01em;
 }
 .tile-sub {
-  font-size: 0.78rem;
+  font-size: var(--text-xs);
   color: var(--muted);
 }
 .delta {
-  font-size: 0.78rem;
+  font-size: var(--text-xs);
   font-weight: 550;
 }
 .delta.good {
@@ -943,7 +971,7 @@ table {
 }
 th {
   text-align: left;
-  font-size: 0.78rem;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--text-2);
   padding: 0.6rem 0.75rem;
@@ -1032,7 +1060,7 @@ tr.dirty td {
   display: flex;
   gap: 1.25rem;
   flex-wrap: wrap;
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
   color: var(--text-2);
   padding: 0 0.25rem;
 }
@@ -1145,7 +1173,7 @@ tr.dirty td {
 }
 .row-btn > :first-child {
   color: var(--text-2);
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
 }
 .row-btn > :last-child {
   text-align: right;
@@ -1159,7 +1187,7 @@ tr.dirty td {
   }
   .row-btn > :first-child {
     grid-column: 1 / -1;
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
   }
   .row-btn .badge {
     display: none;
@@ -1174,7 +1202,7 @@ tr.dirty td {
 }
 .receipt-btn {
   font: inherit;
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   font-weight: 550;
   display: inline-flex;
   align-items: center;
@@ -1210,7 +1238,7 @@ tr.dirty td {
   flex-direction: column;
   gap: 0.2rem;
   min-width: 0;
-  font-size: 0.78rem;
+  font-size: var(--text-xs);
 }
 .tile-open {
   display: block;
@@ -1250,7 +1278,7 @@ tr.dirty td {
   align-items: center;
   gap: 0.15rem;
   color: var(--muted);
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
   font-weight: 650;
   letter-spacing: 0.04em;
 }
@@ -1341,7 +1369,7 @@ tr.dirty td {
 }
 .review-note {
   margin-top: 0.3rem;
-  font-size: 0.88rem;
+  font-size: var(--text-sm);
   background: var(--warn-bg);
   padding: 0.3rem 0.55rem;
   border-radius: 6px;
@@ -1366,7 +1394,7 @@ tr.dirty td {
 .legend {
   display: flex;
   gap: 1rem;
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   color: var(--text-2);
 }
 .legend span {
@@ -1421,7 +1449,7 @@ tr.dirty td {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 0.5rem 0.7rem;
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   box-shadow: 0 6px 20px rgb(0 0 0 / 15%);
   min-width: 160px;
   z-index: 3;
@@ -1466,7 +1494,7 @@ tr.dirty td {
   cursor: default;
 }
 .hbar-label {
-  font-size: 0.86rem;
+  font-size: var(--text-sm);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1483,7 +1511,7 @@ tr.dirty td {
 }
 .hbar-value {
   text-align: right;
-  font-size: 0.86rem;
+  font-size: var(--text-sm);
 }
 
 /* ---------- report ---------- */
@@ -1535,7 +1563,7 @@ tr.dirty td {
   max-width: min(18rem, calc(100vw - 4rem));
   gap: 0.35rem;
   white-space: normal;
-  font-size: 0.86rem;
+  font-size: var(--text-sm);
   color: var(--text);
 }
 .checks {
@@ -1550,7 +1578,7 @@ tr.dirty td {
   display: flex;
   gap: 0.6rem;
   align-items: flex-start;
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
 .status-icon {
   flex: none;
@@ -1559,7 +1587,7 @@ tr.dirty td {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   font-weight: 800;
   color: #fff;
   margin-top: 1px;
@@ -1651,7 +1679,7 @@ tr.dirty td {
   padding: 0.5rem 0.75rem;
   border: 1px dashed var(--warning);
   border-radius: 6px;
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   color: var(--text-2);
   text-align: center;
 }
@@ -1662,7 +1690,7 @@ tr.dirty td {
   margin: 0.9rem 0 0;
 }
 .split-key dt {
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
   color: var(--text-2);
 }
 .split-key dd {
@@ -1708,7 +1736,7 @@ tr.dirty td {
   print-color-adjust: exact;
 }
 .disclaimer {
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
   color: var(--muted);
 }
 .print-only {
@@ -1763,7 +1791,7 @@ tr.dirty td {
 .divider {
   text-align: center;
   color: var(--muted);
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   margin: 0.9rem 0;
 }
 
@@ -1774,35 +1802,10 @@ tr.dirty td {
 .strong {
   font-weight: 650;
 }
-.btn.ghost {
-  background: transparent;
-}
 .badge.info {
   background: color-mix(in srgb, var(--series-1) 14%, transparent);
   border-color: transparent;
   color: var(--series-1);
-}
-.attention .link-alert {
-  margin-bottom: 0.75rem;
-}
-.attention-list .check-item {
-  padding: 0.15rem 0;
-}
-.attention-body {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  min-width: 0;
-}
-.attention-month {
-  font-weight: 600;
-  white-space: nowrap;
-}
-.attention-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  align-items: center;
 }
 .month-table tbody tr {
   cursor: pointer;
@@ -1852,17 +1855,29 @@ tr.dirty td {
 }
 .bill {
   display: grid;
-  grid-template-columns: 1.6rem 1fr auto;
+  grid-template-columns: 1.6rem 1fr auto auto;
   gap: 0.6rem;
   align-items: center;
   padding: 0.45rem 0;
   border-top: 1px solid var(--grid);
 }
+/* a bill's buttons sit on the right, after the amount, like a To do row's */
 .bill-actions {
-  grid-column: 2 / -1;
   display: flex;
   gap: 0.4rem;
   flex-wrap: wrap;
+  justify-content: flex-end;
+}
+/* "Is it …? Link" is a sentence, so it gets its own line under the name */
+.bill-actions.bill-candidate {
+  grid-column: 2 / -1;
+  justify-content: flex-start;
+}
+@media (max-width: 640px) {
+  .bill-actions {
+    grid-column: 2 / -1;
+    justify-content: flex-start;
+  }
 }
 /* New recurring bill: pick one of its payments */
 .pick-entries {
@@ -1909,7 +1924,7 @@ tr.dirty td {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   font-weight: 800;
   background: var(--surface-2);
   color: var(--muted);
@@ -1985,7 +2000,7 @@ tr.dirty td {
 .tx-head .row-btn > span,
 .tx-head .tx-sort {
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -2056,7 +2071,7 @@ tr.dirty td {
 }
 .row-btn .tx-note {
   display: block;
-  color: #c98300;
+  color: var(--warn-text);
 }
 .tx-row .tx-meta {
   display: none;
@@ -2069,7 +2084,7 @@ tr.dirty td {
 .tx-row .tx-sub.tx-link {
   display: block;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
 }
 .tx-row .tx-sub.tx-link::before {
   content: none;
@@ -2112,7 +2127,7 @@ tr.dirty td {
 }
 .linked-panel h3 {
   margin: 0 0 0.5rem;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   font-weight: 650;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -2189,7 +2204,7 @@ tr.dirty td {
   .tx-row .tx-meta {
     display: block;
     margin-top: 0.1rem;
-    font-size: 0.78rem;
+    font-size: var(--text-xs);
   }
   .tx-row .row-btn > :last-child {
     white-space: nowrap;
@@ -2270,7 +2285,7 @@ button.act-btn {
   cursor: pointer;
 }
 .act-btn small {
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
 }
 .act-btn.idle {
   opacity: 0.4;
@@ -2290,7 +2305,7 @@ button.act-btn:hover,
 }
 .act-btn.need,
 .act-btn.flagged {
-  color: #c98300;
+  color: var(--warn-text);
 }
 .row-pop {
   position: absolute;
@@ -2468,7 +2483,7 @@ button.act-btn:hover,
 .group-title {
   display: flex;
   justify-content: space-between;
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--text-2);
@@ -2514,7 +2529,7 @@ button.act-btn:hover,
 }
 .pivot {
   min-width: 900px;
-  font-size: 0.84rem;
+  font-size: var(--text-sm);
 }
 .pivot th,
 .pivot td {
@@ -2557,7 +2572,7 @@ button.act-btn:hover,
   text-decoration: underline;
 }
 .pivot-sub td {
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   color: var(--text-2);
 }
 .pivot tfoot th,
@@ -2576,6 +2591,7 @@ button.act-btn:hover,
   border-radius: 4px;
   display: grid;
   place-items: center;
+  /* the exception to the type scale: one letter inside a 14px square */
   font-size: 0.58rem;
   font-weight: 650;
   text-decoration: none;
@@ -2597,6 +2613,49 @@ button.act-btn:hover,
 .recurring-table td {
   vertical-align: middle;
 }
+/* phones: each bill is two lines (name and amount, then schedule and status, Edit on the right), not a wide table */
+@media (max-width: 640px) {
+  .recurring-table thead {
+    display: none;
+  }
+  .recurring-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "name amount edit"
+      ". . edit";
+    align-items: center;
+    gap: 0.15rem 0.75rem;
+    padding: 0.6rem 1rem;
+    border-bottom: 1px solid var(--grid);
+  }
+  .recurring-table tbody td {
+    padding: 0;
+    border: 0;
+  }
+  .recurring-table td.empty {
+    grid-column: 1 / -1;
+  }
+  .recurring-table .rt-name {
+    grid-area: name;
+  }
+  .recurring-table .rt-amount {
+    grid-area: amount;
+  }
+  .recurring-table .rt-edit {
+    grid-area: edit;
+  }
+  /* second line: schedule under the name, status under the amount */
+  .recurring-table .rt-cadence {
+    grid-area: 2 / 1;
+    font-size: var(--text-sm);
+    color: var(--text-2);
+  }
+  .recurring-table .rt-status {
+    grid-area: 2 / 2;
+    justify-self: end;
+  }
+}
 .plain-list {
   list-style: none;
   margin: 0;
@@ -2616,12 +2675,12 @@ button.act-btn:hover,
 
 .optional {
   font-weight: 400;
-  font-size: 0.78rem;
+  font-size: var(--text-xs);
   color: var(--muted);
   margin-left: 0.25rem;
 }
 .chip.small {
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   padding: 0.2rem 0.7rem;
 }
 .chips .chip-input {
@@ -2629,11 +2688,11 @@ button.act-btn:hover,
   min-height: 32px;
   border-radius: 999px;
   padding: 0.2rem 0.8rem;
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
 }
 .cat-row-count {
   color: var(--muted);
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 /* Settings → Categories tree: category rows, subcategories indented, a receipt rule column */
@@ -2661,7 +2720,7 @@ button.act-btn:hover,
 }
 .cat-tree-head {
   padding: 0 0.25rem 0.35rem;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -2685,7 +2744,7 @@ button.act-btn:hover,
 .cat-tree-row .add-sub input {
   padding-top: 0.3rem;
   padding-bottom: 0.3rem;
-  font-size: 0.88rem;
+  font-size: var(--text-sm);
 }
 .cat-tree-row.sub .cat-tree-name {
   font-weight: 400;
@@ -2711,7 +2770,7 @@ button.act-btn:hover,
   background: none;
   color: var(--muted);
   cursor: pointer;
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
 .tree-toggle:hover {
   background: var(--surface-2);
@@ -2748,7 +2807,7 @@ button.act-btn:hover,
   margin: 0;
   padding-top: 0.3rem;
   padding-bottom: 0.3rem;
-  font-size: 0.88rem;
+  font-size: var(--text-sm);
 }
 .receipt-control select.inherited {
   color: var(--muted);
@@ -2758,17 +2817,17 @@ button.act-btn:hover,
   align-items: center;
   gap: 0.15rem;
   color: var(--muted);
-  font-size: 0.88rem;
+  font-size: var(--text-sm);
 }
 .receipt-amount input {
   width: 4.75rem;
   margin: 0;
   padding-top: 0.3rem;
   padding-bottom: 0.3rem;
-  font-size: 0.88rem;
+  font-size: var(--text-sm);
 }
 .receipt-text {
-  font-size: 0.88rem;
+  font-size: var(--text-sm);
 }
 @media (max-width: 640px) {
   .cat-tree-head {
@@ -2816,11 +2875,8 @@ button.act-btn:hover,
 }
 .sub-actions {
   display: flex;
-  gap: 0.75rem;
-  align-items: center;
-}
-.sub-row.editing .sub-actions {
   gap: 0.4rem;
+  align-items: center;
 }
 .modal .inline-form {
   align-items: center;
@@ -2834,7 +2890,7 @@ button.act-btn:hover,
   margin-top: 0;
 }
 .panel-label {
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   font-weight: 550;
   color: var(--text-2);
   margin: 1rem 0 0.35rem;
@@ -2924,7 +2980,7 @@ a.todo-main {
   margin-left: 0.5rem;
   cursor: pointer;
   font: inherit;
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   font-weight: 600;
   background: var(--surface-2);
 }
@@ -2956,7 +3012,7 @@ a.todo-main {
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   font-weight: 550;
   color: var(--text-2);
   margin: 0;
@@ -2968,7 +3024,7 @@ a.todo-main {
 .segmented.small button {
   min-height: 26px;
   padding: 0 0.7rem;
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
 }
 /* same 40px height as the date inputs and the button */
 .owner-stay-form .segmented button {
@@ -2976,8 +3032,13 @@ a.todo-main {
   padding: 0 0.85rem;
 }
 .todo-note {
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   color: var(--text-2);
+}
+/* a row with no title (a manager warning is one sentence): the note is the row's text */
+.todo-main > .todo-note:first-child {
+  font-size: inherit;
+  color: var(--text);
 }
 /* under a To do row: the entries of a possible duplicate, each with its own Delete */
 .todo-below {
@@ -3016,7 +3077,7 @@ a.todo-main {
   align-items: center;
   padding: 0.3rem 0;
   border: 0;
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
 }
 .todo-more {
   margin-top: 0.5rem;
@@ -3137,7 +3198,7 @@ dl.details dd {
   margin-top: 1rem;
 }
 .nav-title {
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
   font-weight: 650;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -3261,7 +3322,7 @@ dl.details dd {
 @media (max-width: 640px) {
   .month-table,
   .table-card > .data-table {
-    font-size: 0.84rem;
+    font-size: var(--text-sm);
   }
   .month-table th,
   .month-table td {
@@ -3273,7 +3334,7 @@ dl.details dd {
   }
 }
 .audit-details {
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   color: var(--text-2);
   max-width: 34rem;
 }
@@ -3408,7 +3469,7 @@ dl.details dd {
   align-items: start;
 }
 .ef-k {
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   font-weight: 450;
   color: var(--muted);
 }
@@ -3442,7 +3503,7 @@ dl.details dd {
 .ef-help {
   display: block;
   margin-top: 0.4rem;
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
   color: var(--muted);
 }
 .ef-rows .chip .optional {
@@ -3455,7 +3516,7 @@ dl.details dd {
   width: 6.5rem;
   min-height: 34px;
   padding: 0.35rem 0.5rem 0.35rem 0.8rem;
-  font-size: 0.88rem;
+  font-size: var(--text-sm);
 }
 .ef-more-value {
   color: var(--text);
@@ -3474,7 +3535,7 @@ dl.details dd {
 }
 .ef-more-list {
   color: var(--muted);
-  font-size: 0.88rem;
+  font-size: var(--text-sm);
   font-weight: 400;
 }
 .ef-more .more-body {
@@ -3594,7 +3655,7 @@ dialog.viewer[open] {
   margin: 0;
   padding: 0.5rem;
   text-align: center;
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
 }
 .viewer-prev,
 .viewer-next {
@@ -3646,13 +3707,6 @@ dialog.viewer[open] {
   margin: 0.2rem 0 0;
   color: var(--text-2);
 }
-.ms-look ul {
-  margin: 0.5rem 0 0;
-  padding-left: 1.1rem;
-}
-.ms-look li + li {
-  margin-top: 0.3rem;
-}
 .ms-block > summary {
   display: flex;
   align-items: baseline;
@@ -3670,7 +3724,7 @@ dialog.viewer[open] {
 }
 .ms-sum {
   color: var(--text-2);
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
 .ms-block .data-table td {
   vertical-align: top;
@@ -3787,7 +3841,7 @@ dialog.viewer[open] {
 .badge.ms-link {
   cursor: pointer;
   font: inherit;
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   font-weight: 600;
 }
 .badge.ms-link:hover,
@@ -3796,9 +3850,6 @@ dialog.viewer[open] {
 }
 .ms-status .badge + .badge {
   margin-left: 0.3rem;
-}
-.ms-explain {
-  margin-left: 0.4rem;
 }
 .ms-explain-form {
   display: flex;
@@ -3848,7 +3899,7 @@ dialog.viewer[open] {
   background: var(--surface-2);
   color: var(--text-2);
   font: inherit;
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   font-weight: 650;
   letter-spacing: 0.04em;
   cursor: pointer;
@@ -3877,7 +3928,7 @@ dialog.viewer[open] {
 }
 .file-links {
   margin-top: 0.15rem;
-  font-size: 0.88rem;
+  font-size: var(--text-sm);
 }
 .file-links li {
   display: flex;
@@ -3890,6 +3941,51 @@ dialog.viewer[open] {
   flex-wrap: wrap;
   gap: 0.4rem;
   justify-content: flex-end;
+}
+/* "⋯" (ActionsMenu.tsx): a row's less-used actions */
+.actions-menu {
+  position: relative;
+}
+.actions-menu > .btn {
+  min-width: 32px;
+  padding: 0.25rem 0.5rem;
+  font-size: 1rem;
+  line-height: 1;
+}
+.actions-menu-pop {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 12rem;
+  max-width: min(20rem, calc(100vw - 2rem));
+  display: flex;
+  flex-direction: column;
+  padding: 0.3rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
+}
+.menu-item {
+  display: block;
+  padding: 0.5rem 0.65rem;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  font-size: var(--text-sm);
+  color: var(--text);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--surface-2);
+}
+.menu-item.danger {
+  color: var(--neg);
 }
 .file-preview {
   display: block;
@@ -3917,16 +4013,6 @@ a.section-toggle {
 a.section-toggle:hover span:last-child {
   text-decoration: underline;
 }
-.file-confirm {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.3rem 0.5rem;
-  border-radius: 8px;
-  background: var(--surface-2);
-  color: var(--text);
-}
 .file-rename {
   margin: 0;
   flex-wrap: wrap;
@@ -3950,7 +4036,7 @@ a.section-toggle:hover span:last-child {
   align-items: center;
   gap: 0.55rem;
   color: var(--muted);
-  font-size: 0.88rem;
+  font-size: var(--text-sm);
   font-weight: 550;
   padding-bottom: 0.55rem;
   border-bottom: 3px solid var(--border);
@@ -3972,7 +4058,7 @@ a.section-toggle:hover span:last-child {
   height: 1.6rem;
   border-radius: 999px;
   background: var(--surface-2);
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
 }
 .imp-steps li.current .imp-step-num,
 .imp-steps li.done .imp-step-num {
@@ -4010,7 +4096,7 @@ a.section-toggle:hover span:last-child {
   list-style: none;
   padding: 0;
   margin: 1.1rem 0 0;
-  font-size: 0.88rem;
+  font-size: var(--text-sm);
   color: var(--text-2);
 }
 .imp-points strong {
@@ -4050,7 +4136,7 @@ a.section-toggle:hover span:last-child {
   margin-top: 0.8rem;
 }
 .imp-advanced summary {
-  font-size: 0.88rem;
+  font-size: var(--text-sm);
   font-weight: 550;
   color: var(--text-2);
 }
@@ -4082,7 +4168,7 @@ a.section-toggle:hover span:last-child {
 }
 .imp-col-head {
   font-weight: 650;
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4091,7 +4177,7 @@ a.section-toggle:hover span:last-child {
   list-style: none;
   margin: 0;
   padding: 0;
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
   color: var(--text-2);
   flex: 1;
 }
@@ -4213,7 +4299,7 @@ a.section-toggle:hover span:last-child {
   font-weight: 650;
 }
 .imp-tile-label {
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
   color: var(--text-2);
   font-weight: 550;
 }
@@ -4318,14 +4404,14 @@ select.imp-need {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.2rem 0.5rem;
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   font-weight: 550;
   color: var(--text-2);
 }
 .imp-field-hint {
   font-weight: 400;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
 }
 .imp-amounts {
   margin: 0.2rem 0 0;
@@ -4355,7 +4441,7 @@ select.imp-need {
 .imp-errors ul {
   margin: 0.4rem 0 0;
   padding-left: 1.2rem;
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
 }
 .imp-blocked {
   text-align: right;
@@ -4455,7 +4541,7 @@ select.imp-need {
   border-spacing: 0;
   width: max-content;
   min-width: 100%;
-  font-size: 0.86rem;
+  font-size: var(--text-sm);
 }
 .imp-grid thead th {
   position: sticky;
@@ -4506,7 +4592,7 @@ select.imp-need {
   min-width: 8.5rem;
   min-height: 32px;
   padding: 0.2rem 0.4rem;
-  font-size: 0.84rem;
+  font-size: var(--text-sm);
 }
 .imp-grid th.imp-mapped select {
   border-color: var(--accent);
@@ -4561,7 +4647,7 @@ select.imp-need {
   border-radius: 8px;
   background: var(--warn-bg);
   border: 1px solid color-mix(in srgb, var(--warning) 40%, transparent);
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
 .sync-banner.error {
   background: var(--err-bg);
@@ -4596,7 +4682,7 @@ select.imp-need {
 .outbox-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: 0.4rem;
 }
 .boot {
   align-content: center;
@@ -4604,7 +4690,7 @@ select.imp-need {
 }
 table.conflict {
   margin-top: 0.4rem;
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   border-collapse: collapse;
 }
 table.conflict th,
@@ -4619,42 +4705,6 @@ table.conflict thead th {
 }
 
 /* ---------- booking calendar ---------- */
-.cal-info-btn {
-  margin-right: auto;
-  flex: none;
-  width: 1.4rem;
-  height: 1.4rem;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-2);
-  font: inherit;
-  font-size: 0.8rem;
-  font-weight: 700;
-  font-style: italic;
-  font-family: Georgia, serif;
-  line-height: 1;
-  cursor: pointer;
-}
-.cal-info-btn:hover,
-.cal-info-btn[aria-expanded="true"] {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-.cal-help {
-  font-size: 0.85rem;
-  color: var(--text-2);
-}
-.cal-help ul {
-  margin: 0;
-  padding-left: 1.1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-.cal-help p {
-  margin: 0.6rem 0 0;
-}
 /* month summary: small, above the grid */
 .cal-stats {
   display: flex;
@@ -4674,7 +4724,7 @@ table.conflict thead th {
   font-variant-numeric: tabular-nums;
 }
 .cal-stats dt {
-  font-size: 0.78rem;
+  font-size: var(--text-xs);
   color: var(--text-2);
 }
 .cal-nav {
@@ -4687,7 +4737,7 @@ table.conflict thead th {
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem 0.9rem;
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
   color: var(--text-2);
 }
 .cal-legend span {
@@ -4739,7 +4789,7 @@ table.conflict thead th {
   border-top: 1px solid var(--border);
 }
 .cal-wd {
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--muted);
   text-align: center;
@@ -4766,7 +4816,7 @@ table.conflict thead th {
   padding: 0 0.4rem;
 }
 .cal-num {
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -4781,7 +4831,7 @@ table.conflict thead th {
   border: 0;
   padding: 0 0.5rem 0 calc(var(--l) + 0.4rem);
   font: inherit;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   text-align: left;
   color: var(--text);
   cursor: pointer;
@@ -4856,7 +4906,7 @@ table.conflict thead th {
     --slant: 0.5rem;
     top: 1.55rem;
     height: 1.4rem;
-    font-size: 0.7rem;
+    font-size: var(--text-xs);
   }
   .cal-legend {
     width: 100%;
@@ -4967,7 +5017,7 @@ table.conflict thead th {
 }
 .scanner-msg .small {
   color: #a9a8a2;
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   max-width: 28rem;
 }
 .scanner-actions {
@@ -5044,7 +5094,7 @@ table.conflict thead th {
   margin: 0;
   padding: 0 1rem 0.25rem;
   text-align: center;
-  font-size: 0.85rem;
+  font-size: var(--text-sm);
   color: #a9a8a2;
 }
 .scanner-tools {
@@ -5118,7 +5168,7 @@ table.conflict thead th {
   padding: 0.5rem 0.9rem;
   border-radius: 999px;
   background: rgb(0 0 0 / 75%);
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
 .scanner .tile-spinner {
   position: static;
@@ -5197,7 +5247,7 @@ table.conflict thead th {
   gap: 0.5rem;
   margin: 0;
   color: #a9a8a2;
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
 
 /* Camera footer: side buttons | shutter | side buttons, like a phone camera app */
@@ -5247,7 +5297,7 @@ table.conflict thead th {
   cursor: default;
 }
 .scan-side-label {
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   color: #c9c8c2;
 }
 .scan-side-count {
@@ -5260,7 +5310,7 @@ table.conflict thead th {
   border-radius: 999px;
   background: #f0efec;
   color: #111110;
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   font-weight: 700;
   line-height: 1.25rem;
   text-align: center;
@@ -5306,7 +5356,7 @@ table.conflict thead th {
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   color: #f6f5f1;
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
   pointer-events: none;
   animation: scan-hint 4s ease-in forwards;
 }
@@ -5344,7 +5394,7 @@ table.conflict thead th {
   border-radius: 999px;
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   line-height: 1.25rem;
   text-align: center;
 }
@@ -5359,7 +5409,7 @@ table.conflict thead th {
 }
 .tx-more label {
   margin: 0;
-  font-size: 0.78rem;
+  font-size: var(--text-xs);
 }
 .tx-more select,
 .tx-more input {
@@ -5486,7 +5536,7 @@ table.conflict thead th {
   padding: 0 0.7rem 0.3rem;
 }
 .settings-group-title {
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   font-weight: 650;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -5496,7 +5546,7 @@ table.conflict thead th {
   white-space: nowrap;
 }
 .settings-group-note {
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   color: var(--muted);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5569,7 +5619,7 @@ table.conflict thead th {
     border: 1px solid var(--border);
     background: var(--surface);
     padding: 0.3rem 0.65rem;
-    font-size: 0.9rem;
+    font-size: var(--text-sm);
   }
   .settings-group.server {
     padding-top: 0.6rem;
@@ -5656,7 +5706,7 @@ table.conflict thead th {
 }
 .st-details summary {
   cursor: pointer;
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
   color: var(--text-2);
   padding: 0.4rem 0;
 }
@@ -5693,7 +5743,7 @@ table.conflict thead th {
   margin-left: 0.45rem;
   border-radius: 50%;
   background: var(--surface-2);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   font-weight: 650;
   color: var(--muted);
   text-decoration: none;
@@ -5702,6 +5752,20 @@ table.conflict thead th {
 .help-link:hover {
   background: var(--accent-soft);
   color: var(--accent);
+}
+/* first visits: "? How this works", until the section is opened (HelpLink.tsx) */
+.help-link.fresh {
+  width: auto;
+  gap: 0.3rem;
+  padding: 0 0.55rem 0 0.45rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.help-link.fresh span {
+  font-weight: 550;
 }
 .help-page {
   max-width: 1100px;
@@ -5746,7 +5810,7 @@ table.conflict thead th {
   border-left: 2px solid var(--border);
   color: var(--text-2);
   text-decoration: none;
-  font-size: 0.9rem;
+  font-size: var(--text-sm);
 }
 .help-toc a:hover {
   color: var(--text);
@@ -5778,7 +5842,7 @@ table.conflict thead th {
   border-bottom: 1px solid var(--border);
 }
 .help-group {
-  font-size: 0.7rem;
+  font-size: var(--text-xs);
   font-weight: 650;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -5834,7 +5898,7 @@ table.conflict thead th {
   border-radius: 50%;
   background: var(--accent);
   color: var(--on-accent);
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
   font-weight: 650;
   display: flex;
   align-items: center;
@@ -5894,4 +5958,26 @@ table.conflict thead th {
   .help-section {
     padding: 1.1rem;
   }
+}
+
+/* ---------- UI gallery (dev only, UiGallery.tsx) ---------- */
+.ui-swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.6rem;
+}
+.ui-swatches div {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.ui-swatches span {
+  width: 1.6rem;
+  height: 1.6rem;
+  flex: none;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+.ui-gallery .data-table td:first-child {
+  color: var(--text-2);
 }

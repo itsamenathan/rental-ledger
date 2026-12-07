@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
+import TodoBanner from "../components/TodoBanner.tsx";
+import HelpLink from "../components/HelpLink.tsx";
 import type { CategoryMonths, Recurring, Totals, TxList } from "../api.ts";
 import {
   CumulativeChart,
@@ -12,7 +14,7 @@ import {
 import TxEditModal from "../components/TxEditModal.tsx";
 import { TxRow, type RowCtx } from "../components/TxRows.tsx";
 import type { TodoSummary } from "./Todo.tsx";
-import { money, money0, monthLabel, percent, thisMonth, THIS_YEAR } from "../format.ts";
+import { money, money0, monthLabel, percent, thisMonth, THIS_YEAR, todoCount } from "../format.ts";
 import { useApi, usePendingByEntry, usePropertyPath, useSession, useWorkingYear, useProperty } from "../hooks.ts";
 import { YearSelect } from "../lib.tsx";
 
@@ -42,8 +44,6 @@ interface Summary {
       })[]
     | null;
 }
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 function Delta({ now, prev, goodWhenUp = true }: { now: number; prev: number; goodWhenUp?: boolean }) {
   if (!prev) return null;
@@ -136,7 +136,9 @@ export default function Overview() {
   return (
     <div className="page">
       <header className="page-head">
-        <h1>{scope.key === "all" ? "All properties" : "Overview"}</h1>
+        <h1>
+          {scope.key === "all" ? "All properties" : "Overview"} <HelpLink topic="start" />
+        </h1>
         <div className="head-actions">
           <YearSelect value={year} onChange={setYear} />
           {canWrite && (
@@ -149,18 +151,13 @@ export default function Overview() {
       {error && <div className="alert error">{error}</div>}
 
       {todo.data && todo.data.total > 0 && (
-        <Link to={scoped("/todo")} className="alert warn link-alert todo-strip">
-          <strong>To do:</strong>{" "}
-          {[
-            todo.data.flagged && plural(todo.data.flagged, "flagged entry", "flagged entries"),
-            todo.data.unallocated &&
-              plural(todo.data.unallocated, "expense needs direct/indirect", "expenses need direct/indirect"),
-            todo.data.recurring && plural(todo.data.recurring, "recurring bill to check", "recurring bills to check"),
-          ]
-            .filter(Boolean)
-            .join(" · ")}{" "}
-          →
-        </Link>
+        <TodoBanner
+          items={[
+            todoCount(todo.data.flagged, "flagged entry", "flagged entries"),
+            todoCount(todo.data.unallocated, "expense needs direct/indirect", "expenses need direct/indirect"),
+            todoCount(todo.data.recurring, "recurring bill to check", "recurring bills to check"),
+          ]}
+        />
       )}
 
       {s && (

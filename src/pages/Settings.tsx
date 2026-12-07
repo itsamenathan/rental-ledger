@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { apiUrl, BASENAME } from "../portfolio.ts";
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
+import HelpLink from "../components/HelpLink.tsx";
 import { api, type Property, type UserSettings } from "../api.ts";
 import { useApi, useProperty, useSession, useToast, useConfirm } from "../hooks.ts";
 import { Modal } from "../lib.tsx";
@@ -337,7 +338,9 @@ function ApiKeys() {
   return (
     <>
       <section className="card">
-        <h2>Create an API key</h2>
+        <h2>
+          Create an API key <HelpLink topic="sharing" />
+        </h2>
         <p className="muted">
           Keys act as you. Use a <strong>read</strong> key for agents that only analyze, and <strong>write</strong> for
           agents that add or fix entries. Every change is logged with the key's name. A key works only in{" "}
@@ -395,7 +398,7 @@ function ApiKeys() {
                   {k.revoked_at ? (
                     "revoked"
                   ) : (
-                    <button className="link danger" onClick={() => void revoke(k.id)}>
+                    <button className="btn small danger-outline" onClick={() => void revoke(k.id)}>
                       Revoke
                     </button>
                   )}
@@ -436,7 +439,7 @@ function Properties() {
       <div className="section-head">
         <h2>Properties</h2>
         {canWrite && (
-          <button className="btn" onClick={() => setEditing({})}>
+          <button className="btn small" onClick={() => setEditing({})}>
             + Add property
           </button>
         )}
@@ -464,7 +467,7 @@ function Properties() {
               <td className="hide-sm">{p.address}</td>
               <td className="num">
                 {canWrite && (
-                  <button className="link" onClick={() => setEditing(p)}>
+                  <button className="btn small" onClick={() => setEditing(p)}>
                     Edit
                   </button>
                 )}
@@ -489,9 +492,11 @@ export function PropertySettings() {
     <div className="page">
       <header className="page-head">
         <h1>{p.name}</h1>
-        <Link className="link small" to="/settings/properties">
-          All properties
-        </Link>
+        <div className="head-actions">
+          <Link className="btn" to="/settings/properties">
+            All properties
+          </Link>
+        </div>
       </header>
       <section className="card">
         <div className="section-head">
@@ -846,7 +851,9 @@ function describeAccess(r: AuditRow): string | null {
             ? "Changed the portfolio's web address"
             : "Changed this portfolio";
     case "membership:create":
-      return `Gave ${who} access${c.role ? ` (${show(c.role)})` : ""}`;
+      return c.restored
+        ? `Undid removing ${who}${c.role ? ` (${show(c.role)})` : ""}`
+        : `Gave ${who} access${c.role ? ` (${show(c.role)})` : ""}`;
     case "membership:update":
       return `Changed ${who}'s role`;
     case "membership:delete":
@@ -854,7 +861,9 @@ function describeAccess(r: AuditRow): string | null {
     case "invite:create":
       return `Made an invite link${c.role ? ` (${show(c.role)})` : ""}`;
     case "invite:revoke":
-      return "Cancelled an invite link";
+      return "Revoked an invite link";
+    case "invite:restore":
+      return "Undid revoking an invite link";
     case "download:export":
       return "Downloaded everything";
     case "user:create":

@@ -1,11 +1,12 @@
 import { Fragment, useState } from "react";
 import { api } from "../api.ts";
-import { fmtDate, monthLabel, percent } from "../format.ts";
-import { useApi, useScopedPath, useSession, useToast, useProperty, useWorkingYear } from "../hooks.ts";
+import { fmtDate, monthLabel, percent, todoCount } from "../format.ts";
+import { useApi, useSession, useToast, useProperty, useWorkingYear } from "../hooks.ts";
 import { YearSelect } from "../lib.tsx";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { OwnerStaysPanel } from "../components/OwnerStays.tsx";
 import { plural, type MonthCompare, type OwnerStay } from "../owner-stays.ts";
+import TodoBanner from "../components/TodoBanner.tsx";
 import HelpLink from "../components/HelpLink.tsx";
 
 interface Row {
@@ -38,7 +39,6 @@ export default function Occupancy() {
   // months whose saved numbers were kept over the calendar's ("Keep mine" on To do)
   const vsCalendar = useApi<{ months: MonthCompare[] }>(`occupancy/calendar?year=${year}&property_id=${propertyId}`);
   const [openKept, setOpenKept] = useState<string | null>(null);
-  const scoped = useScopedPath();
   const toast = useToast();
   const reloadAll = () => {
     void reload();
@@ -118,14 +118,15 @@ export default function Occupancy() {
           <YearSelect value={year} onChange={setYear} />
         </div>
       </header>
-      <p className="muted">
+      <p className="page-intro">
         Guest and personal nights are the days rented and days of personal use your tax preparer asks for.
       </p>
       {!!todo.data?.occupancy && (
-        <Link className="link-alert alert warn" to={scoped("/todo")}>
-          {todo.data.occupancy} {todo.data.occupancy === 1 ? "thing" : "things"} from your booking calendar to confirm
-          in To do →
-        </Link>
+        <TodoBanner
+          items={[
+            todoCount(todo.data.occupancy, "booking calendar item to confirm", "booking calendar items to confirm"),
+          ]}
+        />
       )}
       <div className="tiles">
         <div className="tile">

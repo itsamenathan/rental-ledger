@@ -113,7 +113,7 @@ function FeedRow({ feed, onEdit, onChanged }: { feed: Feed; onEdit: () => void; 
               {busy ? "Syncing…" : "Refresh"}
             </button>
           )}
-          <button className="btn small ghost" disabled={busy} onClick={() => fileRef.current?.click()}>
+          <button className="btn small" disabled={busy} onClick={() => fileRef.current?.click()}>
             Import .ics
           </button>
           <input
@@ -127,10 +127,10 @@ function FeedRow({ feed, onEdit, onChanged }: { feed: Feed; onEdit: () => void; 
               if (f) void importFile(f);
             }}
           />
-          <button className="btn small ghost" onClick={onEdit}>
+          <button className="btn small" onClick={onEdit}>
             Edit
           </button>
-          <button className="link small danger" onClick={() => void remove()}>
+          <button className="btn small danger-outline" onClick={() => void remove()}>
             Remove
           </button>
         </div>
@@ -263,11 +263,11 @@ function PastStays({ propertyId }: { propertyId: number }) {
       )}
       {canWrite && (
         <div className="cal-feed-actions">
-          <button className="btn small ghost" onClick={() => setImporting(true)}>
+          <button className="btn small" onClick={() => setImporting(true)}>
             Import reservations CSV
           </button>
           {!!data?.stays && (
-            <button className="link small danger" onClick={() => void clear()}>
+            <button className="btn small danger-outline" onClick={() => void clear()}>
               Remove imported stays
             </button>
           )}

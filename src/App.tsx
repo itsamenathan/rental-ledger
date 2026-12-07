@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 import { api, DEFAULT_SETTINGS, type Me } from "./api.ts";
 import {
@@ -30,6 +30,9 @@ import ManagerStatement from "./pages/ManagerStatement.tsx";
 import Files from "./pages/Files.tsx";
 import Help from "./pages/Help.tsx";
 import Settings, { PropertySettings } from "./pages/Settings.tsx";
+
+/** The component gallery (docs/ui.md): dev server only, and never in the production bundle. */
+const UiGallery = import.meta.env.DEV ? lazy(() => import("./pages/UiGallery.tsx")) : null;
 import { LegacyRedirect, PropertyProvider, PropertySwitcher, ScopeGuard } from "./property.tsx";
 
 /** Where a signed-in page outside any portfolio goes: the last one used, else the only (or first) open one. */
@@ -388,6 +391,16 @@ function Shell() {
           />
           <Route path="/settings/*" element={<Settings />} />
           <Route path="/help" element={<Help />} />
+          {UiGallery && (
+            <Route
+              path="/dev/ui"
+              element={
+                <Suspense fallback={null}>
+                  <UiGallery />
+                </Suspense>
+              }
+            />
+          )}
           <Route path="/p/*" element={<LegacyRedirect />} />
           <Route path="*" element={<LegacyRedirect />} />
         </Routes>

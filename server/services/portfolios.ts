@@ -261,21 +261,56 @@ function dropMembership(db: DB, actor: Actor, userId: number, left: boolean) {
   const before = membership(db, userId);
   if (before.role === "admin") assertAnotherAdmin(db, userId);
   const pid = currentPortfolioId(db);
+  // One timestamp for the keys and the audit entry, so an undo brings back exactly the keys this removal stopped.
+  const removedAt = new Date().toISOString();
   tx(db, () => {
     db.delete(memberships)
       .where(and(eq(memberships.userId, userId), eq(memberships.portfolioId, pid)))
       .run();
     db.update(apiKeys)
-      .set({ revokedAt: new Date().toISOString() })
+      .set({ revokedAt: removedAt })
       .where(and(eq(apiKeys.userId, userId), eq(apiKeys.portfolioId, pid), isNull(apiKeys.revokedAt)))
       .run();
     audit(db, actor, "delete", "membership", userId, {
       email: before.email,
       role: before.role,
+      removed_at: removedAt,
       ...(left ? { left } : {}),
     });
   });
   return { removed: before.email };
+}
+
+/**
+ * Undo `removeMember`: the login gets this portfolio back with the role it had, and the API keys the removal stopped
+ * work again. Read from the latest membership entry in this portfolio's audit log, so it only undoes a removal (not a
+ * key revoked on purpose) and only while nothing about that membership changed since.
+ */
+export function restoreMember(db: DB, actor: Actor, userId: number) {
+  requireAdminWrite(actor);
+  const pid = currentPortfolioId(db);
+  const last = db
+    .select({ action: auditLog.action, changes: auditLog.changes })
+    .from(auditLog)
+    .where(and(eq(auditLog.portfolioId, pid), eq(auditLog.entity, "membership"), eq(auditLog.entityId, userId)))
+    .orderBy(sql`${auditLog.id} desc`)
+    .limit(1)
+    .get();
+  const was = last?.changes as { role?: Role; removed_at?: string; left?: boolean } | null | undefined;
+  if (last?.action !== "delete" || !was?.role || was.left)
+    throw badRequest("There's no removal to undo for this person");
+  const user = db.select({ email: users.email }).from(users).where(eq(users.id, userId)).get();
+  if (!user) throw notFound("Login");
+  tx(db, () => {
+    db.insert(memberships).values({ userId, portfolioId: pid, role: was.role! }).run();
+    if (was.removed_at)
+      db.update(apiKeys)
+        .set({ revokedAt: null })
+        .where(and(eq(apiKeys.userId, userId), eq(apiKeys.portfolioId, pid), eq(apiKeys.revokedAt, was.removed_at)))
+        .run();
+    audit(db, actor, "create", "membership", userId, { email: user.email, role: was.role, restored: true });
+  });
+  return { id: userId, role: was.role };
 }
 
 /** Add a login to a portfolio (invites, portfolio creation). Already a member: the role is left alone. */

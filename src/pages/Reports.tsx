@@ -101,7 +101,7 @@ export default function Reports() {
                       <strong>{LEVEL[c.level].label}: </strong>
                       {c.message}{" "}
                       {(c.ids?.length || c.code === "missing_occupancy" || c.code === "calendar_nights_differ") && (
-                        <Link className="no-print" to={scoped(checkLink(c.code, r.year))}>
+                        <Link className="link no-print" to={scoped(checkLink(c.code, r.year))}>
                           Show
                         </Link>
                       )}
@@ -293,7 +293,7 @@ function SheetCard({ r }: { r: TaxReport }) {
         ) : (
           <p className="muted small">Your preparer's sheet, filled in from your records.</p>
         )}
-        <div className="head-actions">
+        <div className="actions">
           <a className="btn primary" href={file("tax-worksheet.pdf", { download: 1 })}>
             Download PDF
           </a>

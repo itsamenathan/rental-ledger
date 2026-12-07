@@ -186,7 +186,7 @@ function LocationCard({ data, onChange }: { data: StateTaxYear; onChange: () => 
             <input autoFocus value={editing} onChange={(e) => setEditing(e.target.value)} maxLength={50} />
           </label>
           <div className="form-actions">
-            <button type="button" className="btn ghost" onClick={() => setEditing(null)}>
+            <button type="button" className="btn" onClick={() => setEditing(null)}>
               Cancel
             </button>
             <button className="btn primary">Save</button>
@@ -205,7 +205,7 @@ function LocationCard({ data, onChange }: { data: StateTaxYear; onChange: () => 
               </button>
             )}
             {canWrite && (
-              <button className="btn small ghost" onClick={() => setEditing(id)}>
+              <button className="btn small" onClick={() => setEditing(id)}>
                 {id ? "Edit" : "Add"}
               </button>
             )}
@@ -264,7 +264,7 @@ function QuarterCard({
             <span className="tile-value">{money(q.gross)}</span>
             {q.gross > 0 && (
               <button
-                className="btn small ghost"
+                className="btn small"
                 onClick={() => void copy(q.gross.toFixed(2), toast, `the ${q.label} gross`)}
               >
                 Copy
@@ -318,7 +318,7 @@ function QuarterCard({
             )}
           </span>
           {canWrite && (
-            <button className="btn small ghost" onClick={onClear}>
+            <button className="btn small" onClick={onClear}>
               Undo paid
             </button>
           )}
@@ -501,7 +501,7 @@ function PayModal({
         </p>
         <div className="form-actions">
           <span className="spacer" />
-          <button type="button" className="btn ghost" onClick={onClose}>
+          <button type="button" className="btn" onClick={onClose}>
             Cancel
           </button>
           <button className="btn primary" disabled={busy}>
@@ -548,7 +548,7 @@ function ClearModal({
       <div className="form-actions">
         <span className="spacer" />
         {hasExpense && (
-          <button className="btn ghost" onClick={() => void clear(true)}>
+          <button className="btn danger-outline" onClick={() => void clear(true)}>
             Trash expense
           </button>
         )}

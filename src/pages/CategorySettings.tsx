@@ -87,7 +87,7 @@ export default function CategorySettings() {
       <div className="section-head">
         <h2>Categories</h2>
         {canWrite && (
-          <button className="btn" onClick={() => setCreating(true)}>
+          <button className="btn small" onClick={() => setCreating(true)}>
             + Add category
           </button>
         )}
@@ -466,7 +466,7 @@ function VendorList({ canWrite }: { canWrite: boolean }) {
               </span>
               {canWrite && (
                 <button
-                  className="link small danger"
+                  className="btn small danger-outline"
                   onClick={() =>
                     void run(
                       () => api(`receipt-exclusions/${x.id}`, { method: "DELETE" }),
@@ -824,10 +824,10 @@ function SubRow({ category, sub, siblings, run }: { category: Category; sub: Sub
         {sub.name} <span className="muted small">{sub.count ? uses : "not used yet"}</span>
       </span>
       <span className="sub-actions">
-        <button className="link small" onClick={() => setMode("rename")}>
+        <button className="btn small" onClick={() => setMode("rename")}>
           Rename
         </button>
-        <button className="link small danger" onClick={() => setMode("remove")}>
+        <button className="btn small danger-outline" onClick={() => setMode("remove")}>
           Remove
         </button>
       </span>

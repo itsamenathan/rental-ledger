@@ -96,7 +96,7 @@ release. Add a tool name to select part of the graph. For example, run
   portfolio and starts over at `/`.
 - In the app every page lives under `/<property slug>/…` inside the portfolio (`/all/…` for Overview, Month, Categories,
   Recurring, To do, Transactions, Files; `ALL_PAGES` in `src/scope.ts`), e.g. `/alexs-portfolio/harbor-view/occupancy`.
-  Property slugs are unique per portfolio, made like portfolio slugs, never `all`/`settings`/`help`/`p` or a bare number (a number
+  Property slugs are unique per portfolio, made like portfolio slugs, never `all`/`settings`/`help`/`p`/`dev` or a bare number (a number
   is an old id: `/p/<id>/…` and `/<id>/…` redirect to the slug). `useProperty().key` stays the id (or "all") for
   `qs`, the picker and storage; `.segment` is what goes in the URL. Build links with `useScopedPath()` (another property's page, e.g. a To do row's:
   `usePropertyPath()(propertyId, to)`, never the id in the URL) and send `useProperty().qs`
@@ -157,11 +157,13 @@ release. Add a tool name to select part of the graph. For example, run
   series use the same rule on the server (`labelOf`: vendor · subcategory, else the category). Files has the Month
   page's `MonthPicker` and the same `tx-tools` search row. "Select" + `BulkBar` (`useTxSelection` in hooks.ts) is on both Month and Transactions
   and acts only on the ticked entries still on screen.
+- UI: read `docs/ui.md` before adding or changing a page or component (page skeleton, which button class for which
+  action, links, shared components, empty/loading/error states, tokens) and keep it current when a pattern changes.
 - Shared UI rules: months are changed only with `MonthNav` (‹ `MonthPicker` ›, links, so the month is in the URL and
   Back steps through them) on Month, Files, Calendar (`?month=`, else the last one viewed) and the Manager month page;
   years only with `YearSelect`. Overview, Categories, Occupancy, Transactions (no `?year`) and the Manager list share
   one remembered year (`useWorkingYear`, key `dash-year`); the tax report keeps its own on purpose. Anything that can
-  be undone acts at once and offers Undo in the toast (entry delete, bulk delete, owner stays, unlink); anything else
+  be undone acts at once and offers Undo in the toast (entry delete, bulk delete, owner stays, unlink, removing a member, revoking an invite: `restoreMember`/`restoreInvite`); anything else
   asks with `useConfirm()` (the app's dialog, `ConfirmProvider` in lib.tsx; focus on Cancel when `danger`), never
   `window.confirm`. Folding sections use `<details>`/`<summary>` (shared triangle marker, drawn in index.css; never a typed ▸/▾, which is tiny) or a
   `.section-toggle` button with a `.fold-mark`.

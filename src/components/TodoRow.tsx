@@ -17,7 +17,8 @@ export default function TodoRow({
   below,
   children,
 }: {
-  title: ReactNode;
+  /** left out when the note says it all (a manager warning is one sentence) */
+  title?: ReactNode;
   /** date or month the item is about */
   when?: string;
   /** property name, only when the list covers several */
@@ -35,11 +36,13 @@ export default function TodoRow({
 }) {
   const body = (
     <>
-      <span className="todo-what">
-        <strong>{title}</strong>
-        {when && <span className="muted small">{when}</span>}
-        {property && <span className="badge">{property}</span>}
-      </span>
+      {title != null && (
+        <span className="todo-what">
+          <strong>{title}</strong>
+          {when && <span className="muted small">{when}</span>}
+          {property && <span className="badge">{property}</span>}
+        </span>
+      )}
       {note && <span className="todo-note">{note}</span>}
     </>
   );
