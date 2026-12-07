@@ -559,7 +559,15 @@ function generateSecond(today: Date) {
     }
     if (y < ty || m < tm)
       occupancy.push({ month: ymOf(y, m), nights_booked: booked, owner_nights: 0, check_ins: count });
-    add(8, { amount: -64.99, category: "Utilities", subcategory: "Internet", vendor: "Mountain Wireless" });
+    // The vendor was only filled in for the last two months: those entries join the Internet bill (they used to look
+    // like a new bill, and the old one unpaid).
+    const named = (y - ty) * 12 + m - tm >= -1;
+    add(8, {
+      amount: -64.99,
+      category: "Utilities",
+      subcategory: "Internet",
+      vendor: named ? "Mountain Wireless" : "",
+    });
     add(14, {
       amount: -between(winter ? 140 : 60, winter ? 220 : 95),
       category: "Utilities",
@@ -937,6 +945,24 @@ async function reset() {
         note: noStatement ? "The sample manager sends invoices only" : "Monthly service",
       });
     }
+  }
+
+  // Recurring bills: what the history shows becomes stored bills with their entries linked, as the app does once for an
+  // existing ledger when it first starts with them. Pine Ridge's Internet entries only gained a vendor recently and
+  // are still part of their bill. Then a bill nobody has confirmed yet, for the "Look like bills" list.
+  const { backfillRecurringSeries } = await import("./services/recurring.ts");
+  db.$client.prepare("UPDATE portfolios SET recurring_backfilled = 0").run();
+  backfillRecurringSeries(db);
+  for (let back = 4; back >= 1; back--) {
+    const m = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - back, 15));
+    ledger.createTransaction(db, admin, {
+      property_id: property.id,
+      date: m.toISOString().slice(0, 10),
+      amount: -85,
+      category: "Cleaning and maintenance",
+      subcategory: "Lawn care",
+      vendor: "Green Thumb Lawn",
+    });
   }
 
   // A second portfolio (someone else's): its own admin, property, categories and a few months of entries.

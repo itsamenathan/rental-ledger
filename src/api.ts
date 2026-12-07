@@ -105,6 +105,8 @@ export interface Transaction {
   external_id: string | null;
   /** The entry this one belongs with (e.g. a Stripe fee → its deposit) */
   linked_to: number | null;
+  /** The recurring bill (`RecurringSeries.id`) this entry is a payment of, or null */
+  recurring_id: number | null;
   /** Entries linked with this one, both ways (lists and the single-entry read) */
   links?: TxLink[];
   attachment_count: number;
@@ -273,7 +275,7 @@ export type ChecklistState = "paid" | "missing" | "upcoming" | "skipped";
 export interface RecurringAlert {
   level: "warning" | "info";
   type: "missing" | "duplicate" | "amount_changed" | "unusual";
-  series_key: string;
+  series_id: number;
   label: string;
   month: string;
   message: string;
@@ -282,7 +284,7 @@ export interface RecurringAlert {
 }
 
 export interface ChecklistItem {
-  series_key: string;
+  series_id: number;
   label: string;
   category_id: number;
   category: string;
@@ -298,6 +300,8 @@ export interface ChecklistItem {
   state: ChecklistState;
   amount: number | null;
   ids: number[];
+  /** entries of the month in no bill that may be this payment (while it's unpaid) */
+  candidates: { id: number; date: string; amount: number; vendor: string }[];
 }
 
 export interface MonthDetail {
@@ -335,8 +339,8 @@ export interface CategoryMonths {
   }[];
 }
 
-export interface RecurringSeries {
-  key: string;
+/** What a recurring bill looks like, worked out from its entries. */
+export interface RecurringCore {
   label: string;
   property_id: number;
   category_id: number;
@@ -355,26 +359,50 @@ export interface RecurringSeries {
   fixed_amount: boolean;
   expected_day: number;
   next_due: string;
+  expected_months: string[];
+}
+
+/** A stored recurring bill: its entries carry `recurring_id` = `id`. */
+export interface RecurringSeries extends RecurringCore {
+  id: number;
+  /** "" = named after its latest entry */
+  name: string;
+  tracked: boolean;
   status: "ok" | "due" | "missing" | "stopped" | "ignored";
   missing_months: string[];
-  expected_months: string[];
   history: { month: string; amount: number; count: number; ids: number[]; dates: string[] }[];
+}
+
+/** Entries that look like a bill nobody has confirmed. Pass any of `transaction_ids` to `trackRecurring`. */
+export interface RecurringSuggestion extends RecurringCore {
+  transaction_ids: number[];
 }
 
 export interface Recurring {
   today: string;
   series: RecurringSeries[];
+  suggestions: RecurringSuggestion[];
   alerts: RecurringAlert[];
-  dismissals: { id: number; series_key: string; month: string; note: string; created_at: string }[];
+  dismissals: { id: number; series_id: number; month: string; note: string; created_at: string }[];
 }
 
 /** /add link that pre-fills a missing recurring payment. */
 export function addLinkFor(
-  s: { category_id: number; vendor: string; subcategory: string; kind: "income" | "expense"; typical_amount: number },
+  s: {
+    category_id: number;
+    vendor: string;
+    subcategory: string;
+    kind: "income" | "expense";
+    typical_amount: number;
+    /** the bill (a series' `id`, a checklist item's `series_id`): the new entry is a payment of it */
+    id?: number;
+    series_id?: number;
+  },
   date: string,
   back?: string,
 ) {
   return `/add${qs({
+    recurring_id: s.series_id ?? s.id,
     kind: s.kind,
     category_id: s.category_id,
     vendor: s.vendor,
@@ -385,5 +413,18 @@ export function addLinkFor(
   })}`;
 }
 
-export const dismissRecurring = (series_key: string, month: string | null, note = "") =>
-  api<{ id: number }>("recurring/dismissals", { method: "POST", json: { series_key, month, note } });
+/** "Nothing was due" for one month of a bill. */
+export const dismissRecurring = (series_id: number, month: string, note = "") =>
+  api<{ id: number }>("recurring/dismissals", { method: "POST", json: { series_id, month, note } });
+
+/** Confirm entries as a recurring bill, or with `tracked: false` as not one. */
+export const trackRecurring = (
+  transaction_id: number,
+  opts: { cadence?: number; name?: string; tracked?: boolean } = {},
+) => api<{ id: number; entries: number }>("recurring/series", { method: "POST", json: { transaction_id, ...opts } });
+
+export const updateRecurring = (id: number, patch: { name?: string; cadence?: number; tracked?: boolean }) =>
+  api<{ id: number }>(`recurring/series/${id}`, { method: "PATCH", json: patch });
+
+/** Unlink a bill's entries and remove it (the entries stay). */
+export const deleteRecurring = (id: number) => api<{ ok: true }>(`recurring/series/${id}`, { method: "DELETE" });

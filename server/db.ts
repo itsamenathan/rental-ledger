@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { config } from "./config.ts";
 import * as schema from "./db/schema.ts";
 import { RESERVED_PROPERTY_SLUGS, uniqueSlug } from "./slugs.ts";
+import { backfillRecurringSeries } from "./services/recurring.ts";
 
 export { schema };
 export type DB = BetterSQLite3Database<typeof schema> & { $client: Database.Database };
@@ -72,6 +73,8 @@ function runMigrations(db: DB, path: string) {
     db.$client.pragma("foreign_keys = ON");
   }
   fillSlugs(db);
+  const converted = backfillRecurringSeries(db);
+  if (converted.length) log.info({ db: path, portfolios: converted }, "recurring bills converted to stored series");
   const after = applied();
   if (after > before && path !== ":memory:") {
     log.info({ db: path, applied: after - before, total: after }, "database migrations applied");

@@ -52,5 +52,10 @@ export function todoSummary(db: DB, opts: { propertyId?: number; today?: string 
     /** true from January to April, when the To do page shows the receipts count */
     tax_season: taxSeason,
     alerts: rec.alerts,
+    /** optional: unconfirmed entries that look like a recurring bill (not in total; track_recurring confirms one) */
+    recurring_suggestions: rec.suggestions.map(({ transaction_ids, expected_months: _e, ...s }) => ({
+      ...s,
+      transaction_id: transaction_ids[0],
+    })),
   };
 }

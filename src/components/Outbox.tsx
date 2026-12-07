@@ -144,6 +144,7 @@ const FIELD_LABELS: Record<string, string> = {
   account: "Account",
   needs_review: "Needs review",
   review_note: "Review note",
+  recurring_id: "Recurring bill",
 };
 
 /** What a waiting entry does, in a few words. */
@@ -172,6 +173,7 @@ export function OutboxList() {
   const show = (k: string, v: unknown) => {
     if (k === "amount") return money(Number(v));
     if (k === "category_id") return overview.categories.find((c) => c.id === v)?.name ?? String(v);
+    if (k === "recurring_id") return v == null ? "none" : "a recurring bill";
     if (k === "property_id") return overview.properties.find((p) => p.id === v)?.name ?? String(v);
     if (k === "date") return fmtDate(asText(v));
     if (typeof v === "boolean") return v ? "Yes" : "No";

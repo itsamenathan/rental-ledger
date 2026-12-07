@@ -53,6 +53,7 @@ export default function RecordBills({
             amount: (item.kind === "expense" ? -1 : 1) * Number(amount),
             category_id: item.category_id,
             property_id: item.property_id,
+            recurring_id: item.series_id,
             subcategory: item.subcategory,
             vendor: item.vendor,
             allocation: item.kind === "expense" ? item.allocation : null,
@@ -85,7 +86,7 @@ export default function RecordBills({
           </p>
           <ul className="record-list">
             {rows.map((r, i) => (
-              <li key={r.item.series_key} className={r.on ? "" : "off"}>
+              <li key={r.item.series_id} className={r.on ? "" : "off"}>
                 <label className="check record-name">
                   <input type="checkbox" checked={r.on} onChange={(e) => set(i, { on: e.target.checked })} />
                   <span>

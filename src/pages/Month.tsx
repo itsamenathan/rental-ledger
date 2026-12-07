@@ -3,6 +3,7 @@ import { apiUrl } from "../portfolio.ts";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 import {
   addLinkFor,
+  api,
   dismissRecurring,
   qs,
   type ChecklistItem,
@@ -331,7 +332,7 @@ function RecurringCard({
               <>
                 {summary} · still to come:{" "}
                 {open.map((i, n) => (
-                  <span key={i.series_key}>
+                  <span key={i.series_id}>
                     {n > 0 && ", "}
                     {i.label} ≈ {money(Math.abs(i.typical_amount))}{" "}
                     <small>({fmtDate(i.expected_date).replace(/, \d{4}$/, "")})</small>
@@ -384,14 +385,32 @@ function Checklist({
   const { canWrite } = useSession();
   const toast = useToast();
   const fine = async (i: ChecklistItem) => {
-    await dismissRecurring(i.series_key, ym);
+    await dismissRecurring(i.series_id, ym);
     toast({ text: `OK, nothing expected for ${i.label} this month`, kind: "ok" });
     onChanged();
+  };
+  /** Make an entry of the month this bill's payment, with Undo. */
+  const link = async (i: ChecklistItem, id: number) => {
+    const put = (recurring_id: number | null) => api(`transactions/${id}`, { method: "PATCH", json: { recurring_id } });
+    try {
+      await put(i.series_id);
+      toast({
+        text: `Linked to ${i.label}`,
+        kind: "ok",
+        action: {
+          label: "Undo",
+          run: () => void put(null).then(onChanged, (e) => toast({ text: (e as Error).message, kind: "error" })),
+        },
+      });
+      onChanged();
+    } catch (e) {
+      toast({ text: (e as Error).message, kind: "error" });
+    }
   };
   return (
     <ul className="bill-list">
       {items.map((i) => (
-        <li key={i.series_key} className={`bill ${i.state}`}>
+        <li key={i.series_id} className={`bill ${i.state}`}>
           <span className="bill-icon" title={STATE_TEXT[i.state]}>
             {STATE_ICON[i.state]}
           </span>
@@ -416,6 +435,18 @@ function Checklist({
               <span className="muted">≈ {money(Math.abs(i.typical_amount))}</span>
             )}
           </span>
+          {canWrite &&
+            i.candidates.map((c) => (
+              <span key={c.id} className="bill-actions bill-candidate">
+                <span className="muted small">
+                  Is it {c.vendor || "the entry"} {money(Math.abs(c.amount))} on{" "}
+                  {fmtDate(c.date).replace(/, \d{4}$/, "")}?
+                </span>
+                <button className="btn small" onClick={() => void link(i, c.id)}>
+                  Link
+                </button>
+              </span>
+            ))}
           {canWrite && i.state === "missing" && (
             <span className="bill-actions">
               <Link className="btn small" to={scoped(addLinkFor(i, i.expected_date, `/months/${ym}`))}>

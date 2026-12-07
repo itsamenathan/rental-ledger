@@ -27,6 +27,7 @@ export default function AddEntry() {
     subcategory: params.get("subcategory") ?? undefined,
     allocation: params.has("allocation") ? ((params.get("allocation") || null) as Allocation) : undefined,
     description: params.get("description") ?? undefined,
+    recurring_id: num("recurring_id"),
   };
   const back = params.get("back");
   // The saved rows read back from the list (it adds needs_receipt and shows later edits), newest first. While it

@@ -32,9 +32,9 @@ export default function AttentionList({
     <>
       <ul className="checks attention-list">
         {shown.map((a) => {
-          const s = series.find((x) => x.key === a.series_key);
+          const s = series.find((x) => x.id === a.series_id);
           return (
-            <li key={`${a.series_key}|${a.type}|${a.month}`} className={`check-item ${a.level}`}>
+            <li key={`${a.series_id}|${a.type}|${a.month}`} className={`check-item ${a.level}`}>
               <span className="status-icon">{ICON[a.type]}</span>
               <div className="attention-body">
                 <div>{a.message}</div>

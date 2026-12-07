@@ -3,10 +3,13 @@ import { Link, useLocation } from "react-router";
 import {
   addLinkFor,
   api,
+  deleteRecurring,
   qs,
+  trackRecurring,
   type Recurring,
   type RecurringAlert,
   type RecurringSeries,
+  type RecurringSuggestion,
   type Transaction,
   type TxList,
 } from "../api.ts";
@@ -114,7 +117,19 @@ export default function Todo() {
   const stateTax = summary.data?.state_tax_items ?? [];
   const alerts = rec.data?.alerts ?? [];
   const bills = [...alerts.filter((a) => a.level === "warning"), ...alerts.filter((a) => a.level === "info")];
-  const seriesOf = (a: RecurringAlert) => rec.data?.series.find((x) => x.key === a.series_key);
+  const suggestions = rec.data?.suggestions ?? [];
+  /** Confirm a suggestion as a bill, or as not one; Undo deletes what was made. */
+  const track = (sug: RecurringSuggestion, asBill: boolean) => {
+    let id = 0;
+    void act(
+      async () => {
+        id = (await trackRecurring(sug.transaction_ids[0]!, { cadence: sug.cadence, tracked: asBill })).id;
+      },
+      asBill ? `Tracking ${sug.label}` : `OK, ${sug.label} isn't a recurring bill`,
+      () => deleteRecurring(id),
+    );
+  };
+  const seriesOf = (a: RecurringAlert) => rec.data?.series.find((x) => x.id === a.series_id);
 
   const reloadAll = () => {
     void flagged.reload();
@@ -251,13 +266,34 @@ export default function Todo() {
         <Group title="Recurring bills" count={bills.filter((a) => a.level === "warning").length}>
           {bills.map((a) => (
             <BillRow
-              key={`${a.series_key}|${a.type}|${a.month}`}
+              key={`${a.series_id}|${a.type}|${a.month}`}
               alert={a}
               series={seriesOf(a)}
               property={propName(seriesOf(a)?.property_id ?? 0)}
               act={act}
               onChanged={reloadAll}
             />
+          ))}
+        </Group>
+      )}
+
+      {canWrite && suggestions.length > 0 && (
+        <Group title="Look like recurring bills">
+          {suggestions.map((sug) => (
+            <TodoRow
+              key={sug.transaction_ids[0]}
+              title={sug.label}
+              property={propName(sug.property_id)}
+              note={`${sug.cadence_label} · ${sug.fixed_amount ? "" : "about "}${money(Math.abs(sug.typical_amount))} · last ${fmtDate(sug.last_date)}. Track it to be told when a payment is missing.`}
+              to={scoped("/recurring")}
+            >
+              <button className="btn small primary" onClick={() => track(sug, true)}>
+                Track it
+              </button>
+              <button className="btn small ghost" onClick={() => track(sug, false)}>
+                Not a bill
+              </button>
+            </TodoRow>
           ))}
         </Group>
       )}
@@ -411,6 +447,7 @@ function BillRow({
             vendor: s.vendor,
             subcategory: s.subcategory,
             allocation: s.allocation ?? undefined,
+            recurring_id: s.id,
           },
         });
         id = tx.id;

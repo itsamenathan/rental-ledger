@@ -6,12 +6,19 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { DB } from "../db.ts";
 import { tx } from "../db.ts";
-import { auditLog, occupancy, recurringDismissals, subcategories, transactions } from "../db/schema.ts";
+import {
+  auditLog,
+  occupancy,
+  recurringDismissals,
+  recurringSeries,
+  subcategories,
+  transactions,
+} from "../db/schema.ts";
 import { currentPortfolioId } from "../portfolio.ts";
 import { audit, AppError, badRequest, notFound, requireWrite, type Actor } from "../context.ts";
 import * as ledger from "./ledger.ts";
 import { deleteOccupancy, upsertOccupancy } from "./rental.ts";
-import { dismiss, undismiss } from "./recurring.ts";
+import { deleteSeries, dismiss, undismiss, updateSeries } from "./recurring.ts";
 import { dismissRepeat, repeatDismissalExists, undismissRepeat } from "./invoice-repeats.ts";
 import { addReceiptExclusion, listReceiptExclusions, removeReceiptExclusion } from "./receipts.ts";
 import { setSubcategoryReceiptRule } from "./categories.ts";
@@ -42,6 +49,7 @@ const TX_FIELDS = [
   "possible_depreciation",
   "depreciation_note",
   "property_id",
+  "recurring_id",
 ];
 const CATEGORY_FIELDS = [
   "name",
@@ -274,12 +282,33 @@ function plan(r: Row): Plan | null {
           }
         : null;
     case "recurring_dismissal:delete":
-      return typeof c.series_key === "string"
+      // Entries from before recurring bills were stored name the bill by a text key and can't be put back.
+      return typeof c.series_id === "number" && typeof c.month === "string"
         ? {
             describe: "Mark it as fine again",
-            run: (db, a) => dismiss(db, a, { series_key: c.series_key, month: c.month ?? null }),
+            run: (db, a) => dismiss(db, a, { series_id: c.series_id, month: c.month }),
           }
         : null;
+    case "recurring_series:create":
+      return id
+        ? {
+            describe: "Stop tracking it as a recurring bill (the entries stay)",
+            run: (db, a) => {
+              if (db.select({ id: recurringSeries.id }).from(recurringSeries).where(eq(recurringSeries.id, id)).get())
+                deleteSeries(db, a, id);
+            },
+          }
+        : null;
+    case "recurring_series:update": {
+      if (!id) return null;
+      const patch = before(c as Diff, ["name", "cadence", "tracked"]);
+      return Object.keys(patch).length
+        ? {
+            describe: `Put back ${Object.keys(patch).join(", ")} on the recurring bill`,
+            run: (db, a) => updateSeries(db, a, id, patch),
+          }
+        : null;
+    }
 
     case "owner_stay:create":
       return id ? { describe: "Delete that owner stay", run: (db, a) => deleteOwnerStay(db, a, id) } : null;

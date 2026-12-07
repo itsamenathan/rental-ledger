@@ -1864,6 +1864,45 @@ tr.dirty td {
   gap: 0.4rem;
   flex-wrap: wrap;
 }
+/* New recurring bill: pick one of its payments */
+.pick-entries {
+  list-style: none;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  max-height: 22rem;
+  overflow-y: auto;
+}
+.pick-entries button {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: center;
+  width: 100%;
+  padding: 0.55rem 0.4rem;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.pick-entries button:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.pick-entries button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.pick-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* "Is it … ? Link": an entry of the month that may be this payment */
+.bill-candidate {
+  align-items: center;
+}
 .bill-icon {
   width: 1.4rem;
   height: 1.4rem;
@@ -3390,6 +3429,16 @@ dl.details dd {
 .ef-rows label.ef-row > input:hover {
   border-color: var(--border);
 }
+.ef-rows label.ef-row > select {
+  background-color: transparent;
+  border-color: transparent;
+  padding-left: 0.5rem;
+  margin-left: -0.5rem;
+  width: calc(100% + 0.5rem);
+}
+.ef-rows label.ef-row > select:hover {
+  border-color: var(--border);
+}
 .ef-help {
   display: block;
   margin-top: 0.4rem;
@@ -3429,7 +3478,11 @@ dl.details dd {
   font-weight: 400;
 }
 .ef-more .more-body {
-  padding: 0.25rem 0.9rem 0.1rem;
+  padding: 0;
+}
+/* the folded rows sit inside the summary's row, so they draw their own dividers */
+.ef-more .more-body .ef-row {
+  border-top: 1px solid var(--border);
 }
 .ef-foot {
   margin-top: 0.9rem;

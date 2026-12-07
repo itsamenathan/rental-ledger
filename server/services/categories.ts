@@ -6,9 +6,8 @@
 import { and, count, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
-import { categories, recurringDismissals, subcategories, transactions } from "../db/schema.ts";
+import { categories, subcategories, transactions } from "../db/schema.ts";
 import { audit, badRequest, cents, dollars, requireAdminWrite, requireWrite, type Actor } from "../context.ts";
-import { currentPortfolioId } from "../portfolio.ts";
 import { categoriesInPortfolio, deleteCategory, getCategory, resolveCategory, txInPortfolio } from "./ledger.ts";
 import { RECEIPT_POLICIES, type ReceiptPolicy } from "./receipts.ts";
 
@@ -86,23 +85,6 @@ function savedRow(db: DB, categoryId: number, name: string) {
     .get();
 }
 
-/** Point recurring-bill dismissals at a series' new key after a rename/move, so dismissed months stay dismissed. */
-function rekeyDismissals(db: DB, match: (cat: string, sub: string) => boolean, next: (parts: string[]) => string[]) {
-  const mine = eq(recurringDismissals.portfolioId, currentPortfolioId(db));
-  for (const d of db.select().from(recurringDismissals).where(mine).all()) {
-    const parts = d.seriesKey.split(":");
-    if (parts.length !== 4 || !match(parts[1]!, parts[3]!)) continue;
-    const key = next(parts).join(":");
-    const clash = db
-      .select({ id: recurringDismissals.id })
-      .from(recurringDismissals)
-      .where(and(eq(recurringDismissals.seriesKey, key), eq(recurringDismissals.month, d.month), mine))
-      .get();
-    if (clash) db.delete(recurringDismissals).where(eq(recurringDismissals.id, d.id)).run();
-    else db.update(recurringDismissals).set({ seriesKey: key }).where(eq(recurringDismissals.id, d.id)).run();
-  }
-}
-
 function touch(actor: Actor) {
   return { updatedAt: sql`strftime('%Y-%m-%dT%H:%M:%fZ','now')`, updatedBy: actor.user.id };
 }
@@ -142,11 +124,6 @@ export function renameSubcategory(db: DB, actor: Actor, raw: unknown) {
     if (src && dst) db.delete(subcategories).where(eq(subcategories.id, src.id)).run();
     else if (src) db.update(subcategories).set({ name: p.to }).where(eq(subcategories.id, src.id)).run();
     if (!src && !ids.length) throw badRequest(`No subcategory "${p.from}" in ${cat.name}`);
-    rekeyDismissals(
-      db,
-      (c, s) => c === String(cat.id) && s === lower(p.from),
-      ([pr, c, v]) => [pr!, c!, v!, lower(p.to)],
-    );
     audit(db, actor, "rename", "subcategory", cat.id, {
       category: cat.name,
       from: p.from,
@@ -180,11 +157,6 @@ export function removeSubcategory(db: DB, actor: Actor, raw: unknown) {
     db.delete(subcategories)
       .where(and(eq(subcategories.categoryId, cat.id), eq(sql`lower(${subcategories.name})`, lower(p.name))))
       .run();
-    rekeyDismissals(
-      db,
-      (c, s) => c === String(cat.id) && s === lower(p.name),
-      ([pr, c, v]) => [pr!, c!, v!, lower(p.move_to)],
-    );
     audit(db, actor, "delete", "subcategory", cat.id, {
       category: cat.name,
       name: p.name,
@@ -286,11 +258,6 @@ export function deleteCategoryMoving(db: DB, actor: Actor, id: number, raw: unkn
             receiptMinCents: s.receiptMinCents,
           })
           .run();
-    rekeyDismissals(
-      db,
-      (c) => c === String(from.id),
-      ([pr, , v, s]) => [pr!, String(to.id), v!, s!],
-    );
     audit(db, actor, "update", "transaction", null, { category: [from.name, to.name], transactions: ids });
     deleteCategory(db, actor, from.id);
     return { deleted: from.name, moved_to: to.name, moved: ids.length };

@@ -51,6 +51,7 @@ import {
 } from "./receipts.ts";
 import { currentPortfolioId } from "../portfolio.ts";
 import { claimUploads, uploadIds } from "./uploads.ts";
+import { assertSeriesFits, autoLinkEntry } from "./recurring.ts";
 
 // ======================= shared schema bits =======================
 
@@ -463,6 +464,12 @@ const txFields = {
     .nullable()
     .optional()
     .describe("Stable id from the source system; duplicates are rejected"),
+  recurring_id: z
+    .number()
+    .int()
+    .nullable()
+    .optional()
+    .describe("The recurring bill this is a payment of (get_recurring); left out, it joins the one it matches, if any"),
   client_id: z
     .string()
     .trim()
@@ -499,6 +506,9 @@ export const transactionPatch = z.object({
   reference: z.string().max(500).optional(),
   needs_review: z.boolean().optional(),
   review_note: z.string().max(2000).optional(),
+  recurring_id: txFields.recurring_id.describe(
+    "The recurring bill this is a payment of; null takes it out of its bill",
+  ),
   refund: z.boolean().default(false),
   expected_updated_at: z
     .string()
@@ -542,6 +552,7 @@ function selectTx(db: DB) {
       source: transactions.source,
       external_id: transactions.externalId,
       linked_to: transactions.linkedTo,
+      recurring_id: transactions.recurringId,
       attachment_count: attachmentCount,
       created_at: transactions.createdAt,
       created_by: createdByUser.email,
@@ -872,9 +883,12 @@ function prepareRow(db: DB, raw: unknown, opts: CreateOptions) {
   assertFlagOk(category.kind, v.possible_depreciation);
   const alloc =
     v.allocation !== undefined ? v.allocation : category.kind === "expense" ? category.default_allocation : null;
+  const propertyId = resolvePropertyId(db, v.property_id ?? v.property);
+  if (v.recurring_id != null) assertSeriesFits(db, v.recurring_id, propertyId);
   return {
     portfolioId: currentPortfolioId(db),
-    propertyId: resolvePropertyId(db, v.property_id ?? v.property),
+    propertyId,
+    recurringId: v.recurring_id ?? null,
     date: v.date,
     amountCents,
     categoryId: category.id,
@@ -896,11 +910,14 @@ type PreparedRow = ReturnType<typeof prepareRow>;
 
 function insertRow(db: DB, actor: Actor | null, row: PreparedRow, source: string): number {
   const userId = actor?.user.id ?? null;
-  return db
+  const id = db
     .insert(transactions)
     .values({ ...row, source, createdBy: userId, updatedBy: userId })
     .returning({ id: transactions.id })
     .get().id;
+  // Not part of a bill the caller named: it joins the recurring bill it matches, if there is exactly one.
+  if (row.recurringId == null) autoLinkEntry(db, id);
+  return id;
 }
 
 const nowIso = sql`strftime('%Y-%m-%dT%H:%M:%fZ','now')`;
@@ -974,12 +991,20 @@ export function updateTransaction(db: DB, actor: Actor, id: number, raw: unknown
     alloc = category.default_allocation;
   const flagged = p.possible_depreciation ?? before.possible_depreciation;
   assertFlagOk(category.kind, flagged);
+  const propertyId =
+    p.property_id != null || p.property != null ? resolvePropertyId(db, p.property_id ?? p.property) : undefined;
+  // Renaming a vendor or subcategory keeps an entry in its recurring bill; moving it to another property or category
+  // takes it out (the bill is that property's, and the entry is a different kind of payment now).
+  let recurringId = p.recurring_id;
+  if (recurringId != null) assertSeriesFits(db, recurringId, propertyId ?? before.property_id);
+  const moved = (propertyId ?? before.property_id) !== before.property_id || category.id !== before.category_id;
+  if (recurringId === undefined && moved && before.recurring_id != null) recurringId = null;
 
   return tx(db, () => {
     db.update(t)
       .set({
-        propertyId:
-          p.property_id != null || p.property != null ? resolvePropertyId(db, p.property_id ?? p.property) : undefined,
+        propertyId,
+        recurringId,
         date: p.date,
         amountCents,
         categoryId: category.id,
@@ -999,6 +1024,14 @@ export function updateTransaction(db: DB, actor: Actor, id: number, raw: unknown
       .where(eq(t.id, id))
       .run();
     claimUploads(db, actor, id, uploadsOf(raw));
+    // An entry that wasn't in a bill (or was just taken out of one by a move) may now match one.
+    // (the entry form sends every field, so compare with what was there)
+    const norm = (x: string) => x.trim().toLowerCase();
+    const renamed =
+      (p.vendor !== undefined && norm(p.vendor) !== norm(before.vendor)) ||
+      (p.subcategory !== undefined && norm(p.subcategory) !== norm(before.subcategory));
+    if (p.recurring_id === undefined && ((before.recurring_id == null && (renamed || moved)) || recurringId === null))
+      autoLinkEntry(db, id);
     const after = getTransaction(db, id);
     const { updated_at: _a, updated_by: _b, ...b } = before;
     const { updated_at: _c, updated_by: _d, ...a } = after;

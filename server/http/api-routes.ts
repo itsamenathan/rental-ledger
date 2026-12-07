@@ -483,6 +483,11 @@ api.get("/reports/years", (c) => c.json(reports.yearTotals(getDb(), queryScope(c
 api.get("/reports/categories", (c) => c.json(reports.categoryMonths(getDb(), queryYear(c), queryScope(c))));
 api.get("/todo", (c) => c.json(todoSummary(getDb(), { propertyId: queryScope(c) })));
 api.get("/recurring", (c) => c.json(recurring.recurring(getDb(), { propertyId: queryScope(c) })));
+api.post("/recurring/series", async (c) => c.json(recurring.trackSeries(getDb(), actorOf(c), await body(c)), 201));
+api.patch("/recurring/series/:id", async (c) =>
+  c.json(recurring.updateSeries(getDb(), actorOf(c), id(c), await body(c))),
+);
+api.delete("/recurring/series/:id", (c) => c.json(recurring.deleteSeries(getDb(), actorOf(c), id(c))));
 api.post("/recurring/dismissals", async (c) => c.json(recurring.dismiss(getDb(), actorOf(c), await body(c)), 201));
 api.delete("/recurring/dismissals/:id", (c) => c.json(recurring.undismiss(getDb(), actorOf(c), id(c))));
 api.get("/reports/tax", (c) => c.json(reports.taxReport(getDb(), queryYear(c), queryProperty(c))));
