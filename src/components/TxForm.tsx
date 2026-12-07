@@ -1,5 +1,13 @@
 import { useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { api, ApiError, type Allocation, type Attachment, type Transaction } from "../api.ts";
+import {
+  api,
+  ApiError,
+  type Allocation,
+  type Attachment,
+  type Recurring,
+  type Transaction,
+  trackRecurring,
+} from "../api.ts";
 import { fmtDate, fmtDayDate, money, today } from "../format.ts";
 import { useApi, useSession, useProperty, useConfirm } from "../hooks.ts";
 import {
@@ -34,6 +42,14 @@ interface Suggestions {
   category_use: { category_id: number; uses: number }[];
 }
 
+/** The cadences offered for starting a bill from one entry (the Recurring page can change it later). */
+const NEW_BILL_CADENCES = [
+  [1, "monthly"],
+  [3, "quarterly"],
+  [6, "twice-a-year"],
+  [12, "yearly"],
+] as const;
+
 /** Category chips shown before "More…". */
 const CATEGORY_CHIPS = 6;
 
@@ -46,6 +62,8 @@ export interface TxPrefill {
   subcategory?: string;
   allocation?: Allocation;
   description?: string;
+  /** The recurring bill the new entry is a payment of (from a missing bill's "Add it") */
+  recurring_id?: number;
 }
 
 interface Props {
@@ -79,6 +97,7 @@ type Seed = Pick<
   | "review_note"
   | "possible_depreciation"
   | "depreciation_note"
+  | "recurring_id"
 >;
 
 /** A waiting entry's saved payload, in the shape the form starts from. */
@@ -98,6 +117,7 @@ function seedFromPayload(p: Record<string, unknown>, kindOf: (categoryId: number
     review_note: asText(p.review_note),
     possible_depreciation: !!p.possible_depreciation,
     depreciation_note: asText(p.depreciation_note),
+    recurring_id: typeof p.recurring_id === "number" ? p.recurring_id : null,
   };
 }
 
@@ -115,12 +135,14 @@ const PATCH_KEYS = [
   "review_note",
   "possible_depreciation",
   "depreciation_note",
+  "recurring_id",
 ] as const;
 
 /** Only the fields that differ from the entry as loaded, so a later "keep mine" can't undo other changes. */
 function changedFields(before: Seed, payload: Record<string, unknown>) {
   const patch: Record<string, unknown> = {};
   for (const k of PATCH_KEYS) {
+    if (k === "recurring_id" && !(k in payload)) continue; // sent only when picked in the form
     const was = before[k];
     const now = payload[k];
     const same = k === "amount" ? Math.round(Number(was) * 100) === Math.round(Number(now) * 100) : was === now;
@@ -176,6 +198,13 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
   const [needsReview, setNeedsReview] = useState(seed?.needs_review ?? false);
   const [reviewNote, setReviewNote] = useState(seed?.review_note ?? "");
   const [flagged, setFlagged] = useState(seed?.possible_depreciation ?? false);
+  /** The recurring bill picked in the form; undefined = left as it is */
+  const [recurringId, setRecurringId] = useState<number | null | undefined>(
+    existing || queued ? undefined : prefill.recurring_id,
+  );
+  /** "New … bill" picked: after saving, the entry starts a recurring bill with this cadence */
+  const [newCadence, setNewCadence] = useState<number | null>(null);
+  const bills = useApi<Recurring>(existing && !queued ? `recurring?property=${existing.property_id}` : null);
   const [depNote, setDepNote] = useState(seed?.depreciation_note ?? "");
   const receipts = useReceiptUploads({ stage: !queued });
   const [attachments, setAttachments] = useState<Attachment[]>(existing?.attachments ?? []);
@@ -326,6 +355,8 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
       review_note: needsReview ? reviewNote : "",
       possible_depreciation: kind === "expense" && flagged,
       depreciation_note: kind === "expense" && flagged ? depNote : "",
+      // only when changed: sending the current one with a new property would be refused
+      ...(recurringId !== undefined && recurringId !== existing?.recurring_id ? { recurring_id: recurringId } : {}),
     };
     const label = `${category?.name ?? "Entry"}${vendor ? ` (${vendor})` : ""} · ${money(sign * value)}`;
     const resetForAnother = () => {
@@ -339,6 +370,7 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
       setReviewNote("");
       setFlagged(false);
       setDepNote("");
+      setRecurringId(undefined); // a bill from "Add it" was for the first entry only
       carried.current = vendor;
       amountRef.current?.focus();
     };
@@ -413,6 +445,14 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
           throw new Error(
             `The entry was saved, but the receipt was refused: ${(err as Error).message}. Open the entry from Transactions to attach another file.`,
           );
+        }
+      }
+      if (newCadence && existing) {
+        try {
+          await trackRecurring(saved.id, { cadence: newCadence });
+          saved = { ...saved, recurring_id: (await api<Transaction>(`transactions/${saved.id}`)).recurring_id };
+        } catch (err) {
+          throw new Error(`The entry was saved, but it couldn't start a recurring bill: ${(err as Error).message}`);
         }
       }
       onSaved({ ...saved, attachment_count: saved.attachment_count + uploaded }, { another: anotherRef.current });
@@ -627,12 +667,13 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
             <span className="ef-more-list">
               {account ? <span className="ef-more-value">{account} · </span> : null}
               {account ? "" : kind === "expense" ? "Paid from, " : "Deposited to, "}
-              {severalProperties ? "property, " : ""}refund, review
+              {severalProperties ? "property, " : ""}
+              {existing && bills.data?.series.length ? "recurring, " : ""}flags
             </span>
           </summary>
           <div className="more-body">
-            <label>
-              {kind === "expense" ? "Paid from" : "Deposited to"}
+            <label className="ef-row">
+              <span className="ef-k">{kind === "expense" ? "Paid from" : "Deposited to"}</span>
               <input
                 list="account-list"
                 value={account}
@@ -646,8 +687,8 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
               </datalist>
             </label>
             {severalProperties && (
-              <label>
-                Property
+              <label className="ef-row">
+                <span className="ef-k">Property</span>
                 <select value={propertyId} onChange={(e) => setPropertyId(Number(e.target.value))}>
                   {overview.properties.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -657,37 +698,99 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
                 </select>
               </label>
             )}
-            <label className="check">
-              <input type="checkbox" checked={refund} onChange={(e) => setRefund(e.target.checked)} />
-              {kind === "expense"
-                ? "This is a refund or reimbursement (money back)"
-                : "This is a reversal / chargeback (money out)"}
-            </label>
-            <label className="check">
-              <input type="checkbox" checked={needsReview} onChange={(e) => setNeedsReview(e.target.checked)} />
-              Needs review
-            </label>
-            {needsReview && (
-              <input
-                placeholder="What needs checking?"
-                value={reviewNote}
-                onChange={(e) => setReviewNote(e.target.value)}
-              />
+            {existing && bills.data && propertyId === existing.property_id && (
+              <label className="ef-row">
+                <span className="ef-k">Recurring</span>
+                <select
+                  value={
+                    newCadence
+                      ? `new:${newCadence}`
+                      : String(recurringId === undefined ? (existing.recurring_id ?? "") : (recurringId ?? ""))
+                  }
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v.startsWith("new:")) {
+                      setNewCadence(Number(v.slice(4)));
+                      // out of its current bill first; the new one takes it after the save
+                      setRecurringId(existing.recurring_id != null ? null : undefined);
+                    } else {
+                      setNewCadence(null);
+                      setRecurringId(v ? Number(v) : null);
+                    }
+                  }}
+                >
+                  <option value="">Not a recurring bill</option>
+                  {bills.data.series.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.label}
+                      {b.tracked ? "" : " (not tracked)"} · {b.cadence_label.toLowerCase()}
+                    </option>
+                  ))}
+                  <optgroup label="Start a new recurring bill">
+                    {NEW_BILL_CADENCES.map(([c, name]) => (
+                      <option key={c} value={`new:${c}`}>
+                        New {name} bill
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+              </label>
             )}
-            {kind === "expense" && (
-              <div className="possible-depreciation">
-                <label className="check">
-                  <input type="checkbox" checked={flagged} onChange={(e) => setFlagged(e.target.checked)} />
-                  Possibly depreciable: let the preparer decide
-                </label>
-                {flagged && (
-                  <input
-                    placeholder="Why? e.g. couch for the rental, carpet replacement"
-                    value={depNote}
-                    onChange={(e) => setDepNote(e.target.value)}
-                  />
+            <div className="ef-row stack" role="group" aria-label="Flags">
+              <span className="ef-k">Flags</span>
+              <div className="chips">
+                <button
+                  type="button"
+                  className={`chip ${refund ? "on" : ""}`}
+                  aria-pressed={refund}
+                  onClick={() => setRefund(!refund)}
+                >
+                  {kind === "expense" ? "Refund" : "Reversal"}
+                </button>
+                <button
+                  type="button"
+                  className={`chip ${needsReview ? "on" : ""}`}
+                  aria-pressed={needsReview}
+                  onClick={() => setNeedsReview(!needsReview)}
+                >
+                  Needs review
+                </button>
+                {kind === "expense" && (
+                  <button
+                    type="button"
+                    className={`chip ${flagged ? "on" : ""}`}
+                    aria-pressed={flagged}
+                    onClick={() => setFlagged(!flagged)}
+                  >
+                    Possibly depreciable
+                  </button>
                 )}
               </div>
+              {flagged && (
+                <small className="ef-help">
+                  The preparer decides whether to depreciate it; the totals don't change.
+                </small>
+              )}
+            </div>
+            {needsReview && (
+              <label className="ef-row">
+                <span className="ef-k">To check</span>
+                <input
+                  placeholder="What needs checking?"
+                  value={reviewNote}
+                  onChange={(e) => setReviewNote(e.target.value)}
+                />
+              </label>
+            )}
+            {kind === "expense" && flagged && (
+              <label className="ef-row">
+                <span className="ef-k">Why</span>
+                <input
+                  placeholder="e.g. couch for the rental, carpet replacement"
+                  value={depNote}
+                  onChange={(e) => setDepNote(e.target.value)}
+                />
+              </label>
             )}
           </div>
         </details>

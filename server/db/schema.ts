@@ -58,6 +58,12 @@ export const portfolios = sqliteTable(
     slug: text("slug").notNull(),
     name: text("name").notNull(),
     archived: integer("archived", { mode: "boolean" }).notNull().default(false),
+    /**
+     * Recurring bills used to be worked out from history on every request. The one-time step that turned each
+     * portfolio's detected bills into `recurring_series` rows (`backfillRecurringSeries`, after migrating) is done
+     * when this is true. New portfolios start true; the migration set existing ones to false.
+     */
+    recurringBackfilled: integer("recurring_backfilled", { mode: "boolean" }).notNull().default(true),
     createdAt: createdAt(),
   },
   // Names needn't be unique: a server-wide unique name would let one portfolio's admin find out what others are
@@ -240,6 +246,40 @@ export const subcategories = sqliteTable(
   (t) => [uniqueIndex("subcategories_category_name").on(t.categoryId, t.name)],
 );
 
+/**
+ * A recurring bill or income the person (or the first-run backfill) confirmed: one property's rent-like thing that
+ * comes every `cadence` months. Entries belong to it through `transactions.recurring_id`, so renaming a vendor or
+ * subcategory on an entry can't make the bill look unpaid. Its category, vendor, subcategory and allocation are those of
+ * its latest entry (services/recurring.ts); only the name can be overridden here.
+ */
+export const recurringSeries = sqliteTable(
+  "recurring_series",
+  {
+    id: integer("id").primaryKey(),
+    portfolioId: integer("portfolio_id")
+      .notNull()
+      .references(() => portfolios.id),
+    propertyId: integer("property_id").notNull(),
+    /** "" = named after its latest entry (vendor · subcategory, else the category) */
+    name: text("name").notNull().default(""),
+    /** Months between payments: 1, 2, 3, 4, 6 or 12 */
+    cadence: integer("cadence").notNull().default(1),
+    /** false = "not tracked": not a bill, or one the person stopped tracking. Its entries stay linked. */
+    tracked: integer("tracked", { mode: "boolean" }).notNull().default(true),
+    createdAt: createdAt(),
+    createdBy: integer("created_by").references(() => users.id),
+  },
+  (t) => [
+    foreignKey({
+      name: "recurring_series_property_fk",
+      columns: [t.propertyId, t.portfolioId],
+      foreignColumns: [properties.id, properties.portfolioId],
+    }),
+    index("recurring_series_portfolio").on(t.portfolioId),
+    check("recurring_series_cadence_check", sql`${t.cadence} IN (1,2,3,4,6,12)`),
+  ],
+);
+
 export const transactions = sqliteTable(
   "transactions",
   {
@@ -270,6 +310,8 @@ export const transactions = sqliteTable(
     clientId: text("client_id"),
     /** The entry this one belongs with, e.g. a Stripe fee and its add-back point at their deposit. Null = none. */
     linkedTo: integer("linked_to").references((): AnySQLiteColumn => transactions.id),
+    /** The recurring bill this entry is a payment of (`recurring_series`). Null = none. */
+    recurringId: integer("recurring_id").references((): AnySQLiteColumn => recurringSeries.id),
     createdAt: createdAt(),
     createdBy: integer("created_by").references(() => users.id),
     updatedAt: text("updated_at").notNull().default(now),
@@ -299,6 +341,9 @@ export const transactions = sqliteTable(
     index("tx_linked_to")
       .on(t.linkedTo)
       .where(sql`${t.linkedTo} IS NOT NULL`),
+    index("tx_recurring")
+      .on(t.recurringId)
+      .where(sql`${t.recurringId} IS NOT NULL`),
     index("tx_review")
       .on(t.needsReview)
       .where(sql`${t.needsReview} = 1 AND ${t.deletedAt} IS NULL`),
@@ -566,8 +611,9 @@ export const auditLog = sqliteTable(
 );
 
 /**
- * User feedback on recurring-expense detection. A row with month = '' stops tracking the whole series;
- * a row with a month (YYYY-MM) says "nothing was due / it's fine" for that one month.
+ * "Nothing was due this month" for one month of a recurring bill (`month` = YYYY-MM). Before recurring bills were
+ * stored, a row also said "stop tracking" (month = '') and named its series by a text key; `series_key` and
+ * those rows are only read once, by `backfillRecurringSeries`, which fills `series_id`.
  */
 export const recurringDismissals = sqliteTable(
   "recurring_dismissals",
@@ -576,14 +622,15 @@ export const recurringDismissals = sqliteTable(
     portfolioId: integer("portfolio_id")
       .notNull()
       .references(() => portfolios.id),
-    /** property:category:vendor:subcategory, see services/recurring.ts */
-    seriesKey: text("series_key").notNull(),
+    seriesId: integer("series_id").references(() => recurringSeries.id, { onDelete: "cascade" }),
+    /** Legacy "property:category:vendor:subcategory"; unused once `series_id` is set */
+    seriesKey: text("series_key"),
     month: text("month").notNull().default(""),
     note: text("note").notNull().default(""),
     createdAt: createdAt(),
     createdBy: integer("created_by").references(() => users.id),
   },
-  (t) => [uniqueIndex("recurring_dismissals_unique").on(t.seriesKey, t.month)],
+  (t) => [uniqueIndex("recurring_dismissals_series_month").on(t.seriesId, t.month)],
 );
 
 /**

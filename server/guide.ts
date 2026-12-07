@@ -35,7 +35,7 @@ get_calendar, list_calendar_feeds, add_calendar_feed, refresh_calendar_feeds,
 add_category, update_category, delete_category, add_subcategory, rename_subcategory,
 remove_subcategory, set_subcategory_receipt_rule, list_receipt_exclusions, add_receipt_exclusion, remove_receipt_exclusion,
 get_state_tax, mark_state_tax_paid, link_state_tax_expense, clear_state_tax_paid, set_state_tax_location_id,
-month_summary, category_by_month, year_totals, get_todo, get_recurring, dismiss_recurring, recent_changes, undo_change.
+month_summary, category_by_month, year_totals, get_todo, get_recurring, track_recurring, update_recurring, delete_recurring, dismiss_recurring, recent_changes, undo_change.
 
 ## Data model
 
@@ -115,8 +115,11 @@ manager paperwork belong to one property. Users, API keys, categories, receipt r
     GET    /api/reports/years                  totals per year
     GET    /api/reports/categories?year=       category (+ subcategory) × month grid
     GET    /api/todo                           to-do counts (flagged, unallocated, recurring alerts, missing receipts)
-    GET    /api/recurring                      learned recurring bills + alerts (missing, duplicate, amount changed)
-    POST   /api/recurring/dismissals           {series_key, month?} "fine this month" / stop tracking; DELETE /:id undoes
+    GET    /api/recurring                      recurring bills (stored series; entries carry recurring_id) + suggestions
+                                               (unconfirmed entries that look like a bill) + alerts (missing, duplicate, changed)
+    POST   /api/recurring/series               {transaction_id, cadence?, name?, tracked?} confirm a bill (tracked=false: not a bill)
+    PATCH  /api/recurring/series/:id           {name?, cadence?, tracked?}; DELETE unlinks its entries and removes it
+    POST   /api/recurring/dismissals           {series_id, month} "fine this month"; DELETE /:id undoes
     GET    /api/reports/tax-worksheet.pdf?year= the filled worksheet alone; download=1 saves it, else it opens
     GET    /api/reports/tax-package.zip?year=  for the tax preparer: filled worksheet PDF, Summary.txt, CSVs, receipts
     GET    /api/reports/tax?year=              the preparer's rental worksheet: general, income, worksheet.lines

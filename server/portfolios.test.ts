@@ -97,8 +97,9 @@ async function seedPortfolio(actor: Actor, tag: string, amount: number) {
   });
   const exclusion = receipts.addReceiptExclusion(db, actor, { name: `${tag}Exclude`, note: `${tag} note` });
   const profile = csvImport.saveProfile(db, actor, { name: `${tag}Profile`, headers: [`${tag}Header`], mapping: {} });
+  const series = recurring.trackSeries(db, actor, { transaction_id: t.id, cadence: 1, name: `${tag}Series` });
   const dismissal = recurring.dismiss(db, actor, {
-    series_key: recurring.seriesKey(property.id, category.id, `${tag}Vendor`, `${tag}Sub`),
+    series_id: series.id,
     month: "2026-02",
     note: `${tag} dismissal`,
   });
@@ -182,6 +183,7 @@ async function seedPortfolio(actor: Actor, tag: string, amount: number) {
     exclusion: exclusion.id,
     profile: profile.id,
     dismissal: dismissal.id,
+    series: series.id,
     occupancy: occupancy.id!,
     stay: stay.stay.id,
     feed: feed.id,
@@ -383,6 +385,7 @@ function idsFor(path: string): number[] {
     "/api/manager/repeat-dismissals": [B.repeatDismissal],
     "/api/receipt-exclusions": [B.exclusion],
     "/api/recurring/dismissals": [B.dismissal],
+    "/api/recurring/series": [B.series],
     "/api/uploads": [B.pending],
     "/api/users": [bUserId],
     "/api/api-keys": [B.keyId],
@@ -511,7 +514,18 @@ describe("portfolio isolation", () => {
     const before = snapshotB();
     const tools = await mcpTools();
     expect(tools.length).toBeGreaterThan(40);
-    const bIds = [B.transaction, B.income, B.trashed, B.attachment, B.category, B.occupancy, B.stay, B.feed, B.doc];
+    const bIds = [
+      B.transaction,
+      B.income,
+      B.trashed,
+      B.attachment,
+      B.category,
+      B.occupancy,
+      B.stay,
+      B.feed,
+      B.doc,
+      B.series,
+    ];
     const failures: string[] = [];
     for (const tool of tools) {
       const props = Object.keys(tool.inputSchema.properties ?? {});
@@ -555,6 +569,10 @@ describe("portfolio isolation", () => {
       ["POST", "/api/transactions/bulk", { transactions: [{ ...entry, property_id: B.property }], dry_run: false }],
       ["PATCH", `/api/transactions/${A.transaction}`, { category_id: B.category }],
       ["PATCH", `/api/transactions/${A.transaction}`, { property_id: B.property }],
+      ["PATCH", `/api/transactions/${A.transaction}`, { recurring_id: B.series }],
+      ["POST", "/api/transactions", { ...entry, recurring_id: B.series }],
+      ["POST", "/api/recurring/series", { transaction_id: B.transaction }],
+      ["POST", "/api/recurring/dismissals", { series_id: B.series, month: "2026-05" }],
       ["PATCH", `/api/attachments/${A.attachment}`, { transaction_id: B.transaction }],
       ["POST", `/api/attachments/${A.attachment}/link`, { transaction_id: B.transaction }],
       ["POST", "/api/subcategories", { category: B.category, name: "x" }],

@@ -30,9 +30,11 @@ Income and expense tracking for short-term rental properties, built for year-end
   last month, the same month last year and the 12-month average, with every transaction grouped by category.
 - **Categories by month**: a category × month grid for the year (split by subcategory, e.g. Utilities → Electric,
   Gas, Internet), with last year's total alongside. Click any amount to see the transactions behind it.
-- **Recurring bills, learned from history**: anything paid on a steady schedule (monthly, quarterly, yearly…) is
-  tracked automatically. A missing payment, an exact duplicate or a changed amount is flagged on the overview;
-  "Add it" pre-fills the entry, and "Nothing was due" / "Stop tracking" teach it what to ignore.
+- **Recurring bills**: payments on a steady schedule (monthly, quarterly, yearly…) are suggested on the Recurring page
+  and become bills once you confirm them. Each bill owns its payments, so renaming a vendor or subcategory doesn't
+  make it look unpaid, and new entries join the bill they match. A missing payment, an exact duplicate or a changed
+  amount is flagged on the overview; "Add it" pre-fills the entry, and "Nothing was due" / "Stop tracking" teach it
+  what to ignore.
 - **Category management** (Settings → Categories): add, rename, archive or delete categories (deleting one that's in
   use moves its transactions to another); add, rename (or merge) and remove subcategories across all transactions.
 - **Search by amount**: `69.95`, `50-100`, `>500`, `~70` (within 10%), or type `$69.95` in the search box.

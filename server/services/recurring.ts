@@ -1,16 +1,23 @@
 /**
- * Recurring-transaction detection. Learns bills from history (no setup): transactions are grouped into series by
- * property + category + vendor + subcategory, a series whose recent months follow a steady cadence (monthly,
- * every 2/3/4/6 months, yearly) is treated as recurring, and gaps in that cadence are reported as missing.
- * User feedback (ignore a series, or "nothing was due this month") is stored in recurring_dismissals.
+ * Recurring bills and income. A recurring bill is a stored series (`recurring_series`) that its payments belong to
+ * (`transactions.recurring_id`), so what counts as paid never depends on spelling: a vendor filled in later, a renamed
+ * subcategory or a merged category leave the bill as it was. History is the series' own entries; gaps in its cadence
+ * are reported as missing.
+ *
+ * A new entry joins a series by itself when it has the same property, category and subcategory as the series' entries
+ * and a vendor it has seen (or one of them has none): `autoLinkEntry`. Anything that doesn't fit stays unlinked, and
+ * unlinked entries that follow a steady schedule are offered as suggestions to confirm (`trackSeries`). Existing
+ * ledgers were converted once from what the old history-based detection found (`backfillRecurringSeries`).
+ * User feedback: "nothing was due this month" is `recurring_dismissals`, "not tracked" is the series' `tracked` flag.
  */
-import { and, eq, gte, isNull } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, lte, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import type { DB } from "../db.ts";
-import { categories, recurringDismissals, transactions } from "../db/schema.ts";
-import { currentPortfolioId, propertyScope } from "../portfolio.ts";
-import { audit, badRequest, notFound, requireWrite, type Actor } from "../context.ts";
-import { notFeeImport } from "./fee-sources.ts";
+// db.ts imports this file (backfillRecurringSeries); `tx` is only called at runtime, so the cycle is harmless.
+import { tx, type DB } from "../db.ts";
+import { categories, recurringDismissals, recurringSeries, transactions } from "../db/schema.ts";
+import { currentPortfolioId, inPortfolio, propertyScope } from "../portfolio.ts";
+import { audit, badRequest, diff, notFound, requireWrite, type Actor } from "../context.ts";
+import { isFeeSource, notFeeImport } from "./fee-sources.ts";
 import { localToday } from "../dates.ts";
 
 const CADENCES = [1, 2, 3, 4, 6, 12] as const;
@@ -22,9 +29,9 @@ const CADENCE_LABEL: Record<number, string> = {
   6: "Twice a year",
   12: "Yearly",
 };
-/** How far back to learn from. */
+/** How far back to look for suggestions. */
 const HISTORY_MONTHS = 36;
-/** Share of expected payments (over the last year, or 3 cycles) that must be present to call a series recurring. */
+/** Share of expected payments (over the last year, or 3 cycles) that must be present to call entries recurring. */
 const MIN_COVERAGE = 0.75;
 
 type Status = "ok" | "due" | "missing" | "stopped" | "ignored";
@@ -38,8 +45,9 @@ export interface SeriesMonth {
   amounts: number[];
 }
 
-export interface Series {
-  key: string;
+/** What a recurring bill looks like, worked out from its entries (a stored series, or a suggestion). */
+interface Core {
+  /** Named like its entries (`txParts` in src/month-view.ts), or by the series' own name */
   label: string;
   property_id: number;
   category_id: number;
@@ -58,17 +66,30 @@ export interface Series {
   fixed_amount: boolean;
   expected_day: number;
   next_due: string;
+  /** Months inside the schedule (its start → today) */
+  expected_months: string[];
+}
+
+export interface Series extends Core {
+  id: number;
+  /** The series' own name; "" = named after its latest entry */
+  name: string;
+  tracked: boolean;
   status: Status;
   missing_months: string[];
-  /** Months inside the series' schedule (regime start → today) */
-  expected_months: string[];
   history: SeriesMonth[];
+}
+
+/** Entries that look like a bill nobody has confirmed yet. */
+export interface Suggestion extends Core {
+  /** The unlinked entries behind it; pass any one of them to `trackSeries` */
+  transaction_ids: number[];
 }
 
 export interface RecurringAlert {
   level: "warning" | "info";
   type: "missing" | "duplicate" | "amount_changed" | "unusual";
-  series_key: string;
+  series_id: number;
   label: string;
   month: string;
   message: string;
@@ -99,11 +120,8 @@ const ordinal = (n: number) =>
   `${n}${n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th"}`;
 const whenInMonth = (day: number) => (day >= 28 ? "at month end" : `around the ${ordinal(day)}`);
 
-export const seriesKey = (propertyId: number, categoryId: number, vendor: string, subcategory: string) =>
-  `${propertyId}:${categoryId}:${norm(vendor)}:${norm(subcategory)}`;
-
 /**
- * A series is named the way its entries are (`txParts` in src/month-view.ts): vendor, then subcategory, without saying
+ * A bill is named the way its entries are (`txParts` in src/month-view.ts): vendor, then subcategory, without saying
  * the same thing twice ("Example Fiber · Internet", "Acme PM"); the category only when there's nothing else.
  */
 function labelOf(category: string, vendor: string, subcategory: string) {
@@ -126,29 +144,37 @@ interface Row {
   vendor: string;
   subcategory: string;
   allocation: "direct" | "indirect" | null;
+  recurringId: number | null;
 }
 
-function analyze(rows: Row[], today: string, dismissed: Map<string, Set<string>>): Series | null {
-  const byMonth = new Map<number, Row[]>();
-  for (const r of rows) {
-    const i = monthIdx(r.date);
-    byMonth.set(i, [...(byMonth.get(i) ?? []), r]);
-  }
-  const months = [...byMonth.keys()].sort((a, b) => a - b);
-  if (months.length < 3) return null;
+const t = transactions;
 
-  // Cadence = median of the recent gaps, if the latest gaps agree with it.
-  const gaps = months.slice(1).map((m, i) => m - months[i]!);
-  const p = median(gaps.slice(-6));
-  if (!(CADENCES as readonly number[]).includes(p)) return null;
-  // Quarterly and longer bills drift by a month (e.g. a Jan 15 tax paid Dec 28), so allow ±1 month there.
-  const tol = p >= 3 ? 1 : 0;
-  const fits = (g: number) => Math.abs(g - p) <= tol;
-  const latestGaps = gaps.slice(-4);
-  if (latestGaps.filter(fits).length / latestGaps.length < 0.75) return null;
+/** Live entries (never a payout-fee import's rows) with their category, oldest first. */
+function loadRows(db: DB, where: SQL | undefined): Row[] {
+  return db
+    .select({
+      id: t.id,
+      propertyId: t.propertyId,
+      date: t.date,
+      amountCents: t.amountCents,
+      categoryId: t.categoryId,
+      category: categories.name,
+      kind: categories.kind,
+      vendor: t.vendor,
+      subcategory: t.subcategory,
+      allocation: t.allocation,
+      recurringId: t.recurringId,
+    })
+    .from(t)
+    .innerJoin(categories, eq(categories.id, t.categoryId))
+    .where(and(isNull(t.deletedAt), notFeeImport, where))
+    .orderBy(t.date, t.id)
+    .all();
+}
 
-  // Walk back from the latest payment one cycle at a time. Each step either lands on a payment (within ±tol) or
-  // is a hole. The schedule starts at the earliest payment before a run of 3 holes; holes inside it are missing.
+/** Walk back from the latest payment one cycle at a time: each step lands on a payment (within ±tol) or is a hole. */
+function walkGrid(months: number[], p: number) {
+  const tol = p >= 3 ? 1 : 0; // quarterly and longer bills drift by a month (a Jan 15 tax paid Dec 28)
   const present = new Set(months);
   const lastIdx = months[months.length - 1]!;
   const nearest = (i: number) =>
@@ -156,6 +182,7 @@ function analyze(rows: Row[], today: string, dismissed: Map<string, Set<string>>
       .slice(0, 2 * tol + 1)
       .map((d) => i + d)
       .find((j) => present.has(j));
+  // The schedule starts at the earliest payment before a run of 3 holes; holes inside it are missing.
   const grid: { idx: number; hit: boolean }[] = [];
   for (let i = lastIdx, holes = 0; i >= months[0]! - tol && holes < 3;) {
     const h = nearest(i);
@@ -170,8 +197,25 @@ function analyze(rows: Row[], today: string, dismissed: Map<string, Set<string>>
     }
   }
   while (grid.length && !grid[0]!.hit) grid.shift();
-  const regime = grid.filter((g) => g.hit).map((g) => g.idx);
-  if (regime.length < (p === 1 ? 3 : 4)) return null;
+  return { grid, nearest, lastIdx, tol };
+}
+
+const monthsOf = (rows: Row[]) => [...new Set(rows.map((r) => monthIdx(r.date)))].sort((a, b) => a - b);
+
+/** The cadence entries follow, or null when they don't follow a steady one (irregular spending, one-offs). */
+function detectCadence(rows: Row[], today: string): number | null {
+  const months = monthsOf(rows);
+  if (months.length < 3) return null;
+  // Cadence = median of the recent gaps, if the latest gaps agree with it.
+  const gaps = months.slice(1).map((m, i) => m - months[i]!);
+  const p = median(gaps.slice(-6));
+  if (!(CADENCES as readonly number[]).includes(p)) return null;
+  const tol = p >= 3 ? 1 : 0;
+  const latestGaps = gaps.slice(-4);
+  if (latestGaps.filter((g) => Math.abs(g - p) <= tol).length / latestGaps.length < 0.75) return null;
+
+  const { grid, nearest, lastIdx } = walkGrid(months, p);
+  if (grid.filter((g) => g.hit).length < (p === 1 ? 3 : 4)) return null;
 
   // Coverage over the last year (at least 3 cycles): most expected payments must be there. Rejects things that
   // bunch up seasonally (e.g. booking fees) or one-off purchases that happen to line up.
@@ -187,11 +231,20 @@ function analyze(rows: Row[], today: string, dismissed: Map<string, Set<string>>
     }
   }
   if (steps < 3 || hits / steps < MIN_COVERAGE) return null;
+  return p;
+}
 
-  const first = rows[0]!;
+/** A bill's schedule and typical amount, from its entries (oldest first, at least one) and its cadence. */
+function describe(rows: Row[], p: number, today: string, skip: Set<string>) {
+  const byMonth = new Map<number, Row[]>();
+  for (const r of rows) {
+    const i = monthIdx(r.date);
+    byMonth.set(i, [...(byMonth.get(i) ?? []), r]);
+  }
+  const months = [...byMonth.keys()].sort((a, b) => a - b);
+  const { grid, lastIdx } = walkGrid(months, p);
+  const regime = grid.filter((g) => g.hit).map((g) => g.idx);
   const latest = rows[rows.length - 1]!;
-  const key = seriesKey(first.propertyId, first.categoryId, first.vendor, first.subcategory);
-  const skip = dismissed.get(key) ?? new Set<string>();
 
   const sums = regime.map((m) => byMonth.get(m)!.reduce((a, r) => a + r.amountCents, 0));
   const last3 = sums.slice(-3);
@@ -217,17 +270,15 @@ function analyze(rows: Row[], today: string, dismissed: Map<string, Set<string>>
 
   const liveMissing = missing.filter((i) => !skip.has(idxMonth(i)));
   const missedSinceLast = missing.filter((i) => i > lastIdx).length;
-  let status: Status = "ok";
-  if (skip.has("")) status = "ignored";
-  else if (missedSinceLast >= 3) status = "stopped";
+  let status: Exclude<Status, "ignored"> = "ok";
+  if (missedSinceLast >= 3) status = "stopped";
   else if (liveMissing.length) status = "missing";
   else if (nextDue <= today) status = "due";
 
-  return {
-    key,
+  const core: Core = {
     label: labelOf(latest.category, latest.vendor, latest.subcategory),
-    property_id: first.propertyId,
-    category_id: first.categoryId,
+    property_id: latest.propertyId,
+    category_id: latest.categoryId,
     category: latest.category,
     kind: latest.kind,
     vendor: latest.vendor,
@@ -243,29 +294,28 @@ function analyze(rows: Row[], today: string, dismissed: Map<string, Set<string>>
     fixed_amount: fixed,
     expected_day: expectedDay,
     next_due: nextDue,
-    status,
-    missing_months: liveMissing.map(idxMonth),
     expected_months: expected.map(idxMonth),
-    history: months.map((m) => {
-      const rs = byMonth.get(m)!;
-      return {
-        month: idxMonth(m),
-        amount: rs.reduce((a, r) => a + r.amountCents, 0) / 100,
-        count: rs.length,
-        ids: rs.map((r) => r.id),
-        dates: rs.map((r) => r.date),
-        amounts: rs.map((r) => r.amountCents / 100),
-      };
-    }),
   };
+  const history: SeriesMonth[] = months.map((m) => {
+    const rs = byMonth.get(m)!;
+    return {
+      month: idxMonth(m),
+      amount: rs.reduce((a, r) => a + r.amountCents, 0) / 100,
+      count: rs.length,
+      ids: rs.map((r) => r.id),
+      dates: rs.map((r) => r.date),
+      amounts: rs.map((r) => r.amountCents / 100),
+    };
+  });
+  return { core, status, missing_months: liveMissing.map(idxMonth), history };
 }
 
 function alertsFor(s: Series, today: string, skip: Set<string>): RecurringAlert[] {
-  if (s.status === "ignored" || s.status === "stopped") return [];
+  if (!s.tracked || s.status === "stopped") return [];
   const out: RecurringAlert[] = [];
   // Report back to January of last year: anything older has already gone to the tax preparer.
   const windowStart = `${Number(today.slice(0, 4)) - 1}-01`;
-  const base = { series_key: s.key, label: s.label, expected_amount: s.typical_amount };
+  const base = { series_id: s.id, label: s.label, expected_amount: s.typical_amount };
   const amt = (n: number) => money(n * 100);
 
   for (const m of s.missing_months.filter((m) => m >= windowStart))
@@ -328,13 +378,29 @@ function alertsFor(s: Series, today: string, skip: Set<string>): RecurringAlert[
   return out;
 }
 
-const dismissalsInPortfolio = (db: DB) => eq(recurringDismissals.portfolioId, currentPortfolioId(db));
+// ---------- reading ----------
+
+const seriesInPortfolio = (db: DB) => eq(recurringSeries.portfolioId, currentPortfolioId(db));
+
+function loadSeriesRow(db: DB, id: number) {
+  const row = db
+    .select()
+    .from(recurringSeries)
+    .where(and(eq(recurringSeries.id, id), seriesInPortfolio(db)))
+    .get();
+  if (!row) throw notFound("Recurring bill");
+  return row;
+}
 
 function loadDismissals(db: DB) {
-  const map = new Map<string, Set<string>>();
-  for (const d of db.select().from(recurringDismissals).where(dismissalsInPortfolio(db)).all()) {
-    if (!map.has(d.seriesKey)) map.set(d.seriesKey, new Set());
-    map.get(d.seriesKey)!.add(d.month);
+  const map = new Map<number, Set<string>>();
+  for (const d of db
+    .select()
+    .from(recurringDismissals)
+    .where(and(eq(recurringDismissals.portfolioId, currentPortfolioId(db)), isNotNull(recurringDismissals.seriesId)))
+    .all()) {
+    if (!map.has(d.seriesId!)) map.set(d.seriesId!, new Set());
+    map.get(d.seriesId!)!.add(d.month);
   }
   return map;
 }
@@ -345,62 +411,126 @@ export interface RecurringOptions {
   today?: string;
 }
 
-/** All detected recurring series plus alerts (missing payments, duplicates, amount changes). */
+/**
+ * The portfolio's recurring bills with alerts (missing payments, duplicates, amount changes), and suggestions: unlinked
+ * entries that follow a steady schedule but nobody has confirmed as a bill.
+ */
 export function recurring(db: DB, opts: RecurringOptions = {}) {
   const today = opts.today ?? localToday();
-  const since = `${idxMonth(monthIdx(today) - HISTORY_MONTHS)}-01`;
-  const t = transactions;
-  const rows = db
-    .select({
-      id: t.id,
-      propertyId: t.propertyId,
-      date: t.date,
-      amountCents: t.amountCents,
-      categoryId: t.categoryId,
-      category: categories.name,
-      kind: categories.kind,
-      vendor: t.vendor,
-      subcategory: t.subcategory,
-      allocation: t.allocation,
-    })
-    .from(t)
-    .innerJoin(categories, eq(categories.id, t.categoryId))
-    .where(and(isNull(t.deletedAt), gte(t.date, since), notFeeImport, propertyScope(db, t.propertyId, opts.propertyId)))
-    .orderBy(t.date, t.id)
-    .all();
-
-  const groups = new Map<string, Row[]>();
-  for (const r of rows) {
-    const k = seriesKey(r.propertyId, r.categoryId, r.vendor, r.subcategory);
-    groups.set(k, [...(groups.get(k) ?? []), r]);
-  }
   const dismissed = loadDismissals(db);
-  const series = [...groups.values()]
-    .map((g) => analyze(g, today, dismissed))
-    .filter((s): s is Series => s !== null)
-    .sort((a, b) => a.label.localeCompare(b.label));
-  const alerts = series
-    .flatMap((s) => alertsFor(s, today, dismissed.get(s.key) ?? new Set()))
-    .sort((a, b) => (a.level === b.level ? b.month.localeCompare(a.month) : a.level === "warning" ? -1 : 1));
-  const dismissals = db
-    .select({
-      id: recurringDismissals.id,
-      series_key: recurringDismissals.seriesKey,
-      month: recurringDismissals.month,
-      note: recurringDismissals.note,
-      created_at: recurringDismissals.createdAt,
-    })
-    .from(recurringDismissals)
-    .where(dismissalsInPortfolio(db))
+
+  const stored = db
+    .select()
+    .from(recurringSeries)
+    .where(and(seriesInPortfolio(db), propertyScope(db, recurringSeries.propertyId, opts.propertyId)))
     .all();
-  return { today, series, alerts, dismissals };
+  const linked = stored.length
+    ? loadRows(
+        db,
+        inArray(
+          t.recurringId,
+          stored.map((s) => s.id),
+        ),
+      )
+    : [];
+  const bySeries = new Map<number, Row[]>();
+  for (const r of linked) bySeries.set(r.recurringId!, [...(bySeries.get(r.recurringId!) ?? []), r]);
+
+  const series: Series[] = [];
+  for (const s of stored) {
+    const rows = bySeries.get(s.id);
+    if (!rows?.length) continue; // every payment deleted: nothing to show until one is added back
+    const skip = dismissed.get(s.id) ?? new Set<string>();
+    const d = describe(rows, s.cadence, today, skip);
+    series.push({
+      ...d.core,
+      label: s.name.trim() || d.core.label,
+      id: s.id,
+      name: s.name,
+      tracked: s.tracked,
+      status: s.tracked ? d.status : "ignored",
+      missing_months: d.missing_months,
+      history: d.history,
+    });
+  }
+  series.sort((a, b) => a.label.localeCompare(b.label) || a.id - b.id);
+
+  const alerts = series
+    .flatMap((s) => alertsFor(s, today, dismissed.get(s.id) ?? new Set()))
+    .sort((a, b) => (a.level === b.level ? b.month.localeCompare(a.month) : a.level === "warning" ? -1 : 1));
+
+  const dismissals = stored.length
+    ? db
+        .select({
+          id: recurringDismissals.id,
+          series_id: recurringDismissals.seriesId,
+          month: recurringDismissals.month,
+          note: recurringDismissals.note,
+          created_at: recurringDismissals.createdAt,
+        })
+        .from(recurringDismissals)
+        .where(
+          and(
+            eq(recurringDismissals.portfolioId, currentPortfolioId(db)),
+            inArray(
+              recurringDismissals.seriesId,
+              stored.map((s) => s.id),
+            ),
+          ),
+        )
+        .all()
+    : [];
+  return { today, series, suggestions: suggest(db, opts, today), alerts, dismissals };
 }
 
-/** For one month: each recurring series expected (or paid) that month, and whether it was found. */
+/** Group key of entries that would be one bill: property, category, vendor and subcategory. */
+const groupKey = (r: Row) => `${r.propertyId}:${r.categoryId}:${norm(r.vendor)}:${norm(r.subcategory)}`;
+
+/** Unlinked entries that follow a steady schedule. */
+function suggest(db: DB, opts: RecurringOptions, today: string): Suggestion[] {
+  const since = `${idxMonth(monthIdx(today) - HISTORY_MONTHS)}-01`;
+  const rows = loadRows(
+    db,
+    and(isNull(t.recurringId), gte(t.date, since), propertyScope(db, t.propertyId, opts.propertyId)),
+  );
+  const groups = new Map<string, Row[]>();
+  for (const r of rows) groups.set(groupKey(r), [...(groups.get(groupKey(r)) ?? []), r]);
+  const out: Suggestion[] = [];
+  for (const g of groups.values()) {
+    const p = detectCadence(g, today);
+    if (!p) continue;
+    const d = describe(g, p, today, new Set());
+    if (d.status === "stopped") continue; // ended a while ago: not worth asking about
+    out.push({ ...d.core, transaction_ids: g.map((r) => r.id) });
+  }
+  return out.sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** For one month: each recurring bill expected (or paid) that month, and whether it was found. */
 export function monthChecklist(db: DB, ym: string, opts: RecurringOptions = {}) {
   const { series, alerts, today } = recurring(db, opts);
+  // Entries of the month in no bill: one of the same property, category and subcategory as an unpaid bill is offered
+  // as "is this it?" (it didn't join on its own: another vendor, or two bills it could belong to).
+  const loose = loadRows(
+    db,
+    and(
+      isNull(t.recurringId),
+      gte(t.date, `${ym}-01`),
+      lte(t.date, `${ym}-31`),
+      propertyScope(db, t.propertyId, opts.propertyId),
+    ),
+  );
+  const candidatesFor = (s: Series) =>
+    loose
+      .filter(
+        (r) =>
+          r.propertyId === s.property_id &&
+          r.categoryId === s.category_id &&
+          norm(r.subcategory) === norm(s.subcategory),
+      )
+      .map((r) => ({ id: r.id, date: r.date, amount: r.amountCents / 100, vendor: r.vendor }));
   const items = series
-    .filter((s) => s.status !== "ignored")
+    .filter((s) => s.tracked)
     .map((s) => {
       const h = s.history.find((x) => x.month === ym);
       const expected = s.expected_months.includes(ym) || (s.next_due.slice(0, 7) === ym && s.status !== "stopped");
@@ -413,7 +543,7 @@ export function monthChecklist(db: DB, ym: string, opts: RecurringOptions = {}) 
         else state = "upcoming";
       }
       return {
-        series_key: s.key,
+        series_id: s.id,
         label: s.label,
         category_id: s.category_id,
         category: s.category,
@@ -429,6 +559,8 @@ export function monthChecklist(db: DB, ym: string, opts: RecurringOptions = {}) 
         state,
         amount: h?.amount ?? null,
         ids: h?.ids ?? [],
+        /** unlinked entries of the month that may be this payment (only while it's unpaid) */
+        candidates: h || state === "skipped" ? [] : candidatesFor(s),
       };
     })
     .filter((x) => x !== null)
@@ -436,41 +568,221 @@ export function monthChecklist(db: DB, ym: string, opts: RecurringOptions = {}) 
   return { month: ym, items, alerts: alerts.filter((a) => a.month === ym) };
 }
 
+// ---------- linking entries ----------
+
+/** The entry's own details, for matching it against the bills in its portfolio. */
+interface Linkable {
+  id: number;
+  date: string;
+  portfolioId: number;
+  propertyId: number;
+  categoryId: number;
+  subcategory: string;
+  vendor: string;
+}
+
+/**
+ * The series a new entry belongs to, or null. Candidates are the series whose entries share the entry's property,
+ * category and subcategory (names ignoring case). One whose entries include the entry's vendor wins; failing that,
+ * one whose entries include a nameless payment (the vendor was filled in later); a blank vendor fits any. If that
+ * leaves more than one, the entry isn't guessed.
+ */
+function matchSeries(db: DB, e: Linkable): number | null {
+  const sub = norm(e.subcategory);
+  const rows = db
+    .select({ sid: t.recurringId, vendor: t.vendor, date: t.date })
+    .from(t)
+    .where(
+      and(
+        eq(t.portfolioId, e.portfolioId),
+        eq(t.propertyId, e.propertyId),
+        eq(t.categoryId, e.categoryId),
+        isNotNull(t.recurringId),
+        isNull(t.deletedAt),
+        sql`lower(trim(${t.subcategory})) = ${sub}`,
+      ),
+    )
+    .all();
+  const vendors = new Map<number, Set<string>>();
+  const paid = new Map<number, Set<string>>(); // months a series already has a payment in
+  for (const r of rows) {
+    if (!vendors.has(r.sid!)) vendors.set(r.sid!, new Set());
+    vendors.get(r.sid!)!.add(norm(r.vendor));
+    if (!paid.has(r.sid!)) paid.set(r.sid!, new Set());
+    paid.get(r.sid!)!.add(r.date.slice(0, 7));
+  }
+  const v = norm(e.vendor);
+  const exact = [...vendors].filter(([, seen]) => seen.has(v)).map(([id]) => id);
+  if (exact.length) return exact.length === 1 ? exact[0]! : null;
+  // Without the same vendor it's a guess, so not into a month the bill already has a payment in (a one-off would
+  // otherwise hide a missing payment).
+  const fits = [...vendors]
+    .filter(([id, seen]) => (v === "" || seen.has("")) && !paid.get(id)!.has(e.date.slice(0, 7)))
+    .map(([id]) => id);
+  return fits.length === 1 ? fits[0]! : null;
+}
+
+/** Put an unlinked entry into the series it belongs to, if there is exactly one. Payout-fee rows never join. */
+export function autoLinkEntry(db: DB, id: number): number | null {
+  const e = db
+    .select({
+      id: t.id,
+      date: t.date,
+      portfolioId: t.portfolioId,
+      propertyId: t.propertyId,
+      categoryId: t.categoryId,
+      subcategory: t.subcategory,
+      vendor: t.vendor,
+      source: t.source,
+      recurringId: t.recurringId,
+      deletedAt: t.deletedAt,
+    })
+    .from(t)
+    .where(eq(t.id, id))
+    .get();
+  if (!e || e.recurringId != null || e.deletedAt != null || isFeeSource(e.source)) return null;
+  const sid = matchSeries(db, e);
+  if (sid != null) db.update(t).set({ recurringId: sid }).where(eq(t.id, id)).run();
+  return sid;
+}
+
+/** An entry can only belong to a bill of its own property in its own portfolio. */
+export function assertSeriesFits(db: DB, seriesId: number, propertyId: number) {
+  const s = loadSeriesRow(db, seriesId);
+  if (s.propertyId !== propertyId) throw badRequest("That recurring bill belongs to another property");
+}
+
+// ---------- confirming and editing ----------
+
+const cadenceSchema = z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(6), z.literal(12)]);
+
+export const trackInput = z.object({
+  transaction_id: z.number().int().describe("Any one of the entries; the ones that go with it come along"),
+  cadence: cadenceSchema.optional().describe("Months between payments (1, 2, 3, 4, 6, 12); worked out when omitted"),
+  name: z.string().trim().max(100).default(""),
+  tracked: z
+    .boolean()
+    .default(true)
+    .describe("false = record that these entries are not a recurring bill, so they stop being suggested"),
+});
+
+/**
+ * Make entries a recurring bill: the entry and every unlinked one of the same property, category, vendor and
+ * subcategory become payments of a new series.
+ */
+export function trackSeries(db: DB, actor: Actor, raw: unknown) {
+  requireWrite(actor);
+  const d = trackInput.parse(raw);
+  const pid = currentPortfolioId(db);
+  const [entry] = loadRows(db, and(eq(t.id, d.transaction_id), eq(t.portfolioId, pid)));
+  if (!entry) throw notFound(`Transaction ${d.transaction_id}`);
+  if (entry.recurringId != null) throw badRequest("That entry is already a payment of a recurring bill");
+  const group = loadRows(
+    db,
+    and(
+      isNull(t.recurringId),
+      eq(t.portfolioId, pid),
+      eq(t.propertyId, entry.propertyId),
+      eq(t.categoryId, entry.categoryId),
+    ),
+  ).filter((r) => groupKey(r) === groupKey(entry));
+  const cadence = d.cadence ?? detectCadence(group, localToday()) ?? 1;
+  return tx(db, () => {
+    const { id } = db
+      .insert(recurringSeries)
+      .values({
+        portfolioId: pid,
+        propertyId: entry.propertyId,
+        name: d.name,
+        cadence,
+        tracked: d.tracked,
+        createdBy: actor.user.id,
+      })
+      .returning({ id: recurringSeries.id })
+      .get();
+    const ids = group.map((r) => r.id);
+    db.update(t).set({ recurringId: id }).where(inArray(t.id, ids)).run();
+    audit(db, actor, "create", "recurring_series", id, {
+      property_id: entry.propertyId,
+      name: d.name,
+      cadence,
+      tracked: d.tracked,
+      entry_ids: ids,
+    });
+    return { id, entries: ids.length };
+  });
+}
+
+export const seriesPatch = z.object({
+  name: z.string().trim().max(100).optional().describe('"" = named after its latest entry'),
+  cadence: cadenceSchema.optional(),
+  tracked: z.boolean().optional().describe("false = not tracked (stop expecting it)"),
+});
+
+export function updateSeries(db: DB, actor: Actor, id: number, raw: unknown) {
+  requireWrite(actor);
+  const p = seriesPatch.parse(raw);
+  const before = loadSeriesRow(db, id);
+  if (p.name === undefined && p.cadence === undefined && p.tracked === undefined) return { id };
+  return tx(db, () => {
+    db.update(recurringSeries)
+      .set({ name: p.name, cadence: p.cadence, tracked: p.tracked })
+      .where(eq(recurringSeries.id, id))
+      .run();
+    const after = loadSeriesRow(db, id);
+    const pick = ({ name, cadence, tracked }: typeof before) => ({ name, cadence, tracked });
+    audit(db, actor, "update", "recurring_series", id, diff(pick(before), pick(after)));
+    return { id };
+  });
+}
+
+/** Unlink every payment and delete the bill (and its "fine this month" notes). The entries are untouched. */
+export function deleteSeries(db: DB, actor: Actor, id: number) {
+  requireWrite(actor);
+  const s = loadSeriesRow(db, id);
+  return tx(db, () => {
+    const ids = db.select({ id: t.id }).from(t).where(eq(t.recurringId, id)).all();
+    db.update(t).set({ recurringId: null }).where(eq(t.recurringId, id)).run();
+    db.delete(recurringDismissals).where(eq(recurringDismissals.seriesId, id)).run();
+    db.delete(recurringSeries).where(eq(recurringSeries.id, id)).run();
+    audit(db, actor, "delete", "recurring_series", id, {
+      property_id: s.propertyId,
+      name: s.name,
+      cadence: s.cadence,
+      tracked: s.tracked,
+      entry_ids: ids.map((r) => r.id),
+    });
+    return { ok: true };
+  });
+}
+
 // ---------- feedback ----------
 
 export const dismissInput = z.object({
-  series_key: z.string().regex(/^\d+:\d+:/, "Invalid series key"),
+  series_id: z.number().int(),
   month: z
     .string()
     .regex(/^\d{4}-\d{2}$/)
-    .nullable()
-    .default(null)
-    .describe("YYYY-MM to dismiss one month; omit/null to stop tracking the whole series"),
+    .describe("YYYY-MM: nothing was due that month / it's fine"),
   note: z.string().max(500).default(""),
 });
 
 export function dismiss(db: DB, actor: Actor, raw: unknown) {
   requireWrite(actor);
   const d = dismissInput.parse(raw);
-  const month = d.month ?? "";
+  loadSeriesRow(db, d.series_id);
   const existing = db
     .select({ id: recurringDismissals.id })
     .from(recurringDismissals)
-    .where(
-      and(
-        eq(recurringDismissals.seriesKey, d.series_key),
-        eq(recurringDismissals.month, month),
-        dismissalsInPortfolio(db),
-      ),
-    )
+    .where(and(eq(recurringDismissals.seriesId, d.series_id), eq(recurringDismissals.month, d.month)))
     .get();
   if (existing) return { id: existing.id };
   const { id } = db
     .insert(recurringDismissals)
     .values({
       portfolioId: currentPortfolioId(db),
-      seriesKey: d.series_key,
-      month,
+      seriesId: d.series_id,
+      month: d.month,
       note: d.note,
       createdBy: actor.user.id,
     })
@@ -485,15 +797,94 @@ export function undismiss(db: DB, actor: Actor, id: number) {
   const row = db
     .select()
     .from(recurringDismissals)
-    .where(and(eq(recurringDismissals.id, id), dismissalsInPortfolio(db)))
+    .where(and(eq(recurringDismissals.id, id), eq(recurringDismissals.portfolioId, currentPortfolioId(db))))
     .get();
   if (!row) throw notFound("Dismissal");
   db.delete(recurringDismissals).where(eq(recurringDismissals.id, id)).run();
-  audit(db, actor, "delete", "recurring_dismissal", id, { series_key: row.seriesKey, month: row.month || null });
+  audit(db, actor, "delete", "recurring_dismissal", id, { series_id: row.seriesId, month: row.month || null });
   return { ok: true };
 }
 
 export function assertMonth(ym: string | undefined) {
   if (!ym || !/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)) throw badRequest("Use month=YYYY-MM");
   return ym;
+}
+
+// ---------- one-time conversion ----------
+
+/**
+ * Turn each portfolio's recurring bills, as the old history-based detection found them, into stored series (once per
+ * portfolio: `portfolios.recurring_backfilled`). Runs after migrating, so a restored older backup goes through it too.
+ * A detected bill becomes a tracked series with its entries linked; "stop tracking" dismissals make it not tracked and
+ * "fine this month" ones follow it; then the remaining entries are linked by the same rule as new ones, which is what
+ * brings in entries whose vendor was filled in after the bill was learned. Dismissals of bills that weren't detected
+ * any more are dropped.
+ */
+export function backfillRecurringSeries(db: DB) {
+  const pending = db.$client.prepare("SELECT id FROM portfolios WHERE recurring_backfilled = 0 ORDER BY id").all() as {
+    id: number;
+  }[];
+  const today = localToday();
+  const since = `${idxMonth(monthIdx(today) - HISTORY_MONTHS)}-01`;
+  const summary: { portfolio: number; series: number; linked: number; dismissals: number }[] = [];
+  for (const { id: pid } of pending) {
+    tx(db, () => {
+      const rows = loadRows(db, and(eq(t.portfolioId, pid), isNull(t.recurringId), gte(t.date, since)));
+      const groups = new Map<string, Row[]>();
+      for (const r of rows) groups.set(groupKey(r), [...(groups.get(groupKey(r)) ?? []), r]);
+      const byKey = new Map<string, number>();
+      let linked = 0;
+      for (const [key, g] of groups) {
+        const cadence = detectCadence(g, today);
+        if (!cadence) continue;
+        const { id } = db
+          .insert(recurringSeries)
+          .values({ portfolioId: pid, propertyId: g[0]!.propertyId, cadence })
+          .returning({ id: recurringSeries.id })
+          .get();
+        db.update(t)
+          .set({ recurringId: id })
+          .where(
+            inArray(
+              t.id,
+              g.map((r) => r.id),
+            ),
+          )
+          .run();
+        byKey.set(key, id);
+        linked += g.length;
+      }
+
+      let dismissals = 0;
+      for (const d of db
+        .select()
+        .from(recurringDismissals)
+        .where(and(eq(recurringDismissals.portfolioId, pid), isNull(recurringDismissals.seriesId)))
+        .all()) {
+        const sid = d.seriesKey ? byKey.get(d.seriesKey) : undefined;
+        if (sid == null) db.delete(recurringDismissals).where(eq(recurringDismissals.id, d.id)).run();
+        else if (d.month === "") {
+          db.update(recurringSeries).set({ tracked: false }).where(eq(recurringSeries.id, sid)).run();
+          db.delete(recurringDismissals).where(eq(recurringDismissals.id, d.id)).run();
+        } else db.update(recurringDismissals).set({ seriesId: sid }).where(eq(recurringDismissals.id, d.id)).run();
+        dismissals++;
+      }
+
+      // Entries outside the detected groups (older ones, a vendor filled in since) join by the usual rule.
+      if (byKey.size) {
+        const homes = new Set(
+          loadRows(db, and(eq(t.portfolioId, pid), isNotNull(t.recurringId))).map(
+            (r) => `${r.propertyId}:${r.categoryId}`,
+          ),
+        );
+        for (const r of loadRows(db, and(eq(t.portfolioId, pid), isNull(t.recurringId))))
+          if (homes.has(`${r.propertyId}:${r.categoryId}`) && autoLinkEntry(db, r.id) != null) linked++;
+      }
+      db.$client.prepare("UPDATE portfolios SET recurring_backfilled = 1 WHERE id = ?").run(pid);
+      const result = { series: byKey.size, linked, dismissals };
+      inPortfolio(pid, () => audit(db, null, "backfill", "recurring_series", null, result));
+      summary.push({ portfolio: pid, ...result });
+    });
+  }
+  return summary;
 }

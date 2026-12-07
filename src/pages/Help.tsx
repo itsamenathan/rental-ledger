@@ -244,11 +244,24 @@ const HELP_SECTIONS: Section[] = [
     summary: "Bills the app expects, and the ones that are missing.",
     title: "Recurring bills",
     body: (
-      <p>
-        Learned from your history: anything with the same category, vendor and subcategory paid on a steady schedule
-        (monthly, quarterly, yearly). When an expected payment doesn't show up it's flagged on the Month page and To do.
-        Tell the app a month is fine, or that a series has ended, and it stops asking.
-      </p>
+      <>
+        <p>
+          A recurring bill is something you've confirmed is paid on a steady schedule (monthly, quarterly, yearly). The
+          Recurring and To do pages suggest payments that look like one: press "Track it", or "Not a bill" to stop being
+          asked. Every payment belongs to its bill, so changing a vendor or subcategory later doesn't make a bill look
+          unpaid.
+        </p>
+        <p>
+          A new entry joins a bill by itself when it has the same property, category and subcategory as the bill's
+          payments and a vendor the bill has seen (or one side has no vendor). Anything else stays out: the Month page
+          asks "Is it …?" with a Link button for an entry that may be an unpaid bill's payment, and in the entry's
+          "More" section, "Recurring" puts it in a bill, takes it out, or starts a new bill from it. "Add it" on a
+          missing bill makes the new entry that bill's payment. On the Recurring page, "New recurring bill" starts one
+          from any of its payments, and Edit changes a bill's name and schedule, or deletes it (its payments stay). When
+          an expected payment doesn't show up it's flagged on the Month page and To do. Tell the app a month is fine, or
+          stop tracking a bill that has ended, and it stops asking. Entries stay in their ledger either way.
+        </p>
+      </>
     ),
   },
   {

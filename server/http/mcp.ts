@@ -78,8 +78,9 @@ Guidance for agents:
   Service fee…) works the same way: preview_airbnb_fees and import_airbnb_fees.
 - When unsure of a category or allocation, still record the transaction but set needs_review=true with a
   review_note explaining the doubt. Never guess silently.
-- Recurring bills are learned from history (get_recurring). When the user says a flagged gap is fine or a
-  series has ended, record that with dismiss_recurring so it stops being reported.
+- Recurring bills are stored series that entries belong to (get_recurring; an entry's recurring_id). New entries join
+  the bill they match. When the user says a flagged gap is fine, record that with dismiss_recurring; when a bill has
+  ended, update_recurring tracked=false. Confirm a suggestion with track_recurring.
 - A manager-month review warns when an invoice item was already billed on an earlier invoice (checks with a
   \`phrase\`). If the user says it legitimately recurs (light bulbs), record it with dismiss_invoice_repeat; if the
   manager explained a one-off, use explain_manager_check instead.
@@ -151,6 +152,14 @@ const txShape = {
     .describe("Idempotency key: retrying with the same client_id returns the entry already saved"),
   needs_review: z.boolean().optional(),
   review_note: z.string().optional(),
+  recurring_id: z
+    .number()
+    .int()
+    .nullable()
+    .optional()
+    .describe(
+      "The recurring bill (get_recurring series id) this is a payment of; left out, it joins the one it matches. null takes it out of its bill (update_transaction)",
+    ),
   refund: z.boolean().optional().describe("true if the sign intentionally differs from the category kind"),
 };
 
@@ -878,7 +887,7 @@ export function buildMcpServer(actor: Actor) {
     "get_recurring",
     {
       description:
-        "Recurring bills/income learned from history (cadence, typical amount, next due date, status) and alerts: missing payments, possible duplicates, amount changes. Use this to answer 'am I missing anything?'.",
+        "Recurring bills/income (cadence, typical amount, next due date, status) and alerts: missing payments, possible duplicates, amount changes. Use this to answer 'am I missing anything?'. A bill is a stored series that entries are payments of (their recurring_id); new entries join the one they match. `suggestions` are unconfirmed entries that look like a bill: ask the user, then track_recurring.",
       inputSchema: { property: scope, include_history: z.boolean().default(false) },
       annotations: ro,
     },
@@ -891,10 +900,44 @@ export function buildMcpServer(actor: Actor) {
   );
 
   server.registerTool(
+    "track_recurring",
+    {
+      description:
+        "Confirm that an entry (and the unlinked ones with the same property, category, vendor and subcategory) is a recurring bill, or with tracked=false that they are not one. Use it for a suggestion from get_recurring. Only do this when the user confirms.",
+      inputSchema: {
+        transaction_id: z.number().int().describe("Any one of the entries (a suggestion's transaction_ids)"),
+        cadence: z
+          .number()
+          .int()
+          .optional()
+          .describe("Months between payments: 1, 2, 3, 4, 6 or 12; guessed if omitted"),
+        name: z.string().optional().describe("A name for the bill; omit to name it after its latest entry"),
+        tracked: z.boolean().optional().describe("false = these entries are not a recurring bill"),
+      },
+    },
+    wrap((args) => recurring.trackSeries(db, actor, args)),
+  );
+
+  server.registerTool(
+    "update_recurring",
+    {
+      description:
+        "Change a recurring bill: its name, cadence, or tracked (false = stop tracking it, true = track it again). Only do this when the user confirms.",
+      inputSchema: {
+        series_id: z.number().int().describe("From get_recurring"),
+        name: z.string().optional(),
+        cadence: z.number().int().optional(),
+        tracked: z.boolean().optional(),
+      },
+    },
+    wrap(({ series_id, ...patch }) => recurring.updateSeries(db, actor, series_id, patch)),
+  );
+
+  server.registerTool(
     "get_todo",
     {
       description:
-        "The user's to-do list: counts of flagged entries, expenses with no direct/indirect set, recurring-bill alerts (missing, duplicate, changed), expenses in receipts_year (last year until the end of April) that should have a receipt and don't (per category receipt rules and never-ask names; list them with search_transactions needs_receipt=true), plus the recurring alerts themselves, and occupancy_items: likely owner stays to confirm (add_owner_stay or dismiss_owner_stay_candidate, after asking the user) and ended months where the booking calendar's guest nights differ from the saved occupancy (apply_calendar_to_occupancy, or keep_occupancy_numbers when the user says the saved numbers are right). Use search_transactions (needs_review=true, allocation=none) for the entries.",
+        "The user's to-do list: counts of flagged entries, expenses with no direct/indirect set, recurring-bill alerts (missing, duplicate, changed), expenses in receipts_year (last year until the end of April) that should have a receipt and don't (per category receipt rules and never-ask names; list them with search_transactions needs_receipt=true), plus the recurring alerts themselves, and occupancy_items: likely owner stays to confirm (add_owner_stay or dismiss_owner_stay_candidate, after asking the user) and ended months where the booking calendar's guest nights differ from the saved occupancy (apply_calendar_to_occupancy, or keep_occupancy_numbers when the user says the saved numbers are right), and recurring_suggestions: entries that look like a recurring bill nobody has confirmed (ask the user, then track_recurring with its transaction_id). Use search_transactions (needs_review=true, allocation=none) for the entries.",
       inputSchema: { property: scope },
       annotations: ro,
     },
@@ -902,13 +945,24 @@ export function buildMcpServer(actor: Actor) {
   );
 
   server.registerTool(
+    "delete_recurring",
+    {
+      description:
+        "Delete a recurring bill: its payments stay in the ledger but stop belonging to it, and its 'nothing was due' notes go. To stop being reminded about a bill that ended, prefer update_recurring tracked=false. Only do this when the user confirms.",
+      inputSchema: { series_id: z.number().int().describe("From get_recurring") },
+      annotations: { destructiveHint: true },
+    },
+    wrap(({ series_id }) => recurring.deleteSeries(db, actor, series_id)),
+  );
+
+  server.registerTool(
     "dismiss_recurring",
     {
       description:
-        "Teach the recurring-bill detector: with a month, mark that month's alert for the series as fine (nothing was due / not a duplicate); without a month, stop tracking the series entirely. Only do this when the user confirms.",
+        "Mark a month's alert for a recurring bill as fine (nothing was due / not a duplicate). To stop tracking the whole bill use update_recurring with tracked=false. Only do this when the user confirms.",
       inputSchema: {
-        series_key: z.string().describe("From get_recurring"),
-        month: z.string().nullable().optional().describe("YYYY-MM, or omit to ignore the whole series"),
+        series_id: z.number().int().describe("From get_recurring"),
+        month: z.string().describe("YYYY-MM"),
         note: z.string().optional(),
       },
     },

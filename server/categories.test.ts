@@ -11,7 +11,7 @@ const { TEST_CATEGORIES } = await import("./test-categories.ts");
 const { users, recurringDismissals } = await import("./db/schema.ts");
 const ledger = await import("./services/ledger.ts");
 const cats = await import("./services/categories.ts");
-const { dismiss, seriesKey } = await import("./services/recurring.ts");
+const { dismiss, trackSeries } = await import("./services/recurring.ts");
 
 function setup() {
   const db = openDb(":memory:");
@@ -44,9 +44,8 @@ describe("subcategories", () => {
     const a = add("Management Fee", "Acme Mgmt");
     add("Management Fee", "Acme PM");
     add("Cleaning", "Acme Mgmt"); // other category is untouched
-    const cat = ledger.resolveCategory(db, "Management Fee").id;
-    const oldKey = seriesKey(a.property_id, cat, "", "Acme Mgmt");
-    dismiss(db, actor, { series_key: oldKey, month: "2026-02" });
+    const { id: seriesId } = trackSeries(db, actor, { transaction_id: a.id, cadence: 1 });
+    dismiss(db, actor, { series_id: seriesId, month: "2026-02" });
 
     expect(
       cats.renameSubcategory(db, actor, { category: "Management Fee", from: "acme mgmt", to: "Acme PM" }),
@@ -56,9 +55,9 @@ describe("subcategories", () => {
     expect(subs("Management Fee")).toEqual(["Acme PM:2"]);
     expect(subs("Cleaning")).toEqual(["Acme Mgmt:1"]);
     expect(ledger.getTransaction(db, a.id).subcategory).toBe("Acme PM");
-    expect(db.select().from(recurringDismissals).all()[0]!.seriesKey).toBe(
-      seriesKey(a.property_id, cat, "", "Acme PM"),
-    );
+    // the bill is the stored series, so a new name doesn't lose it or its notes
+    expect(ledger.getTransaction(db, a.id).recurring_id).toBe(seriesId);
+    expect(db.select().from(recurringDismissals).all()[0]!.seriesId).toBe(seriesId);
   });
 
   it("removes a subcategory, clearing or moving its transactions", () => {
