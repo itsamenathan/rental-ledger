@@ -34,6 +34,11 @@ export const users = sqliteTable(
     /** Runs the server: creates portfolios, sees every login, may open any portfolio read-only (audited there) */
     isInstanceAdmin: integer("is_instance_admin", { mode: "boolean" }).notNull().default(false),
     disabled: integer("disabled", { mode: "boolean" }).notNull().default(false),
+    /**
+     * Deleted by the server's administrator (Server → Logins): no access, password, SSO link or sign-in, hidden from
+     * the lists. The row stays so entries and change history still name who did what; the email can be used again.
+     */
+    deletedAt: text("deleted_at"),
     /** The person's own preferences (see services/user-settings.ts); only keys they changed are stored */
     settings: text("settings", { mode: "json" })
       .notNull()
@@ -41,7 +46,9 @@ export const users = sqliteTable(
     createdAt: createdAt(),
   },
   (t) => [
-    uniqueIndex("users_email_unique").on(sql`lower(${t.email})`),
+    uniqueIndex("users_email_unique")
+      .on(sql`lower(${t.email})`)
+      .where(sql`${t.deletedAt} IS NULL`),
     check("users_role_check", sql`${t.role} IN ('admin','member','viewer')`),
   ],
 );

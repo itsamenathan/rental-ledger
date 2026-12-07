@@ -86,7 +86,7 @@ export function findUserByEmail(db: DB, email: string): UserRow | undefined {
   return db
     .select(userRowCols)
     .from(users)
-    .where(eq(sql`lower(${users.email})`, email.toLowerCase()))
+    .where(and(eq(sql`lower(${users.email})`, email.toLowerCase()), isNull(users.deletedAt)))
     .get();
 }
 

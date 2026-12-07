@@ -213,13 +213,14 @@ function mergeLogins(target: DB, current: Logins) {
     target.delete(sessions).run();
     target.delete(apiKeys).run(); // audit entries that named a backup key keep the user, lose the key (SET NULL)
     const backupUsers = target.select().from(users).all();
-    const byEmail = new Map(backupUsers.map((u) => [u.email.toLowerCase(), u]));
+    // Deleted logins (users.deleted_at) never match: their email may belong to a newer login.
+    const byEmail = new Map(backupUsers.filter((u) => !u.deletedAt).map((u) => [u.email.toLowerCase(), u]));
     const currentSubs = new Set(current.users.map((u) => u.oidcSub).filter(Boolean));
     target.update(users).set({ oidcSub: null }).run(); // oidc_sub is unique; reassigned below
     const matched = new Set<number>();
     const taken = new Set(backupUsers.map((u) => u.id));
     for (const c of current.users) {
-      const b = byEmail.get(c.email.toLowerCase());
+      const b = c.deletedAt ? undefined : byEmail.get(c.email.toLowerCase());
       const creds = {
         email: c.email,
         name: c.name,
@@ -228,6 +229,7 @@ function mergeLogins(target: DB, current: Logins) {
         isInstanceAdmin: c.isInstanceAdmin,
         oidcSub: c.oidcSub,
         disabled: c.disabled,
+        deletedAt: c.deletedAt,
       };
       if (b) {
         target.update(users).set(creds).where(eq(users.id, b.id)).run();

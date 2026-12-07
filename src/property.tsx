@@ -4,7 +4,7 @@
  * useProperty() and build links with useScopedPath(). The portfolio's settings stay at /settings. A numeric segment is an
  * old property id (from /p/<id>/… links) and is redirected to the slug.
  */
-import { useEffect, useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { matchPath, Navigate, useLocation, useNavigate, useParams } from "react-router";
 import type { Property } from "./api.ts";
 import { PropertyCtx, useProperty, useSession, type PropertyScope } from "./hooks.ts";
@@ -118,58 +118,162 @@ export function LegacyRedirect() {
 }
 
 /**
- * The one picker in the shell: this property (or all of them), and, for someone with other portfolios, those too
- * (opening one is a full page load into it). Hidden while there's nothing to choose.
+ * Where a page opened in another portfolio should land: the same settings or help page; else the same page across
+ * all its properties when that page has an all-properties view (one property: the guard narrows it), else its
+ * overview. Never a property remembered from this portfolio: the ids and slugs belong to this one.
+ */
+function pathInOtherPortfolio(pathname: string) {
+  const [first = "", rest = ""] = pathname.replace(/^\//, "").split(/\/(.*)/s);
+  if (first === "settings" || first === "help") return pathname;
+  const page = rest.split("/")[0]!;
+  return ALL_PAGES.has(page) && page ? `/all/${page}` : "/all";
+}
+
+/**
+ * The shell's "you are here": one button that always names the portfolio and the property (or All properties), and
+ * opens a panel to switch. Its top half is this portfolio's properties; under "Switch portfolio" are the login's other
+ * portfolios (a full page load into one, `pathInOtherPortfolio`). With nothing to switch to it's a plain label.
  */
 export function PropertySwitcher({ className }: { className?: string }) {
   const scope = useProperty();
   const { overview, portfolio, portfolios } = useSession();
   const navigate = useNavigate();
   const loc = useLocation();
-  const otherPortfolios = portfolios.filter((p) => !p.archived && p.slug !== portfolio.slug);
-  // With one active property it shows only while an archived one is open, as the way back.
-  if (!scope.many && !scope.property?.archived && !otherPortfolios.length) return null;
+  const [open, setOpen] = useState(false);
+  // Opened from the keyboard: focus moves into the panel (a mouse click leaves it on the button, no focus ring).
+  const [byKeyboard, setByKeyboard] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const others = portfolios.filter((p) => !p.archived && p.slug !== portfolio.slug);
+  // Archived properties only while one is open, as the way back.
   const options = overview.properties.filter((p) => !p.archived || p.id === scope.id);
-  const go = (key: string) => {
-    if (key.startsWith("portfolio:")) return openPortfolio(key.slice("portfolio:".length));
+  const canSwitch = options.length > 1 || scope.many || others.length > 0;
+  const here = scope.key === "all" ? "All properties" : (scope.property?.name ?? "");
+
+  useEffect(() => {
+    if (!open) return;
+    const items = () => [...(box.current?.querySelectorAll<HTMLElement>(".scope-pop [role^=menuitem]") ?? [])];
+    if (byKeyboard) (items().find((el) => el.getAttribute("aria-checked") === "true") ?? items()[0])?.focus();
+    const away = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && setOpen(false);
+    const keys = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        button.current?.focus();
+        return;
+      }
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      e.preventDefault();
+      const list = items();
+      const at = list.indexOf(document.activeElement as HTMLElement);
+      const next = e.key === "ArrowDown" ? (at + 1) % list.length : (at - 1 + list.length) % list.length;
+      list[next]?.focus();
+    };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", keys);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", keys);
+    };
+  }, [open, byKeyboard]);
+
+  const label = (
+    <>
+      <span className="scope-portfolio">
+        {portfolio.name}
+        {portfolio.viewing ? " · read-only" : ""}
+      </span>
+      <span className="scope-property">{here}</span>
+    </>
+  );
+  if (!canSwitch)
+    return (
+      <div className={`scope-switcher ${className ?? ""}`}>
+        <div className="scope-current">{label}</div>
+      </div>
+    );
+
+  const goProperty = (key: string) => {
+    setOpen(false);
+    if (key === scope.key) return;
     const rest = matchPath("/:seg/*", loc.pathname)?.params["*"] ?? "";
     const seg = segmentFor(overview.properties, key);
     // Stay on the same page (and filters) when it exists for the new choice, else open its overview.
     const keep = key !== "all" || ALL_PAGES.has(rest.split("/")[0]!);
     void navigate(keep && rest ? `/${seg}/${rest}${loc.search}` : `/${seg}`);
   };
-  const here = (
-    <>
-      {options.map((p) => (
-        <option key={p.id} value={String(p.id)}>
-          {p.name}
-          {p.archived ? " (archived)" : ""}
-        </option>
-      ))}
-      {scope.many && <option value="all">All properties</option>}
-    </>
-  );
-  return (
-    <select
-      className={`property-switcher ${className ?? ""}`}
-      value={scope.key}
-      onChange={(e) => go(e.target.value)}
-      aria-label={otherPortfolios.length ? "Property or portfolio" : "Property"}
+  const item = (key: string, name: string, note?: string) => (
+    <button
+      key={key}
+      type="button"
+      role="menuitemradio"
+      aria-checked={scope.key === key}
+      className="menu-item scope-item"
+      onClick={() => goProperty(key)}
     >
-      {otherPortfolios.length ? (
-        <>
-          <optgroup label={`${portfolio.name}${portfolio.viewing ? " (looking in)" : ""}`}>{here}</optgroup>
-          <optgroup label="Other portfolios">
-            {otherPortfolios.map((b) => (
-              <option key={b.slug} value={`portfolio:${b.slug}`}>
-                {b.name}
-              </option>
-            ))}
-          </optgroup>
-        </>
-      ) : (
-        here
+      <span className="scope-check" aria-hidden="true">
+        {scope.key === key ? "✓" : ""}
+      </span>
+      <span className="grow">{name}</span>
+      {note && <span className="muted">{note}</span>}
+    </button>
+  );
+
+  return (
+    <div className={`scope-switcher ${className ?? ""}`} ref={box}>
+      <button
+        ref={button}
+        type="button"
+        className="scope-current scope-button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${portfolio.name}, ${here}. Switch property or portfolio`}
+        onClick={(e) => {
+          setByKeyboard(e.detail === 0);
+          setOpen((o) => !o);
+        }}
+      >
+        {label}
+        <span className="scope-chevron" aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="scope-pop" role="menu" aria-label="Switch property or portfolio">
+          <div className="scope-pop-title" role="presentation">
+            Properties in {portfolio.name}
+          </div>
+          {options.map((p) => item(String(p.id), p.name, p.archived ? "archived" : undefined))}
+          {scope.many && item("all", "All properties", "added together")}
+          {others.length > 0 && (
+            <>
+              <div className="scope-pop-sep" role="separator" />
+              <div className="scope-pop-title" role="presentation">
+                Switch portfolio
+              </div>
+              {others.map((b) => (
+                <button
+                  key={b.slug}
+                  type="button"
+                  role="menuitem"
+                  className="menu-item scope-item"
+                  onClick={() => openPortfolio(b.slug, pathInOtherPortfolio(loc.pathname))}
+                >
+                  <span className="grow">
+                    {b.name}
+                    {b.property_count != null && (
+                      <span className="muted">
+                        {" "}
+                        · {b.property_count} {b.property_count === 1 ? "property" : "properties"}
+                      </span>
+                    )}
+                  </span>
+                  <span className="muted" aria-hidden="true">
+                    →
+                  </span>
+                </button>
+              ))}
+            </>
+          )}
+        </div>
       )}
-    </select>
+    </div>
   );
 }

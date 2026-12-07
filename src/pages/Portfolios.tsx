@@ -19,6 +19,39 @@ const ROLE_LABEL: Record<Role, string> = {
   viewer: "viewer (read-only, e.g. your accountant)",
 };
 
+/** What each role may do, said the same way on Who has access and Server → Logins. */
+export function RoleGuide({ server = false }: { server?: boolean }) {
+  return (
+    <details className="role-guide">
+      <summary>What can each role do?</summary>
+      <dl>
+        <dt>Admin</dt>
+        <dd>
+          Everything a member can, plus deciding who has access (invite links, roles, removing people), renaming the
+          portfolio, and deleting or merging categories. A portfolio always keeps at least one admin.
+        </dd>
+        <dt>Member</dt>
+        <dd>
+          Keeps the books: adds, edits and deletes entries and receipts, imports, occupancy, properties, categories and
+          their own API keys.
+        </dd>
+        <dt>Viewer</dt>
+        <dd>Sees everything in the portfolio and changes nothing. Good for an accountant or tax preparer.</dd>
+        {server && (
+          <>
+            <dt>Server administrator</dt>
+            <dd>
+              Not a portfolio role: whoever runs this server. Makes portfolios, manages logins (passwords, disabling,
+              deleting) and backups, and can look into any portfolio read-only. Within each portfolio they have the role
+              shown there, like anyone else.
+            </dd>
+          </>
+        )}
+      </dl>
+    </details>
+  );
+}
+
 const inviteUrl = (path: string) => `${location.origin}${path}`;
 
 async function copy(text: string) {
@@ -472,6 +505,9 @@ export function People() {
           Members add and fix entries, viewers only look (good for an accountant), admins also manage who has access.
           {` Roles apply to ${portfolio.name} only; someone's password and sign-in belong to their login, which can be in other portfolios too.`}
         </p>
+        <div className="card-pad-x">
+          <RoleGuide />
+        </div>
         <table className="data-table">
           <thead>
             <tr>
@@ -766,32 +802,269 @@ export function ServerPortfolios({ standalone = false }: { standalone?: boolean 
   );
 }
 
-/** Server → Logins: every login; password, disable, and adding one with a password. */
+const signIn = (u: Login) =>
+  [u.has_password ? "password" : null, u.has_sso ? "SSO" : null].filter(Boolean).join(" or ") ||
+  "no password or SSO yet";
+
+/**
+ * Server → Logins: every login as one line (who, where, with what role); "Manage" opens one login's access, password,
+ * and disable/delete. Adding a login with a password is a dialog too, since invites are the usual way in.
+ */
 export function ServerLogins() {
   const logins = useApi<Login[]>("/api/admin/users");
   const list = useApi<ServerPortfolio[]>("/api/admin/portfolios");
-  const { portfolio } = useSession();
   const toast = useToast();
+  const confirm = useConfirm();
   const fail = (err: unknown) => toast({ text: (err as Error).message, kind: "error" });
-  const [pwFor, setPwFor] = useState<Login | null>(null);
-  const [pw, setPw] = useState("");
-  const blank = { email: "", name: "", password: "", role: "member", portfolio: "" };
-  const [form, setForm] = useState(blank);
-  const open = list.data?.filter((p) => !p.archived) ?? [];
-  const target = form.portfolio || open.find((p) => p.slug === portfolio.slug)?.slug || open[0]?.slug || "";
+  const [managing, setManaging] = useState<number | null>(null);
+  const [adding, setAdding] = useState(false);
+  const current = logins.data?.find((u) => u.id === managing) ?? null;
 
-  const patchLogin = async (u: Login, json: Record<string, unknown>) => {
+  const patchLogin = async (u: Login, json: Record<string, unknown>, done: string) => {
     try {
       await api(`/api/admin/users/${u.id}`, { method: "PATCH", json });
       void logins.reload();
-      if (json.password) toast({ text: `Password set for ${u.email}`, kind: "ok" });
+      toast({ text: done, kind: "ok" });
+      return true;
+    } catch (err) {
+      fail(err);
+      return false;
+    }
+  };
+  const setRole = async (u: Login, slug: string, role: string) => {
+    const p = list.data?.find((x) => x.slug === slug);
+    if (!p) return;
+    try {
+      await api(`/api/admin/users/${u.id}/membership`, { method: "PATCH", json: { portfolio_id: p.id, role } });
+      void logins.reload();
+      toast({
+        text: `${u.name || u.email} is now ${role === "viewer" ? "a viewer" : `a ${role}`} of ${p.name}`,
+        kind: "ok",
+      });
+    } catch (err) {
+      fail(err);
+      void logins.reload(); // put the select back
+    }
+  };
+  const toggleDisabled = async (u: Login) => {
+    if (
+      !u.disabled &&
+      !(await confirm({
+        title: `Disable ${u.email}?`,
+        message:
+          "They're signed out everywhere and can't sign in until you enable the login again. Nothing is deleted.",
+        confirm: "Disable",
+        danger: true,
+      }))
+    )
+      return;
+    await patchLogin(u, { disabled: !u.disabled }, u.disabled ? `${u.email} enabled` : `${u.email} disabled`);
+  };
+  const remove = async (u: Login) => {
+    const where = u.portfolios.map((p) => p.name).join(", ");
+    if (
+      !(await confirm({
+        title: `Delete ${u.email}?`,
+        message:
+          `They can't sign in any more${where ? ` and lose access to ${where}` : ""}; their API keys stop working. ` +
+          "Entries they made and the change history keep their name. The email can be used for a new login later. " +
+          "This can't be undone.",
+        confirm: "Delete login",
+        danger: true,
+      }))
+    )
+      return;
+    try {
+      await api(`/api/admin/users/${u.id}`, { method: "DELETE" });
+      setManaging(null);
+      void logins.reload();
+      void list.reload();
+      toast({ text: `${u.email} deleted`, kind: "ok" });
     } catch (err) {
       fail(err);
     }
   };
+
+  return (
+    <>
+      <section className="card">
+        <div className="section-head">
+          <h2>Logins</h2>
+          <div className="actions">
+            <button className="btn" onClick={() => setAdding(true)}>
+              Add a login…
+            </button>
+          </div>
+        </div>
+        <p className="muted">
+          Everyone who can sign in to this server. A login can be in several portfolios with a different role in each;
+          its password and whether it's enabled count for all of them. People usually join with an invite link from a
+          portfolio's Who has access page.
+        </p>
+        <RoleGuide server />
+        <ul className="login-list">
+          {logins.data?.map((u) => (
+            <li key={u.id} className={u.disabled ? "excluded" : ""}>
+              <div className="login-who">
+                <div className="login-name">
+                  <strong>{u.name || u.email}</strong>
+                  {u.instance_admin && <span className="badge info">server administrator</span>}
+                  {u.disabled && <span className="badge err">disabled</span>}
+                </div>
+                <div className="muted small">
+                  {u.name ? `${u.email} · ` : ""}signs in with {signIn(u)}
+                </div>
+              </div>
+              <div className="login-where small">
+                {u.portfolios.length ? (
+                  u.portfolios.map((p) => (
+                    <span key={p.slug}>
+                      {p.name} <span className="muted">· {p.role}</span>
+                    </span>
+                  ))
+                ) : (
+                  <span className="muted">No portfolio</span>
+                )}
+              </div>
+              <button className="btn small" onClick={() => setManaging(u.id)}>
+                Manage
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {current && (
+        <ManageLogin
+          login={current}
+          onClose={() => setManaging(null)}
+          onRole={setRole}
+          onPassword={(pw) => patchLogin(current, { password: pw }, `Password set for ${current.email}`)}
+          onToggle={() => void toggleDisabled(current)}
+          onDelete={() => void remove(current)}
+        />
+      )}
+      {adding && (
+        <AddLogin
+          portfolios={list.data?.filter((p) => !p.archived) ?? []}
+          onClose={() => setAdding(false)}
+          onAdded={() => (setAdding(false), void logins.reload(), void list.reload())}
+        />
+      )}
+    </>
+  );
+}
+
+/** One login's dialog: its role in each portfolio, a new password, and disable / delete. */
+function ManageLogin({
+  login: u,
+  onClose,
+  onRole,
+  onPassword,
+  onToggle,
+  onDelete,
+}: {
+  login: Login;
+  onClose: () => void;
+  onRole: (u: Login, slug: string, role: string) => Promise<void>;
+  onPassword: (pw: string) => Promise<boolean>;
+  onToggle: () => void;
+  onDelete: () => void;
+}) {
+  const [pw, setPw] = useState("");
+  return (
+    <Modal title={u.name || u.email} onClose={onClose}>
+      <p className="muted small login-meta">
+        {u.email} · signs in with {signIn(u)}
+        {u.instance_admin && " · runs this server"}
+      </p>
+
+      <h3 className="modal-h3">Access</h3>
+      {u.portfolios.length ? (
+        <ul className="login-access">
+          {u.portfolios.map((p) => (
+            <li key={p.slug}>
+              <span>{p.name}</span>
+              <select
+                value={p.role}
+                onChange={(e) => void onRole(u, p.slug, e.target.value)}
+                aria-label={`Role in ${p.name}`}
+              >
+                <option value="admin">Admin</option>
+                <option value="member">Member</option>
+                <option value="viewer">Viewer (read-only)</option>
+              </select>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted">Not in any portfolio yet.</p>
+      )}
+      <p className="muted small">
+        To add them to another portfolio, send an invite link from that portfolio's Who has access page.
+      </p>
+
+      <h3 className="modal-h3">Password</h3>
+      <form
+        className="inline-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void onPassword(pw).then((ok) => ok && setPw(""));
+        }}
+      >
+        <input
+          type="password"
+          required
+          minLength={10}
+          value={pw}
+          onChange={(e) => setPw(e.target.value)}
+          autoComplete="new-password"
+          placeholder="New password (10+ characters)"
+          aria-label="New password"
+        />
+        <button className="btn">Set password</button>
+      </form>
+      <p className="muted small">
+        {u.has_password ? "Replaces their current password and signs them out." : "Lets them sign in with a password."}
+      </p>
+
+      <div className="form-actions login-footer">
+        {!u.instance_admin && (
+          <>
+            <button className="btn danger-outline" onClick={onDelete}>
+              Delete login…
+            </button>
+            <button className="btn" onClick={onToggle}>
+              {u.disabled ? "Enable login" : "Disable login"}
+            </button>
+          </>
+        )}
+        <span className="spacer" />
+        <button className="btn" onClick={onClose}>
+          Done
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+/** Add a login with a password: for someone who won't use an invite link. */
+function AddLogin({
+  portfolios,
+  onClose,
+  onAdded,
+}: {
+  portfolios: ServerPortfolio[];
+  onClose: () => void;
+  onAdded: () => void;
+}) {
+  const { portfolio } = useSession();
+  const toast = useToast();
+  const [form, setForm] = useState({ email: "", name: "", password: "", role: "member", portfolio: "" });
+  const target = form.portfolio || portfolios.find((p) => p.slug === portfolio.slug)?.slug || portfolios[0]?.slug || "";
   const create = async (e: FormEvent) => {
     e.preventDefault();
-    const p = open.find((x) => x.slug === target);
+    const p = portfolios.find((x) => x.slug === target);
     if (!p) return;
     try {
       await api("/api/admin/users", {
@@ -804,67 +1077,16 @@ export function ServerLogins() {
           portfolio_id: p.id,
         },
       });
-      setForm(blank);
-      void logins.reload();
-      void list.reload();
-      toast({ text: `Login added to ${p.name}`, kind: "ok" });
+      toast({ text: `${form.email} added to ${p.name}`, kind: "ok" });
+      onAdded();
     } catch (err) {
-      fail(err);
+      toast({ text: (err as Error).message, kind: "error" });
     }
   };
-
   return (
-    <>
-      <section className="card table-card">
-        <h2>Logins</h2>
-        <p className="muted card-pad-x">
-          A login can have access to several portfolios. Its password and whether it's enabled affect all of them, so
-          they're set here, not by the admins of each.
-        </p>
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>Email</th>
-              <th>Portfolios</th>
-              <th>Sign-in</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {logins.data?.map((u) => (
-              <tr key={u.id} className={u.disabled ? "excluded" : ""}>
-                <td>
-                  {u.email}
-                  {u.name && <div className="muted small">{u.name}</div>}
-                  {u.instance_admin && <div className="muted small">server administrator</div>}
-                </td>
-                <td>{u.portfolios.map((p) => `${p.name} (${p.role})`).join(", ") || "none yet"}</td>
-                <td>
-                  {u.disabled
-                    ? "disabled"
-                    : [u.has_password ? "password" : null, u.has_sso ? "SSO" : null].filter(Boolean).join(", ") || "—"}
-                </td>
-                <td>
-                  <div className="actions">
-                    <button className="btn small" onClick={() => (setPw(""), setPwFor(u))}>
-                      Set password
-                    </button>
-                    {!u.instance_admin && (
-                      <button className="btn small" onClick={() => void patchLogin(u, { disabled: !u.disabled })}>
-                        {u.disabled ? "Enable" : "Disable"}
-                      </button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-
-      <form className="card" onSubmit={create}>
-        <h2>Add a login with a password</h2>
-        <p className="muted">
+    <Modal title="Add a login" onClose={onClose}>
+      <form onSubmit={create}>
+        <p className="muted small">
           For someone who won't use an invite link. Everyone else joins with a link from Settings → Who has access.
         </p>
         <div className="row-2">
@@ -873,6 +1095,7 @@ export function ServerLogins() {
             <input
               type="email"
               required
+              autoFocus
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
             />
@@ -884,7 +1107,7 @@ export function ServerLogins() {
           <label>
             Gets access to
             <select value={target} onChange={(e) => setForm({ ...form, portfolio: e.target.value })}>
-              {open.map((p) => (
+              {portfolios.map((p) => (
                 <option key={p.slug} value={p.slug}>
                   {p.name}
                 </option>
@@ -903,7 +1126,7 @@ export function ServerLogins() {
           </label>
         </div>
         <label>
-          Initial password (optional if they'll use SSO)
+          Password (leave empty if they'll use SSO)
           <input
             type="password"
             minLength={10}
@@ -912,35 +1135,16 @@ export function ServerLogins() {
             autoComplete="new-password"
           />
         </label>
-        <button className="btn primary" disabled={!target}>
-          Add login
-        </button>
+        <div className="form-actions">
+          <span className="spacer" />
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button className="btn primary" disabled={!target}>
+            Add login
+          </button>
+        </div>
       </form>
-
-      {pwFor && (
-        <Modal title={`New password for ${pwFor.email}`} onClose={() => setPwFor(null)}>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void patchLogin(pwFor, { password: pw }).then(() => setPwFor(null));
-            }}
-          >
-            <label>
-              Password (at least 10 characters)
-              <input
-                type="password"
-                required
-                minLength={10}
-                value={pw}
-                onChange={(e) => setPw(e.target.value)}
-                autoComplete="new-password"
-                autoFocus
-              />
-            </label>
-            <button className="btn primary">Set password</button>
-          </form>
-        </Modal>
-      )}
-    </>
+    </Modal>
   );
 }

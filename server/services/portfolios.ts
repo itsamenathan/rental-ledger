@@ -10,7 +10,9 @@ import {
   auditLog,
   categories,
   memberships,
+  pendingUploads,
   portfolios,
+  properties,
   receiptExclusions,
   sessions,
   subcategories,
@@ -31,6 +33,7 @@ import {
 import { currentPortfolioId, inPortfolio } from "../portfolio.ts";
 import { seedDefaults } from "../seed.ts";
 import { createUser, hashPassword } from "./auth.ts";
+import { releaseFile } from "./storage.ts";
 import { RESERVED_PORTFOLIO_SLUGS, slugProblem, uniqueSlug } from "../slugs.ts";
 
 /** A free web address for a new portfolio with this name (server/slugs.ts). */
@@ -67,10 +70,18 @@ export function getPortfolio(db: DB, id: number): PortfolioRef {
 
 const bySlug = (db: DB, slug: string) => db.select(refCols).from(portfolios).where(eq(portfolios.slug, slug)).get();
 
-/** The portfolios a login belongs to, with its role in each (active ones first, then by name). */
+/**
+ * The portfolios a login belongs to, with its role and number of active properties in each (active ones first, then
+ * by name). The count is for the shell's switcher ("Jordan's rentals · 1 property").
+ */
 export function myPortfolios(db: DB, userId: number) {
   return db
-    .select({ ...refCols, role: memberships.role })
+    .select({
+      ...refCols,
+      role: memberships.role,
+      property_count: sql<number>`(select count(*) from ${properties} where ${properties.portfolioId} = ${portfolios.id}
+        and ${properties.archived} = 0)`.mapWith(Number),
+    })
     .from(memberships)
     .innerJoin(portfolios, eq(portfolios.id, memberships.portfolioId))
     .where(eq(memberships.userId, userId))
@@ -233,7 +244,10 @@ export const roleInput = z.object({ role: z.enum(["admin", "member", "viewer"]) 
 /** Change someone's role in this portfolio. Only the membership changes: the login and its other portfolios don't. */
 export function setMemberRole(db: DB, actor: Actor, userId: number, raw: unknown) {
   requireAdminWrite(actor);
-  const { role } = roleInput.parse(raw);
+  return changeRole(db, actor, userId, roleInput.parse(raw).role);
+}
+
+function changeRole(db: DB, actor: Actor, userId: number, role: Role) {
   const before = membership(db, userId);
   if (before.role === role) return { id: userId, role };
   if (before.role === "admin") assertAnotherAdmin(db, userId);
@@ -299,7 +313,11 @@ export function restoreMember(db: DB, actor: Actor, userId: number) {
   const was = last?.changes as { role?: Role; removed_at?: string; left?: boolean } | null | undefined;
   if (last?.action !== "delete" || !was?.role || was.left)
     throw badRequest("There's no removal to undo for this person");
-  const user = db.select({ email: users.email }).from(users).where(eq(users.id, userId)).get();
+  const user = db
+    .select({ email: users.email })
+    .from(users)
+    .where(and(eq(users.id, userId), isNull(users.deletedAt)))
+    .get();
   if (!user) throw notFound("Login");
   tx(db, () => {
     db.insert(memberships).values({ userId, portfolioId: pid, role: was.role! }).run();
@@ -474,6 +492,7 @@ export function listLogins(db: DB, actor: Actor) {
       has_sso: sql<boolean>`${users.oidcSub} IS NOT NULL`.mapWith(Boolean),
     })
     .from(users)
+    .where(isNull(users.deletedAt))
     .orderBy(users.id)
     .all()
     .map((u) => ({
@@ -506,35 +525,12 @@ export async function updateLogin(db: DB, actor: Actor, id: number, raw: unknown
 async function prepareLoginUpdate(db: DB, actor: Actor, id: number, raw: unknown): Promise<() => void> {
   requireInstanceAdminWrite(actor);
   const i = loginUpdateInput.parse(raw);
-  const before = db.select({ email: users.email }).from(users).where(eq(users.id, id)).get();
-  if (!before) throw notFound("User");
+  const before = liveLogin(db, id);
   if (id === actor.user.id && (i.disabled || i.instance_admin === false))
     throw badRequest("You cannot disable your own login or stop being the server's administrator");
   const passwordHash = i.password ? await hashPassword(i.password) : undefined;
   return () => {
-    if (i.disabled) {
-      // A portfolio always keeps an admin who can sign in: name the ones this login is the last enabled admin of.
-      const alone = db
-        .select({ name: portfolios.name })
-        .from(memberships)
-        .innerJoin(portfolios, eq(portfolios.id, memberships.portfolioId))
-        .where(
-          and(
-            eq(memberships.userId, id),
-            eq(memberships.role, "admin"),
-            eq(portfolios.archived, false),
-            sql`not exists (select 1 from ${memberships} m join ${users} u on u.id = m.user_id
-              where m.portfolio_id = ${memberships.portfolioId} and m.role = 'admin' and u.disabled = 0
-              and m.user_id <> ${id})`,
-          ),
-        )
-        .all();
-      if (alone.length)
-        throw badRequest(
-          `${before.email} is the only admin of ${alone.map((p) => p.name).join(", ")}. Give it another admin ` +
-            `first (All portfolios → Admin invite link).`,
-        );
-    }
+    if (i.disabled) assertNotSoleAdmin(db, id, before.email);
     const changes = Object.fromEntries(
       Object.entries({ name: i.name, disabled: i.disabled, passwordHash, isInstanceAdmin: i.instance_admin }).filter(
         ([, v]) => v !== undefined,
@@ -546,6 +542,118 @@ async function prepareLoginUpdate(db: DB, actor: Actor, id: number, raw: unknown
     const { password: _p, ...logged } = i;
     audit(db, actor, "update", "user", id, { ...logged, password_changed: !!i.password, email: before.email });
   };
+}
+
+/** A login that hasn't been deleted, or a 404. */
+function liveLogin(db: DB, id: number) {
+  const u = db
+    .select({ email: users.email, instanceAdmin: users.isInstanceAdmin })
+    .from(users)
+    .where(and(eq(users.id, id), isNull(users.deletedAt)))
+    .get();
+  if (!u) throw notFound("User");
+  return u;
+}
+
+/**
+ * A portfolio always keeps an admin who can sign in: refuse (naming them) when this login is the last enabled admin
+ * of any active portfolio, before disabling or deleting it.
+ */
+function assertNotSoleAdmin(db: DB, id: number, email: string) {
+  const alone = db
+    .select({ name: portfolios.name })
+    .from(memberships)
+    .innerJoin(portfolios, eq(portfolios.id, memberships.portfolioId))
+    .where(
+      and(
+        eq(memberships.userId, id),
+        eq(memberships.role, "admin"),
+        eq(portfolios.archived, false),
+        sql`not exists (select 1 from ${memberships} m join ${users} u on u.id = m.user_id
+          where m.portfolio_id = ${memberships.portfolioId} and m.role = 'admin' and u.disabled = 0
+          and m.user_id <> ${id})`,
+      ),
+    )
+    .all();
+  if (alone.length)
+    throw badRequest(
+      `${email} is the only admin of ${alone.map((p) => p.name).join(", ")}. Give it another admin ` +
+        `first (All portfolios → Admin invite link).`,
+    );
+}
+
+export const loginRoleInput = z.object({
+  portfolio_id: z.number().int().positive(),
+  role: z.enum(["admin", "member", "viewer"]),
+});
+
+/**
+ * The server's administrator changes a login's role in one of its portfolios (Server → Logins), whatever their own
+ * role there. Audited in that portfolio, like a change on its Who has access page.
+ */
+export function setLoginRole(db: DB, actor: Actor, id: number, raw: unknown) {
+  requireInstanceAdminWrite(actor);
+  const { portfolio_id, role } = loginRoleInput.parse(raw);
+  liveLogin(db, id);
+  const p = getPortfolio(db, portfolio_id);
+  if (p.archived) throw badRequest("That portfolio is archived");
+  inPortfolio(p.id, () => tx(db, () => changeRole(db, actor, id, role)));
+  return listLogins(db, actor).find((u) => u.id === id)!;
+}
+
+/**
+ * Delete a login (the server's administrator). It leaves every portfolio (noted in each one's history), its sessions
+ * end, its API keys are revoked, its password, SSO link, preferences and unsaved uploads go. The row stays, marked
+ * deleted, so entries and change history keep naming who made them; the email is free for a new login. Can't be
+ * undone. Not the administrator's own login, not the server administrator, not a portfolio's last admin.
+ */
+export async function deleteLogin(db: DB, actor: Actor, id: number) {
+  requireInstanceAdminWrite(actor);
+  const u = liveLogin(db, id);
+  if (id === actor.user.id) throw badRequest("You can't delete your own login");
+  if (u.instanceAdmin) throw badRequest("The server's administrator can't be deleted");
+  assertNotSoleAdmin(db, id, u.email);
+  const now = new Date().toISOString();
+  const uploads = tx(db, () => {
+    const member = db
+      .select({ portfolioId: memberships.portfolioId, role: memberships.role })
+      .from(memberships)
+      .where(eq(memberships.userId, id))
+      .all();
+    for (const m of member)
+      inPortfolio(m.portfolioId, () =>
+        audit(db, actor, "delete", "membership", id, {
+          email: u.email,
+          role: m.role,
+          removed_at: now,
+          login_deleted: true,
+        }),
+      );
+    db.delete(memberships).where(eq(memberships.userId, id)).run();
+    db.delete(sessions).where(eq(sessions.userId, id)).run();
+    db.update(apiKeys)
+      .set({ revokedAt: now })
+      .where(and(eq(apiKeys.userId, id), isNull(apiKeys.revokedAt)))
+      .run();
+    // Files: delete the rows here, release the stored files after the transaction (storage.ts).
+    const staged = db
+      .select({ id: pendingUploads.id, key: pendingUploads.storageKey, portfolioId: pendingUploads.portfolioId })
+      .from(pendingUploads)
+      .where(eq(pendingUploads.createdBy, id))
+      .all();
+    for (const f of staged) {
+      db.delete(pendingUploads).where(eq(pendingUploads.id, f.id)).run();
+      inPortfolio(f.portfolioId, () => audit(db, actor, "delete", "pending_upload", f.id, { login_deleted: true }));
+    }
+    db.update(users)
+      .set({ deletedAt: now, disabled: true, passwordHash: null, oidcSub: null, settings: {} })
+      .where(eq(users.id, id))
+      .run();
+    audit(db, actor, "delete", "user", id, { email: u.email });
+    return staged;
+  });
+  for (const f of uploads) await releaseFile(db, f.key);
+  return { deleted: u.email };
 }
 
 /** Make a login the server's administrator (the CLI's way back in when no administrator can sign in). */

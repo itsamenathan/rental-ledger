@@ -30,6 +30,8 @@ export interface PortfolioRef {
   name: string;
   archived: boolean;
   role: Role;
+  /** active properties in it (auth/me) */
+  property_count?: number;
 }
 
 /** GET auth/me */
