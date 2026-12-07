@@ -14,7 +14,14 @@ import { config } from "../config.ts";
 import { closeDb, getDb, migrationsFolder, openDb, setDb, tx, type DB } from "../db.ts";
 import { enter, exclusive } from "../maintenance.ts";
 import { apiKeys, memberships, portfolios, sessions, users } from "../db/schema.ts";
-import { AppError, audit, badRequest, requireInstanceAdmin, type Actor } from "../context.ts";
+import {
+  AppError,
+  audit,
+  badRequest,
+  requireInstanceAdmin,
+  requireInstanceAdminWrite,
+  type Actor,
+} from "../context.ts";
 import { log } from "../telemetry.ts";
 import { allStorageKeys } from "./storage.ts";
 import { readZip, zipStream, type ZipEntry, type ZipSource } from "./zip.ts";
@@ -55,14 +62,16 @@ export function createBackup(db: DB, actor: Actor | null, opts: { gated?: boolea
   const root = resolve(config.uploadsDir);
   let dir = "";
   let release: (() => void) | undefined;
-  const keys = allStorageKeys(db);
+  const receipts = allStorageKeys(db).length; // for the audit entry; the zip lists what the snapshot holds
   async function* sources(): AsyncGenerator<ZipSource> {
     yield { name: "README.txt", data: Buffer.from(README) };
     const dbPath = join(dir, "rental.db");
     await db.$client.backup(dbPath);
     yield { name: "rental.db", path: dbPath };
-    // Receipts and manager documents may share stored files: put each file in the zip once.
-    for (const key of keys) {
+    // The files the snapshot refers to, read from the snapshot itself: an upload saved after the download began is in the
+    // copied database, so its file must be in the zip too. Receipts and manager documents may share stored files:
+    // put each file in the zip once.
+    for (const key of snapshotStorageKeys(dbPath)) {
       const p = resolve(root, key);
       if (p.startsWith(root + sep)) yield { name: `uploads/${key.split(sep).join("/")}`, path: p };
     }
@@ -80,7 +89,7 @@ export function createBackup(db: DB, actor: Actor | null, opts: { gated?: boolea
   });
   // Audited up front, like every export: rental.db holds password and API key hashes, and a download cancelled part
   // way has still handed some of it out.
-  audit(db, actor, "export", "backup", null, { receipts: keys.length });
+  audit(db, actor, "export", "backup", null, { receipts });
   const done = z.done.then((r) => {
     const missing = r.missing.map((name) => name.replace(/^uploads\//, ""));
     log.info({ bytes: r.bytes, receipts: r.files - 2, missing: missing.length }, "backup written");
@@ -88,6 +97,24 @@ export function createBackup(db: DB, actor: Actor | null, opts: { gated?: boolea
   });
   done.catch(() => {});
   return { filename: backupFilename(now), stream: z.stream, done };
+}
+
+/** Every stored file a database file refers to (same tables as `allStorageKeys`). */
+function snapshotStorageKeys(path: string): string[] {
+  const snap = new Database(path, { readonly: true, fileMustExist: true });
+  try {
+    return (
+      snap
+        .prepare(
+          `SELECT storage_key AS key FROM attachments
+           UNION SELECT storage_key FROM manager_documents
+           UNION SELECT storage_key FROM pending_uploads`,
+        )
+        .all() as { key: string }[]
+    ).map((r) => r.key);
+  } finally {
+    snap.close();
+  }
 }
 
 export const backupFilename = (when = new Date()) => `rental-ledger-backup-${when.toISOString().slice(0, 10)}.zip`;
@@ -276,10 +303,7 @@ let restoring = false;
  */
 export async function restoreBackup(db: DB, actor: Actor | null, data: Buffer, source = "upload") {
   if (actor) {
-    requireInstanceAdmin(actor);
-    // A read-only key can't restore. A browser session can, whatever its role in the portfolio the page is open in
-    // (restoring is about the whole server, and the admin may be only looking into someone else's portfolio).
-    if (actor.apiKeyId && !actor.canWrite) throw new AppError(403, "This API key is read-only");
+    requireInstanceAdminWrite(actor);
   }
   if (restoring) throw new AppError(409, "A restore is already running");
   restoring = true;

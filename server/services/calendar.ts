@@ -25,6 +25,7 @@ import { parseCsv } from "./csv.ts";
 import { resolvePropertyId } from "./ledger.ts";
 import { savedReservations, toIsoDate } from "./manager-statement.ts";
 import { BlockedAddressError, safeDownload } from "./safe-download.ts";
+import { localToday } from "../dates.ts";
 
 export type EventKind = "reserved" | "blocked";
 export type EventSource = "feed" | "history" | "statement";
@@ -684,7 +685,7 @@ export interface MonthSummary {
   check_ins: number;
 }
 
-const isoToday = () => new Date().toISOString().slice(0, 10);
+const isoToday = () => localToday();
 const monthRe = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 /**

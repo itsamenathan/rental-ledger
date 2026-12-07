@@ -16,7 +16,8 @@ import {
   badRequest,
   notFound,
   requireAdmin,
-  requireInstanceAdmin,
+  requireAdminWrite,
+  requireInstanceAdminWrite,
   type Actor,
   type Role,
 } from "../context.ts";
@@ -56,7 +57,7 @@ function insertInvite(db: DB, actor: Actor, portfolioId: number, role: Role, not
 
 /** A link to join the current portfolio (its admins). */
 export function createInvite(db: DB, actor: Actor, raw: unknown) {
-  requireAdmin(actor);
+  requireAdminWrite(actor);
   if (actor.apiKeyId) throw new AppError(403, "Invite people from a browser session");
   const i = inviteInput.parse(raw);
   return insertInvite(db, actor, currentPortfolioId(db), i.role, i.note);
@@ -64,7 +65,7 @@ export function createInvite(db: DB, actor: Actor, raw: unknown) {
 
 /** A link to any portfolio (instance admin): how a new portfolio gets its first admin. */
 export function createInviteFor(db: DB, actor: Actor, portfolioId: number, raw: unknown) {
-  requireInstanceAdmin(actor);
+  requireInstanceAdminWrite(actor);
   getPortfolio(db, portfolioId);
   const i = inviteInput.parse(raw);
   return insertInvite(db, actor, portfolioId, i.role, i.note);
@@ -85,7 +86,7 @@ export function listInvites(db: DB, actor: Actor) {
 }
 
 export function revokeInvite(db: DB, actor: Actor, id: number) {
-  requireAdmin(actor);
+  requireAdminWrite(actor);
   const r = db
     .update(invites)
     .set({ revokedAt: new Date().toISOString() })

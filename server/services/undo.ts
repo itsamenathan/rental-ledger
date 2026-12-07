@@ -39,6 +39,8 @@ const TX_FIELDS = [
   "reference",
   "needs_review",
   "review_note",
+  "possible_depreciation",
+  "depreciation_note",
   "property_id",
 ];
 const CATEGORY_FIELDS = [
@@ -121,6 +123,7 @@ function plan(r: Row): Plan | null {
                 if (!gone.has(t.id)) {
                   const r = ledger.deleteTransaction(db, a, t.id);
                   if (r.partner_id) gone.add(r.partner_id);
+                  for (const linked of r.linked_ids ?? []) gone.add(linked);
                 }
             },
           }

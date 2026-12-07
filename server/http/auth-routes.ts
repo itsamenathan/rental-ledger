@@ -152,7 +152,7 @@ authRoutes.post("/password", async (c) => {
   const actor = actorOf(c);
   if (actor.apiKeyId) throw new AppError(403, "Use a browser session to change passwords");
   const body = z.object({ current: z.string().default(""), next: z.string() }).parse(await c.req.json());
-  await changeOwnPassword(getDb(), actor, body.current, body.next);
+  await changeOwnPassword(getDb(), actor, body.current, body.next, getCookie(c, SESSION_COOKIE));
   return c.json({ ok: true });
 });
 
@@ -209,13 +209,15 @@ authRoutes.get("/oidc/callback", async (c) => {
   const cfg = await oidcConfig();
   const raw = getCookie(c, OIDC_COOKIE);
   deleteCookie(c, OIDC_COOKIE, { path: "/api/auth/oidc" });
-  if (!raw) return c.redirect("/login?error=" + encodeURIComponent("SSO session expired; try again"));
-  const { verifier, state, nonce, invite } = JSON.parse(raw) as {
-    verifier: string;
-    state: string;
-    nonce: string;
-    invite?: string;
-  };
+  let saved: { verifier: string; state: string; nonce: string; invite?: string } | null = null;
+  try {
+    saved = raw ? JSON.parse(raw) : null;
+  } catch {
+    // a cookie we didn't write: start over, like an expired one
+  }
+  if (!saved?.verifier || !saved.state)
+    return c.redirect("/login?error=" + encodeURIComponent("SSO session expired; try again"));
+  const { verifier, state, nonce, invite } = saved;
   const current = new URL(c.req.url);
   const callbackUrl = new URL(`${baseUrl(c)}/api/auth/oidc/callback${current.search}`);
   try {

@@ -28,6 +28,7 @@ import {
   type FeePayout,
   type FeeProvider,
 } from "./payout-fees.ts";
+import { localToday } from "../dates.ts";
 
 const AIRBNB: FeeProvider = {
   source: "airbnb",
@@ -141,7 +142,7 @@ export interface AirbnbPayout extends FeePayout {
   lines: AirbnbLine[];
 }
 
-export function previewAirbnb(db: DB, raw: unknown, today = new Date().toISOString().slice(0, 10)) {
+export function previewAirbnb(db: DB, raw: unknown, today = localToday()) {
   const input = airbnbPreviewInput.parse(raw);
   const propertyId = ledger.resolvePropertyId(db, input.property);
   const parsed = parseAirbnbCsv(input.text);

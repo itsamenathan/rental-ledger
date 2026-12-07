@@ -6,6 +6,7 @@ services:
     restart: unless-stopped
     environment:
       PUBLIC_URL: https://rental.example.com
+      TZ: America/Denver # your time zone: what "today" is for due dates and overdue quarters
       # Optional OIDC (e.g. Pocket ID). Callback: ${PUBLIC_URL}/api/auth/oidc/callback
       # OIDC_ISSUER: https://id.example.com
       # OIDC_CLIENT_ID: ...

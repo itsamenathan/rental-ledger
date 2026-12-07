@@ -30,7 +30,7 @@ import {
   transactions,
   users,
 } from "../db/schema.ts";
-import { isFeeSource } from "./fee-sources.ts";
+import { isFeeSource, notFeeImport } from "./fee-sources.ts";
 import {
   AppError,
   audit,
@@ -38,7 +38,7 @@ import {
   cents,
   diff,
   notFound,
-  requireAdmin,
+  requireAdminWrite,
   requireWrite,
   type Actor,
 } from "../context.ts";
@@ -405,7 +405,7 @@ export function updateCategory(db: DB, actor: Actor, id: number, raw: unknown) {
 }
 
 export function deleteCategory(db: DB, actor: Actor, id: number) {
-  requireAdmin(actor);
+  requireAdminWrite(actor);
   const before = getCategory(db, id);
   if (usageCount(db, id, true)) throw badRequest("Category has transactions; archive it instead");
   db.delete(categories).where(eq(categories.id, id)).run();
@@ -755,6 +755,17 @@ export function listTransactions(db: DB, raw: unknown) {
   };
 }
 
+/** Every entry the query matches, read a page at a time (one list call stops at 5000): for exports. */
+export function listAllTransactions(db: DB, raw: Record<string, unknown>) {
+  const out: ReturnType<typeof listTransactions>["items"] = [];
+  const PAGE = 5000;
+  for (let offset = 0; ; offset += PAGE) {
+    const { items } = listTransactions(db, { ...raw, counts: false, limit: PAGE, offset });
+    out.push(...items);
+    if (items.length < PAGE) return out;
+  }
+}
+
 export interface TxLink {
   id: number;
   date: string;
@@ -992,8 +1003,55 @@ export function updateTransaction(db: DB, actor: Actor, id: number, raw: unknown
     const { updated_at: _a, updated_by: _b, ...b } = before;
     const { updated_at: _c, updated_by: _d, ...a } = after;
     audit(db, actor, "update", "transaction", id, diff(b, a));
+    syncFeeRows(db, actor, id, after);
     return after;
   });
+}
+
+/**
+ * A payout's fee and its add-back (`payout-fees.ts`) sit on their deposit's date and property and cancel out. After an
+ * edit, keep it that way: a deposit moved to another date or property takes its fee rows along, and changing one half
+ * of a pair changes the other to match (the add-back is always the fee, positive).
+ */
+function syncFeeRows(db: DB, actor: Actor, id: number, row: Transaction) {
+  const rowCents = Math.round(row.amount * 100);
+  const want = new Map<number, { propertyId: number; date: string; amountCents?: number }>();
+  for (const child of db
+    .select({ id: t.id, source: t.source })
+    .from(t)
+    .where(and(eq(t.linkedTo, id), isNull(t.deletedAt), txInPortfolio(db)))
+    .all())
+    if (isFeeSource(child.source)) want.set(child.id, { propertyId: row.property_id, date: row.date });
+  const partner = feePartner(db, id, false);
+  if (partner != null) want.set(partner, { propertyId: row.property_id, date: row.date, amountCents: -rowCents });
+  for (const [otherId, set] of want) {
+    const before = getTransaction(db, otherId);
+    const beforeCents = Math.round(before.amount * 100);
+    if (
+      before.property_id === set.propertyId &&
+      before.date === set.date &&
+      (set.amountCents == null || beforeCents === set.amountCents)
+    )
+      continue;
+    // The fee stays an expense and the add-back income (not even refund=true turns them around): otherwise the pair
+    // would still cancel out but both would be on the wrong side of the books.
+    if (
+      set.amountCents != null &&
+      set.amountCents !== 0 &&
+      Math.sign(set.amountCents) !== (before.kind === "income" ? 1 : -1)
+    )
+      throw badRequest(
+        "A payout fee is negative and its add-back positive, the same amount. Change the amount, not its sign; delete both if the fee shouldn't be there.",
+      );
+    db.update(t)
+      .set({ ...set, updatedBy: actor.user.id, updatedAt: nowIso })
+      .where(eq(t.id, otherId))
+      .run();
+    const after = getTransaction(db, otherId);
+    const { updated_at: _a, updated_by: _b, ...b } = before;
+    const { updated_at: _c, updated_by: _d, ...a } = after;
+    audit(db, actor, "update", "transaction", otherId, diff(b, a));
+  }
 }
 
 /**
@@ -1022,20 +1080,40 @@ function feePartner(db: DB, id: number, deleted: boolean) {
     .get()?.id;
 }
 
+/** Payout fee rows (`payout-fees.ts`) that belong with this deposit, live or deleted. */
+function feeChildren(db: DB, id: number, deleted: boolean) {
+  return db
+    .select({ id: t.id, source: t.source, ext: t.externalId, deletedAt: t.deletedAt })
+    .from(t)
+    .where(and(eq(t.linkedTo, id), deleted ? isNotNull(t.deletedAt) : isNull(t.deletedAt), txInPortfolio(db)))
+    .all()
+    .filter((r) => isFeeSource(r.source));
+}
+
+/**
+ * Delete an entry. A payout fee goes with its add-back, and a deposit takes its fee and add-back along: without the
+ * deposit they'd make the income look like the gross of a payout that isn't there. All of them share one deleted_at,
+ * which is how restoring the deposit finds them again.
+ */
 export function deleteTransaction(db: DB, actor: Actor, id: number, expectedUpdatedAt?: string | null) {
   requireWrite(actor);
   return tx(db, () => {
     const before = getTransaction(db, id);
     assertUnchanged(before, expectedUpdatedAt);
     const partner = feePartner(db, id, false);
-    for (const [rowId, row] of [
-      [id, before],
-      ...(partner ? ([[partner, getTransaction(db, partner)]] as const) : []),
-    ] as const) {
-      db.update(t).set({ deletedAt: nowIso, updatedBy: actor.user.id }).where(eq(t.id, rowId)).run();
+    const linked = feeChildren(db, id, false).map((r) => r.id);
+    const stamp = new Date().toISOString();
+    for (const rowId of [id, ...(partner ? [partner] : []), ...linked]) {
+      const row = rowId === id ? before : getTransaction(db, rowId);
+      db.update(t).set({ deletedAt: stamp, updatedBy: actor.user.id }).where(eq(t.id, rowId)).run();
       audit(db, actor, "delete", "transaction", rowId, row);
     }
-    return { id, deleted: true, ...(partner ? { partner_id: partner } : {}) };
+    return {
+      id,
+      deleted: true,
+      ...(partner ? { partner_id: partner } : {}),
+      ...(linked.length ? { linked_ids: linked } : {}),
+    };
   });
 }
 
@@ -1056,7 +1134,11 @@ export function restoreTransaction(db: DB, actor: Actor, id: number) {
         "This fee entry was replaced when its payout was imported again, so restoring it would count the fee twice.",
       );
     const partner = feePartner(db, id, true);
-    for (const rowId of [id, ...(partner ? [partner] : [])]) {
+    // A deposit's fee rows deleted along with it (same deleted_at) come back too, unless a new import replaced them.
+    const linked = feeChildren(db, id, true)
+      .filter((r) => r.deletedAt === row.deletedAt && r.ext)
+      .map((r) => r.id);
+    for (const rowId of [id, ...(partner ? [partner] : []), ...linked]) {
       db.update(t).set({ deletedAt: null, updatedBy: actor.user.id }).where(eq(t.id, rowId)).run();
       audit(db, actor, "restore", "transaction", rowId);
     }
@@ -1096,6 +1178,8 @@ function findDuplicates(db: DB, row: PreparedRow): number[] {
         eq(t.propertyId, row.propertyId),
         eq(t.date, row.date),
         eq(t.amountCents, row.amountCents),
+        // A payout's fee and add-back aren't bank lines: a real entry of the same amount isn't their duplicate.
+        notFeeImport,
       ),
     )
     .all()
@@ -1186,13 +1270,14 @@ export function bulkUpdate(db: DB, actor: Actor, raw: unknown) {
 export function bulkDelete(db: DB, actor: Actor, ids: number[]) {
   requireWrite(actor);
   return tx(db, () => {
-    // A fee pair goes together: its other half may be on the list too.
+    // A fee pair goes together, and with its deposit: they may be on the list too.
     const gone = new Set<number>();
     for (const id of ids) {
       if (gone.has(id)) continue;
       const r = deleteTransaction(db, actor, id);
       gone.add(id);
       if (r.partner_id) gone.add(r.partner_id);
+      for (const linked of r.linked_ids ?? []) gone.add(linked);
     }
     return { deleted: [...gone] };
   });

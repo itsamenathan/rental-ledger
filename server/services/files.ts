@@ -18,6 +18,7 @@ import { RECEIPT_MIN_DOLLARS } from "./receipts.ts";
 import { gatedZipStream, type ZipSource } from "./zip.ts";
 import { listTransactions, txInPortfolio, type Transaction } from "./ledger.ts";
 import { propertyScope } from "../portfolio.ts";
+import { localToday } from "../dates.ts";
 
 export const fileQuery = z
   .object({
@@ -85,7 +86,7 @@ export interface FileLibrary {
 
 function period(q: z.output<typeof fileQuery>) {
   if (q.month) return { month: q.month, year: Number(q.month.slice(0, 4)), prefix: q.month };
-  const year = q.year ?? new Date().getFullYear();
+  const year = q.year ?? Number(localToday().slice(0, 4));
   return { month: null, year, prefix: String(year) };
 }
 

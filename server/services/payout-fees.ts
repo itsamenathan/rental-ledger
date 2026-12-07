@@ -97,14 +97,25 @@ export function matchPayouts(db: DB, provider: FeeProvider, propertyId: number, 
   // Already imported: a live row with one of the payout's external ids. Rows deleted since (e.g. the import was
   // undone) don't count; adding the payout again frees their ids (`commitPayoutFees`).
   const allIds = withId.flatMap((p) => Object.values(externalIds(provider.source, p.payout_id!)));
-  const existing = new Map<string, { id: number; deleted: boolean }>();
+  const existing = new Map<string, { id: number; deleted: boolean; linkedTo: number | null }>();
   for (let i = 0; i < allIds.length; i += 500)
     for (const r of db
-      .select({ id: t.id, ext: t.externalId, deletedAt: t.deletedAt })
+      .select({ id: t.id, ext: t.externalId, deletedAt: t.deletedAt, linkedTo: t.linkedTo })
       .from(t)
       .where(and(inArray(t.externalId, allIds.slice(i, i + 500)), eq(t.portfolioId, portfolio)))
       .all())
-      existing.set(r.ext!, { id: r.id, deleted: r.deletedAt != null });
+      existing.set(r.ext!, { id: r.id, deleted: r.deletedAt != null, linkedTo: r.linkedTo });
+  // The deposits imported payouts belong with, so their year is the deposit's (as before importing), not the payout's.
+  const depositIds = [...existing.values()].flatMap((r) => (!r.deleted && r.linkedTo != null ? [r.linkedTo] : []));
+  const deposits = new Map<number, NonNullable<FeePayout["deposit"]>>();
+  for (let i = 0; i < depositIds.length; i += 500)
+    for (const d of db
+      .select({ id: t.id, date: t.date, amountCents: t.amountCents, category: categories.name })
+      .from(t)
+      .innerJoin(categories, eq(categories.id, t.categoryId))
+      .where(and(inArray(t.id, depositIds.slice(i, i + 500)), isNull(t.deletedAt), eq(t.portfolioId, portfolio)))
+      .all())
+      deposits.set(d.id, { id: d.id, date: d.date, amount: d.amountCents / 100, category: d.category });
   for (const p of withId) {
     const ids = externalIds(provider.source, p.payout_id!);
     const rows = [existing.get(ids.fee), existing.get(ids.gross)].filter((x) => x != null);
@@ -112,6 +123,8 @@ export function matchPayouts(db: DB, provider: FeeProvider, propertyId: number, 
     if (live.length) {
       p.status = "imported";
       p.imported_ids = live.map((r) => r.id);
+      const linked = live.find((r) => r.linkedTo != null && deposits.has(r.linkedTo));
+      if (linked) p.deposit = deposits.get(linked.linkedTo!)!;
     } else if (rows.length) {
       p.deleted_ids = rows.map((r) => r.id);
       p.notes.push("Added before and then deleted; adding it again makes new entries.");

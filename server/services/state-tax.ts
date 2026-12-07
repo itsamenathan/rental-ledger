@@ -32,6 +32,7 @@ import {
 import { currentPortfolioId } from "../portfolio.ts";
 import { isAirbnb, savedReservations, savedStatements } from "./manager-statement.ts";
 import { claimUploads, uploadIds } from "./uploads.ts";
+import { localToday } from "../dates.ts";
 
 /**
  * The categories a payment is recorded under, in order of preference: "Taxes" (the owner's own convention, from the
@@ -48,7 +49,7 @@ const OVERDUE_LOOKBACK_QUARTERS = 4;
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const dayNumber = (iso: string) => Math.round(Date.parse(iso + "T00:00:00Z") / 86_400_000);
-const todayIso = () => new Date().toISOString().slice(0, 10);
+const todayIso = () => localToday();
 const usd = (c: number) =>
   (c < 0 ? "-$" : "$") + (Math.abs(c) / 100).toLocaleString("en-US", { minimumFractionDigits: 2 });
 

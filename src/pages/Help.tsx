@@ -165,9 +165,11 @@ const HELP_SECTIONS: Section[] = [
           </ol>
         </GetFile>
         <p>
-          Importing the same file again adds nothing, and Undo on the done screen removes what was added. Refunds and
-          disputes are only listed: Stripe takes them out of a later payout, so enter them by hand. The first import
-          sets Commissions › Stripe to never need a receipt; the export is the record.
+          Importing the same file again adds nothing, and Undo on the done screen removes what was added. The fee and
+          its add-back stay a pair: changing one's amount changes the other, deleting one deletes both, and moving or
+          deleting the deposit moves or deletes them with it (Undo brings them back). Refunds and disputes are only
+          listed: Stripe takes them out of a later payout, so enter them by hand. The first import sets Commissions ›
+          Stripe to never need a receipt; the export is the record.
         </p>
       </>
     ),

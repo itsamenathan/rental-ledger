@@ -360,7 +360,8 @@ export function buildMcpServer(actor: Actor) {
   server.registerTool(
     "delete_transaction",
     {
-      description: "Soft-delete a transaction (restorable from the audit log).",
+      description:
+        "Soft-delete a transaction (restorable from the audit log). A payout fee goes with its add-back (partner_id), and a deposit takes its imported fee rows along (linked_ids); restoring brings them back together.",
       inputSchema: {
         id: z.number().int(),
         expected_updated_at: z

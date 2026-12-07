@@ -22,7 +22,9 @@ import {
   badRequest,
   notFound,
   requireAdmin,
+  requireAdminWrite,
   requireInstanceAdmin,
+  requireInstanceAdminWrite,
   type Actor,
   type Role,
 } from "../context.ts";
@@ -161,7 +163,7 @@ const portfolioDiff = (a: PortfolioRef, b: PortfolioRef) =>
  * links and bookmarks keep working.
  */
 export function renameCurrentPortfolio(db: DB, actor: Actor, raw: unknown) {
-  requireAdmin(actor);
+  requireAdminWrite(actor);
   const i = z.object({ name: portfolioName.optional(), slug: portfolioSlug.optional() }).parse(raw);
   const before = currentPortfolio(db);
   if (i.slug != null && i.slug !== before.slug) {
@@ -230,7 +232,7 @@ export const roleInput = z.object({ role: z.enum(["admin", "member", "viewer"]) 
 
 /** Change someone's role in this portfolio. Only the membership changes: the login and its other portfolios don't. */
 export function setMemberRole(db: DB, actor: Actor, userId: number, raw: unknown) {
-  requireAdmin(actor);
+  requireAdminWrite(actor);
   const { role } = roleInput.parse(raw);
   const before = membership(db, userId);
   if (before.role === role) return { id: userId, role };
@@ -245,7 +247,7 @@ export function setMemberRole(db: DB, actor: Actor, userId: number, raw: unknown
 
 /** Take someone out of this portfolio: access ends now and their API keys for it stop working. History keeps them. */
 export function removeMember(db: DB, actor: Actor, userId: number) {
-  requireAdmin(actor);
+  requireAdminWrite(actor);
   return dropMembership(db, actor, userId, false);
 }
 
@@ -329,7 +331,7 @@ export const createPortfolioInput = z.object({
  * categories and receipt rules. Its first admin joins with an invite link (services/invites.ts).
  */
 export function createPortfolio(db: DB, actor: Actor, raw: unknown) {
-  requireInstanceAdmin(actor);
+  requireInstanceAdminWrite(actor);
   const i = createPortfolioInput.parse(raw);
   const source = i.copy_from ? myPortfolios(db, actor.user.id).find((p) => p.slug === i.copy_from) : undefined;
   if (i.copy_from && !source) throw badRequest("Copy from a portfolio you have access to");
@@ -380,7 +382,7 @@ export const updatePortfolioInput = z.object({
 
 /** Rename or archive any portfolio (instance admin). Archived: nobody can open it, its API keys stop working. */
 export function updatePortfolio(db: DB, actor: Actor, id: number, raw: unknown) {
-  requireInstanceAdmin(actor);
+  requireInstanceAdminWrite(actor);
   const i = updatePortfolioInput.parse(raw);
   const before = getPortfolio(db, id);
   if (i.archived && !before.archived) {
@@ -408,7 +410,7 @@ export const createLoginInput = z.object({
  * Audited in that portfolio.
  */
 export async function createLogin(db: DB, actor: Actor, raw: unknown) {
-  requireInstanceAdmin(actor);
+  requireInstanceAdminWrite(actor);
   const { portfolio_id, ...input } = createLoginInput.parse(raw);
   const p = getPortfolio(db, portfolio_id);
   if (p.archived) throw badRequest("That portfolio is archived");
@@ -467,7 +469,7 @@ export async function updateLogin(db: DB, actor: Actor, id: number, raw: unknown
  * synchronous, so a caller can run it in one transaction with other writes.
  */
 async function prepareLoginUpdate(db: DB, actor: Actor, id: number, raw: unknown): Promise<() => void> {
-  requireInstanceAdmin(actor);
+  requireInstanceAdminWrite(actor);
   const i = loginUpdateInput.parse(raw);
   const before = db.select({ email: users.email }).from(users).where(eq(users.id, id)).get();
   if (!before) throw notFound("User");
@@ -504,7 +506,8 @@ async function prepareLoginUpdate(db: DB, actor: Actor, id: number, raw: unknown
       ),
     );
     if (Object.keys(changes).length) db.update(users).set(changes).where(eq(users.id, id)).run();
-    if (i.disabled) db.delete(sessions).where(eq(sessions.userId, id)).run();
+    // Disabled, or someone else's password reset: whoever is signed in as that login has to sign in again.
+    if (i.disabled || (passwordHash && id !== actor.user.id)) db.delete(sessions).where(eq(sessions.userId, id)).run();
     const { password: _p, ...logged } = i;
     audit(db, actor, "update", "user", id, { ...logged, password_changed: !!i.password, email: before.email });
   };

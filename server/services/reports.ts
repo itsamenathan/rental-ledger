@@ -18,6 +18,7 @@ import {
 } from "../worksheet.ts";
 import { monthChecklist } from "./recurring.ts";
 import { toCsv } from "./csv.ts";
+import { localMonth, localToday } from "../dates.ts";
 
 const monthShort = (m: string) =>
   new Date(`${m}-01T00:00:00Z`).toLocaleString("en-US", { month: "short", timeZone: "UTC" });
@@ -192,7 +193,7 @@ export function summary(db: DB, year: number, propertyId?: number) {
     .map((r) => ({ ...r, amount: r.amount / 100 }));
 
   // Year-over-year: compare the same date range last year (YTD if this is the current year).
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localToday();
   const ytdEnd = today.startsWith(String(year)) ? today : to;
   const ytd = totalsBetween(db, from, ytdEnd, propertyId);
   const prevYtd = totalsBetween(db, `${year - 1}-01-01`, `${year - 1}${ytdEnd.slice(4)}`, propertyId);
@@ -663,7 +664,7 @@ export function taxReport(db: DB, year: number, propertyRef?: number | string) {
     });
   const missingMonths = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`).filter(
     (m) =>
-      m <= new Date().toISOString().slice(0, 7) &&
+      m <= localMonth() &&
       !db
         .select({ id: o.id })
         .from(o)
