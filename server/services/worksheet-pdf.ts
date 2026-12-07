@@ -7,6 +7,7 @@
 import type { PDFFont, PDFPage } from "pdf-lib";
 import { PROPERTY_TYPES, WORKSHEET_LINES, type WorksheetLine } from "../worksheet.ts";
 import type { taxReport, WorksheetRow } from "./reports.ts";
+import { localToday } from "../dates.ts";
 
 type Report = ReturnType<typeof taxReport>;
 type Column = "direct" | "indirect";
@@ -378,7 +379,7 @@ const paint = (c: unknown) => {
 };
 
 /** The first page of the worksheet as SVG. Text is stretched to the widths the PDF's fonts take. */
-export async function worksheetSvg(r: Report, today = new Date().toISOString().slice(0, 10)) {
+export async function worksheetSvg(r: Report, today = localToday()) {
   const { bold, sheet } = await setup(r, today);
   const out: string[] = [];
   const surface: Surface = {
@@ -413,7 +414,7 @@ export async function worksheetSvg(r: Report, today = new Date().toISOString().s
   );
 }
 
-export async function worksheetPdf(r: Report, today = new Date().toISOString().slice(0, 10)) {
+export async function worksheetPdf(r: Report, today = localToday()) {
   const { doc, font, bold, sheet: framed } = await setup(r, today);
   doc.setTitle(`${FIRST_TITLE} ${r.year} - ${r.property.name}`);
   const sheet = (title: string, number: string) => framed(doc.addPage([WIDTH, HEIGHT]), title, number);

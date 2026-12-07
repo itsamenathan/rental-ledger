@@ -22,8 +22,9 @@ import { addDays, calendarMonths, nightsBetween, type CalendarEvent } from "./ca
 import { resolvePropertyId } from "./ledger.ts";
 import { listOwnerStays, nightsInYear } from "./owner-stays.ts";
 import { upsertOccupancy } from "./rental.ts";
+import { localToday } from "../dates.ts";
 
-const isoToday = () => new Date().toISOString().slice(0, 10);
+const isoToday = () => localToday();
 const monthRe = /^\d{4}-(0[1-9]|1[0-2])$/;
 const nextMonthOf = (m: string) => {
   const [y, mo] = m.split("-").map(Number);

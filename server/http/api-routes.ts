@@ -534,8 +534,8 @@ api.get("/export/portfolio.zip", (c) => {
 });
 
 api.get("/export/transactions.csv", (c) => {
-  const q = { ...c.req.query(), property_id: queryScope(c), limit: "5000" };
-  const { items } = ledger.listTransactions(getDb(), q);
+  const { limit: _l, offset: _o, ...q } = c.req.query();
+  const items = ledger.listAllTransactions(getDb(), { ...q, property_id: queryScope(c) });
   return csvResponse(
     c,
     transactionsCsv(items),

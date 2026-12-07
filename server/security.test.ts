@@ -91,13 +91,18 @@ describe("safe downloads", () => {
       if (req.url === "/redirect") return res.writeHead(302, { location: "/feed.ics" }).end();
       if (req.url === "/loop") return res.writeHead(302, { location: "/loop" }).end();
       if (req.url === "/big") return res.end("x".repeat(2000));
+      // a compressed answer that starts and then never finishes
+      if (req.url === "/stall") {
+        res.writeHead(200, { "content-encoding": "gzip" });
+        return void res.write(Buffer.from("1f8b0800000000000003", "hex"));
+      }
       res.writeHead(200, { "content-type": "text/calendar", "content-encoding": "gzip" });
       res.end(gzipSync("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n"));
     });
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
-  afterAll(() => new Promise<void>((r) => server.close(() => r())));
+  afterAll(() => new Promise<void>((r) => (server.closeAllConnections(), server.close(() => r()))));
 
   const opts = { maxBytes: 1000, timeoutMs: 5000 };
 
@@ -112,5 +117,13 @@ describe("safe downloads", () => {
     expect(await safeDownload(`${base}/redirect`, allowed)).toContain("BEGIN:VCALENDAR");
     await expect(safeDownload(`${base}/loop`, allowed)).rejects.toThrow(/redirected too many times/);
     await expect(safeDownload(`${base}/big`, allowed)).rejects.toThrow(/too large/);
+  });
+
+  it("times out a compressed answer that stalls part way", async () => {
+    const started = Date.now();
+    await expect(
+      safeDownload(`${base}/stall`, { maxBytes: 1000, timeoutMs: 100, allowPrivate: true }),
+    ).rejects.toMatchObject({ name: "TimeoutError" });
+    expect(Date.now() - started).toBeLessThan(2000);
   });
 });

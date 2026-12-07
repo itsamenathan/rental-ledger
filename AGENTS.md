@@ -185,7 +185,9 @@ release. Add a tool name to select part of the graph. For example, run
   platform's share). Airbnb: fees = Service fee + Fast pay fee, gross = Paid out + fees (resolution adjustments are
   already in the deposit, noted only), remitted tax is left out, and a payout whose "arriving by" date hasn't passed
   is pending and can only match a deposit dated on or after the payout. A fee and its add-back are deleted and
-  restored together (`feePartner` in ledger.ts); re-adding a deleted payout frees the old rows' external ids, and those
+  restored together (`feePartner` in ledger.ts), an edit to one's amount, date or property changes the other to match,
+  and a deposit moved to another date or property takes its fee rows along (`syncFeeRows`), as does deleting it (one
+  shared `deleted_at`, which restoring the deposit uses to bring them back); re-adding a deleted payout frees the old rows' external ids, and those
   rows can't be restored beside the new pair. Header tests live in `fee-export-headers.ts`, shared with the app. The
   first import into a fee subcategory with no receipt rule of its own sets it to "never" (the
   export is the record; `receipt_rule_set` in the result).

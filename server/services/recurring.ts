@@ -11,6 +11,7 @@ import { categories, recurringDismissals, transactions } from "../db/schema.ts";
 import { currentPortfolioId, propertyScope } from "../portfolio.ts";
 import { audit, badRequest, notFound, requireWrite, type Actor } from "../context.ts";
 import { notFeeImport } from "./fee-sources.ts";
+import { localToday } from "../dates.ts";
 
 const CADENCES = [1, 2, 3, 4, 6, 12] as const;
 const CADENCE_LABEL: Record<number, string> = {
@@ -346,7 +347,7 @@ export interface RecurringOptions {
 
 /** All detected recurring series plus alerts (missing payments, duplicates, amount changes). */
 export function recurring(db: DB, opts: RecurringOptions = {}) {
-  const today = opts.today ?? new Date().toISOString().slice(0, 10);
+  const today = opts.today ?? localToday();
   const since = `${idxMonth(monthIdx(today) - HISTORY_MONTHS)}-01`;
   const t = transactions;
   const rows = db

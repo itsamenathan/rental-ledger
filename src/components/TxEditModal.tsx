@@ -43,13 +43,15 @@ export default function TxEditModal({
 
   const del = async () => {
     let pairDeleted = false;
+    let withFees = false;
     try {
       const guard = data ? `?expected_updated_at=${encodeURIComponent(data.updated_at)}` : "";
-      const r = await api<{ partner_id?: number }>(`transactions/${id}${guard}`, {
+      const r = await api<{ partner_id?: number; linked_ids?: number[] }>(`transactions/${id}${guard}`, {
         method: "DELETE",
         signal: timeout(SAVE_TIMEOUT_MS),
       });
       pairDeleted = r.partner_id != null;
+      withFees = !!r.linked_ids?.length;
     } catch (err) {
       if (!data || !isUnreachable(err)) {
         const text =
@@ -67,8 +69,12 @@ export default function TxEditModal({
     onChanged();
     onClose();
     toast({
-      // A payout fee and its add-back go together (deleting one deletes both; Undo restores both).
-      text: pairDeleted ? "Fee and its add-back deleted" : "Transaction deleted",
+      // A payout fee and its add-back go together, and with their deposit (Undo restores them all).
+      text: pairDeleted
+        ? "Fee and its add-back deleted"
+        : withFees
+          ? "Deposit and its fee entries deleted"
+          : "Transaction deleted",
       kind: "ok",
       action: {
         label: "Undo",

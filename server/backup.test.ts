@@ -306,6 +306,19 @@ describe("restore", () => {
     expect(r.status).toBe(403);
   });
 
+  it("includes a receipt saved after the download started but before the database was copied", async () => {
+    const res = await app.request("/api/backup", { headers: { cookie } });
+    expect(res.status).toBe(200);
+    // Nothing is read yet, so the database hasn't been copied: this receipt is in the snapshot and must be in the zip.
+    const entry = await addTx(-7);
+    const form = new FormData();
+    form.append("file", new File(["late receipt bytes"], "late.txt", { type: "text/plain" }));
+    expect((await call("POST", `/api/transactions/${entry}/attachments`, form)).status).toBe(201);
+    const files = await unzip(Buffer.from(await res.arrayBuffer()));
+    const uploads = files.filter((f) => f.name.startsWith("uploads/"));
+    expect(uploads.some((f) => f.data.toString() === "late receipt bytes")).toBe(true);
+  });
+
   it("lets the server's administrator restore while only looking into someone's portfolio", async () => {
     const { restoreBackup } = await import("./services/backup.ts");
     const viewing = {

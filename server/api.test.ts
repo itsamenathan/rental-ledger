@@ -86,9 +86,45 @@ describe("auth", () => {
       bearer(readKey),
     );
     expect(denied.status).toBe(403);
+    // the owner is an admin, but their read-only key still can't delete (or merge) a category
+    const cat = (await call("POST", "/api/categories", { name: "Unused for keys", kind: "expense" })).json;
+    expect((await call("DELETE", `/api/categories/${cat.id}`, undefined, bearer(readKey))).status).toBe(403);
+    expect((await call("GET", "/api/categories")).json.some((c: { id: number }) => c.id === cat.id)).toBe(true);
+    expect((await call("DELETE", `/api/categories/${cat.id}`)).status).toBe(200);
     expect((await call("GET", "/api/transactions", undefined, bearer("rk_bogus"))).status).toBe(401);
-    // API keys cannot mint more keys
+    // API keys cannot mint more keys, or switch off their owner's other keys
     expect((await call("POST", "/api/api-keys", { name: "x" }, bearer(writeKey))).status).toBe(403);
+    const keys = (await call("GET", "/api/api-keys")).json as { id: number; name: string }[];
+    const agent = keys.find((k) => k.name === "agent")!;
+    expect((await call("DELETE", `/api/api-keys/${agent.id}`, undefined, bearer(readKey))).status).toBe(403);
+    expect((await call("GET", "/api/transactions", undefined, bearer(writeKey))).status).toBe(200);
+  });
+});
+
+describe("password change", () => {
+  it("signs out every other session of the login, but not the one making the change", async () => {
+    const login = async () =>
+      (
+        await call("POST", "/api/auth/login", { email: "owner@example.com", password: "correct horse battery" })
+      ).res.headers
+        .get("set-cookie")!
+        .split(";")[0]!;
+    const other = await login();
+    const mine = await login();
+    const me = (c: string) => call("GET", "/api/auth/me", undefined, { cookie: c });
+    expect((await me(other)).json.user).not.toBeNull();
+    const saved = cookie;
+    cookie = mine;
+    const changed = await call("POST", "/api/auth/password", {
+      current: "correct horse battery",
+      next: "another horse battery",
+    });
+    expect(changed.status).toBe(200);
+    expect((await me(other)).json.user).toBeNull();
+    expect((await me(mine)).json.user).not.toBeNull();
+    expect((await me(saved)).json.user).toBeNull(); // the suite's own session was another one
+    // put the password back; the tests after this one carry on in the session that made the change
+    await call("POST", "/api/auth/password", { current: "another horse battery", next: "correct horse battery" });
   });
 });
 

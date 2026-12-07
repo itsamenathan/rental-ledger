@@ -7,7 +7,7 @@ import { and, count, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { categories, recurringDismissals, subcategories, transactions } from "../db/schema.ts";
-import { audit, badRequest, cents, dollars, requireAdmin, requireWrite, type Actor } from "../context.ts";
+import { audit, badRequest, cents, dollars, requireAdminWrite, requireWrite, type Actor } from "../context.ts";
 import { currentPortfolioId } from "../portfolio.ts";
 import { categoriesInPortfolio, deleteCategory, getCategory, resolveCategory, txInPortfolio } from "./ledger.ts";
 import { RECEIPT_POLICIES, type ReceiptPolicy } from "./receipts.ts";
@@ -257,7 +257,7 @@ export const deleteCategoryInput = z.object({
 
 /** Delete a category. If it has transactions, `move_to` names the category that takes them over (a merge). */
 export function deleteCategoryMoving(db: DB, actor: Actor, id: number, raw: unknown = {}) {
-  requireAdmin(actor);
+  requireAdminWrite(actor);
   const p = deleteCategoryInput.parse(raw ?? {});
   const from = getCategory(db, id);
   if (p.move_to == null) {

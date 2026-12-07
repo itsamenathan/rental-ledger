@@ -1,7 +1,7 @@
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { and, asc, count, desc, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import type { DB } from "../db.ts";
 import { apiKeys, sessions, users } from "../db/schema.ts";
 import { config } from "../config.ts";
@@ -200,6 +200,8 @@ export function listApiKeys(db: DB, actor: Actor) {
 }
 
 export function revokeApiKey(db: DB, actor: Actor, id: number) {
+  // Like creating one: a key (even a read-only one) can't switch off its owner's other keys.
+  if (actor.apiKeyId) throw new AppError(403, "Revoke API keys from a browser session");
   const r = db
     .update(apiKeys)
     .set({ revokedAt: new Date().toISOString() })
@@ -260,13 +262,20 @@ export function getUser(db: DB, id: number): User {
   return u;
 }
 
-export async function changeOwnPassword(db: DB, actor: Actor, current: string, next: string) {
+/**
+ * Change your own password. Every other sign-in of this login ends (a new password is what you'd do if someone else had
+ * one); `keepToken`, the session making the change, stays signed in.
+ */
+export async function changeOwnPassword(db: DB, actor: Actor, current: string, next: string, keepToken?: string) {
   const row = db.select({ hash: users.passwordHash }).from(users).where(eq(users.id, actor.user.id)).get();
   if (row?.hash && !(await verifyPassword(current, row.hash))) {
     throw badRequest("Current password is incorrect");
   }
   password.parse(next);
   await setPassword(db, actor.user.id, next);
+  db.delete(sessions)
+    .where(and(eq(sessions.userId, actor.user.id), keepToken ? ne(sessions.id, sha256(keepToken)) : undefined))
+    .run();
   audit(db, actor, "change_password", "user", actor.user.id);
 }
 

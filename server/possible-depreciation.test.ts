@@ -194,4 +194,38 @@ describe("mcp possible depreciation arguments", () => {
     const found = await tool("search_transactions", { possible_depreciation: true });
     expect(found.data.items.map((i: any) => i.id)).toContain(id);
   });
+
+  it("Undo of an edit puts back the flag and note along with the amount", async () => {
+    const made = await call("POST", "/api/transactions", { date: "2026-04-01", amount: -10, category: "Furnishings" });
+    const id = made.json.id;
+    await call("PATCH", `/api/transactions/${id}`, {
+      amount: -20,
+      possible_depreciation: true,
+      depreciation_note: "check this",
+    });
+    const log = (await call("GET", `/api/audit?entity=transaction&entity_id=${id}`)).json;
+    const edit = log.find((r: any) => r.action === "update");
+    expect(edit.undo).toMatch(/possible_depreciation/);
+    expect((await call("POST", `/api/audit/${edit.id}/undo`)).status).toBe(200);
+    expect((await call("GET", `/api/transactions/${id}`)).json).toMatchObject({
+      amount: -10,
+      possible_depreciation: false,
+      depreciation_note: "",
+    });
+  });
+
+  it("exports every entry to CSV, past one page of the list", async () => {
+    const one = (await call("POST", "/api/transactions", { date: "2027-01-01", amount: -1, category: "Furnishings" }))
+      .json;
+    const ins = db.$client.prepare(
+      "insert into transactions (portfolio_id, property_id, category_id, date, amount_cents) values (?, ?, ?, ?, ?)",
+    );
+    const portfolio = (db.$client.prepare("select portfolio_id from transactions where id = ?").get(one.id) as any)
+      .portfolio_id;
+    db.$client.transaction(() => {
+      for (let i = 0; i < 5000; i++) ins.run(portfolio, one.property_id, one.category_id, "2027-02-01", -100);
+    })();
+    const csv = (await call("GET", "/api/export/transactions.csv?year=2027&limit=10")).json as string;
+    expect(csv.trim().split("\n").length - 1).toBe(5001);
+  });
 });

@@ -11,12 +11,13 @@ import type { DB } from "../db.ts";
 import { attachments, categories, transactions } from "../db/schema.ts";
 import { audit, type Actor } from "../context.ts";
 import { transactionsCsv } from "./csv.ts";
-import { listTransactions } from "./ledger.ts";
+import { listAllTransactions } from "./ledger.ts";
 import { personalUseRanges } from "./owner-stays.ts";
 import { taxReport, taxReportCsv } from "./reports.ts";
 import { stateTaxSummaryLines } from "./state-tax.ts";
 import { worksheetPdf } from "./worksheet-pdf.ts";
 import { gatedZipStream, type ZipSource } from "./zip.ts";
+import { localToday } from "../dates.ts";
 
 const usd = (n: number) =>
   (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -31,7 +32,7 @@ const worksheetFile = (year: number) => `Rental & Royalty Income (Schedule E) ${
 function summaryText(r: ReturnType<typeof taxReport>, receipts: number, stateTax: string[] = []) {
   const L: string[] = [];
   L.push(`${r.property.name} — rental income and expenses for ${r.year}`);
-  L.push(`Prepared ${new Date().toISOString().slice(0, 10)} from the Rental Ledger. Cash basis (date paid).`, "");
+  L.push(`Prepared ${localToday()} from the Rental Ledger. Cash basis (date paid).`, "");
 
   L.push("GENERAL INFORMATION");
   for (const g of r.general) L.push(`  ${g.label.padEnd(44, ".")} ${g.value}`);
@@ -134,12 +135,7 @@ export async function preparerWorksheet(db: DB, year: number, propertyRef?: numb
 export async function preparerPackage(db: DB, actor: Actor | null, year: number, propertyRef?: number | string) {
   const r = taxReport(db, year, propertyRef);
   const t = transactions;
-  const { items } = listTransactions(db, {
-    year,
-    property_id: r.property.id,
-    sort: "date_asc",
-    limit: 5000,
-  });
+  const items = listAllTransactions(db, { year, property_id: r.property.id, sort: "date_asc" });
 
   const root = resolve(config.uploadsDir);
   const files = db

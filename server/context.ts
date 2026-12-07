@@ -43,9 +43,22 @@ export function requireWrite(actor: Actor) {
 export function requireAdmin(actor: Actor) {
   if (actor.user.role !== "admin") throw new AppError(403, "Admin only");
 }
+/** A portfolio admin's change: an admin's read-only API key can look but not change anything. */
+export function requireAdminWrite(actor: Actor) {
+  requireAdmin(actor);
+  requireWrite(actor);
+}
 /** Whole-server operations (backups hold every portfolio). The CLI passes no actor. */
 export function requireInstanceAdmin(actor: Actor) {
   if (!actor.user.instance_admin) throw new AppError(403, "Only the server's administrator can do this");
+}
+/**
+ * A whole-server change. A read-only API key can't make it; a browser session can, whatever its role in the portfolio
+ * the page is open in (the administrator may be only looking into someone else's portfolio).
+ */
+export function requireInstanceAdminWrite(actor: Actor) {
+  requireInstanceAdmin(actor);
+  if (actor.apiKeyId && !actor.canWrite) throw new AppError(403, "This API key is read-only");
 }
 
 /** Audit entities about a login or the whole server rather than one portfolio. */

@@ -169,6 +169,80 @@ describe("Stripe payments export", () => {
     expect(() => stripe.previewStripe(db, { text: "Date,Amount\n2026-01-01,5" })).toThrow(/Stripe payments export/);
   });
 
+  it("keeps a fee and its add-back equal, and with their deposit when it moves", () => {
+    const { db, actor, add } = setup();
+    const dep = add("2026-07-03", 978.04);
+    stripe.commitStripe(db, actor, { text: FILE, payouts: ["po_B"] });
+    const pair = () => {
+      const rows = ledger.listTransactions(db, { year: 2026, limit: 100, property: "all" }).items;
+      const fee = rows.find((x) => x.external_id === "stripe:po_B:fee")!;
+      const back = rows.find((x) => x.external_id === "stripe:po_B:gross")!;
+      return { fee, back };
+    };
+    // changing either half changes the other
+    ledger.updateTransaction(db, actor, pair().fee.id, { amount: -50 });
+    expect([pair().fee.amount, pair().back.amount]).toEqual([-50, 50]);
+    ledger.updateTransaction(db, actor, pair().back.id, { amount: 45 });
+    expect([pair().fee.amount, pair().back.amount]).toEqual([-45, 45]);
+    // the sign can't flip, even as a "refund"
+    expect(() => ledger.updateTransaction(db, actor, pair().fee.id, { amount: 45, refund: true })).toThrow(/sign/);
+    expect(() => ledger.updateTransaction(db, actor, pair().back.id, { amount: -45, refund: true })).toThrow(/sign/);
+    expect([pair().fee.amount, pair().back.amount]).toEqual([-45, 45]);
+    // moving the deposit takes both along
+    const other = ledger.createProperty(db, actor, { name: "Other" }).id;
+    ledger.updateTransaction(db, actor, dep.id, { date: "2026-07-05", property_id: other });
+    for (const r of Object.values(pair())) expect(r).toMatchObject({ date: "2026-07-05", property_id: other });
+    // and undoing the move brings them back
+    const moved = db.$client
+      .prepare("select id from audit_log where action = 'update' and entity_id = ? order by id desc limit 1")
+      .get(dep.id) as { id: number };
+    undoAudit(db, actor, moved.id);
+    for (const r of Object.values(pair()))
+      expect(r).toMatchObject({ date: "2026-07-03", property_id: dep.property_id });
+  });
+
+  it("deletes and restores a deposit's fee rows with it", () => {
+    const { db, actor, add } = setup();
+    const dep = add("2026-07-03", 978.04);
+    stripe.commitStripe(db, actor, { text: FILE, payouts: ["po_B"] });
+    const live = () =>
+      ledger
+        .listTransactions(db, { year: 2026, limit: 100 })
+        .items.map((x) => x.id)
+        .sort((a, b) => a - b);
+    const all = live();
+    expect(all).toHaveLength(3);
+    const r = ledger.deleteTransaction(db, actor, dep.id);
+    expect(r.linked_ids).toHaveLength(2);
+    expect(live()).toEqual([]);
+    ledger.restoreTransaction(db, actor, dep.id);
+    expect(live()).toEqual(all);
+    // and in a bulk delete that names them too
+    expect(ledger.bulkDelete(db, actor, all).deleted.sort((a, b) => a - b)).toEqual(all);
+  });
+
+  it("doesn't take a real entry for a duplicate of a fee row", () => {
+    const { db, actor, add } = setup();
+    add("2026-07-03", 978.04);
+    stripe.commitStripe(db, actor, { text: FILE, payouts: ["po_B"] });
+    const r = ledger.bulkCreate(db, actor, {
+      transactions: [{ date: "2026-07-03", amount: 40, category: "Rental Income" }],
+    });
+    expect(r.results[0]!.status).toBe("created");
+  });
+
+  it("counts an imported payout in its deposit's year", () => {
+    const { db, actor, add } = setup();
+    const text = [HEAD, row("ch_0020", "2025-12-30", "1000.00", "30.00", "po_Y")].join("\n");
+    add("2026-01-02", 970);
+    const before = stripe.previewStripe(db, { text });
+    expect(before.years.map((y) => y.year)).toEqual([2026]);
+    stripe.commitStripe(db, actor, { text, payouts: ["po_Y"] });
+    const after = stripe.previewStripe(db, { text });
+    expect(after.payouts[0]).toMatchObject({ status: "imported", deposit: { date: "2026-01-02" } });
+    expect(after.years).toEqual([expect.objectContaining({ year: 2026, imported_fees: 30 })]);
+  });
+
   it("keeps the fee and add-back rows out of the bank CSV duplicate check", () => {
     const { db, actor, add } = setup();
     add("2026-07-03", 978.04);

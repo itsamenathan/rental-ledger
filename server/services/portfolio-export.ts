@@ -13,9 +13,10 @@ import { audit, dollars, type Actor } from "../context.ts";
 import { currentPortfolio } from "./portfolios.ts";
 import { propertyScope } from "../portfolio.ts";
 import { toCsv, transactionsCsv } from "./csv.ts";
-import { categoriesInPortfolio, listCategories, listProperties, listTransactions, txInPortfolio } from "./ledger.ts";
+import { categoriesInPortfolio, listCategories, listProperties, listAllTransactions, txInPortfolio } from "./ledger.ts";
 import { listOwnerStays, occupancyRows } from "./owner-stays.ts";
 import { gatedZipStream, type ZipSource } from "./zip.ts";
+import { localToday } from "../dates.ts";
 
 const safe = (s: string) =>
   s
@@ -35,19 +36,9 @@ Receipts/              every receipt, named by property, date, vendor and amount
 Manager paperwork/     saved owner statements and invoices, by property and month
 `;
 
-/** All live entries, oldest first (the list API pages at 5000). */
-function allTransactions(db: DB) {
-  const out: object[] = [];
-  for (let offset = 0; ; offset += 5000) {
-    const { items } = listTransactions(db, { sort: "date_asc", limit: 5000, offset });
-    out.push(...items);
-    if (items.length < 5000) return out;
-  }
-}
-
 export function portfolioExport(db: DB, actor: Actor | null) {
   const portfolio = currentPortfolio(db);
-  const when = new Date().toISOString().slice(0, 10);
+  const when = localToday();
   const root = resolve(config.uploadsDir);
   const used = new Set<string>();
   const file = (base: string, ext: string, key: string): ZipSource | null => {
@@ -59,7 +50,7 @@ export function portfolioExport(db: DB, actor: Actor | null) {
     return { name, path };
   };
 
-  const txs = allTransactions(db);
+  const txs = listAllTransactions(db, { sort: "date_asc" });
   const props = listProperties(db);
   const propName = new Map(props.map((p) => [p.id, safe(p.name)]));
   const cats = listCategories(db);

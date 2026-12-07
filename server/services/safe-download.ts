@@ -11,7 +11,7 @@ import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
-import type { Readable } from "node:stream";
+import { pipeline, type Readable } from "node:stream";
 
 const blocked = new BlockList();
 for (const [net, prefix] of [
@@ -67,18 +67,25 @@ function guardedLookup(hostname: string, options: LookupOptions, callback: Looku
   });
 }
 
+/**
+ * The body, decompressed. `pipeline` (not `pipe`) so an error or abort on the response also ends the decompressor;
+ * otherwise a stalled compressed response would leave the read waiting forever, past the timeout.
+ */
 function decoded(res: IncomingMessage): Readable {
-  switch ((res.headers["content-encoding"] ?? "").toLowerCase()) {
-    case "gzip":
-    case "x-gzip":
-      return res.pipe(createGunzip());
-    case "deflate":
-      return res.pipe(createInflate());
-    case "br":
-      return res.pipe(createBrotliDecompress());
-    default:
-      return res;
-  }
+  const inflate = (() => {
+    switch ((res.headers["content-encoding"] ?? "").toLowerCase()) {
+      case "gzip":
+      case "x-gzip":
+        return createGunzip();
+      case "deflate":
+        return createInflate();
+      case "br":
+        return createBrotliDecompress();
+      default:
+        return null;
+    }
+  })();
+  return inflate ? pipeline(res, inflate, () => {}) : res;
 }
 
 export interface DownloadOptions {
@@ -118,6 +125,9 @@ export async function safeDownload(url: string, opts: DownloadOptions): Promise<
     const chunks: Buffer[] = [];
     let size = 0;
     const body = decoded(res);
+    // Aborting the request ends the response, but say so on the body too, whatever it is piped through.
+    const stop = () => body.destroy(timeoutError());
+    signal.addEventListener("abort", stop, { once: true });
     try {
       for await (const chunk of body) {
         size += (chunk as Buffer).byteLength;
@@ -128,6 +138,8 @@ export async function safeDownload(url: string, opts: DownloadOptions): Promise<
       res.destroy();
       if (signal.aborted) throw timeoutError();
       throw e;
+    } finally {
+      signal.removeEventListener("abort", stop);
     }
     return new TextDecoder().decode(Buffer.concat(chunks));
   }
