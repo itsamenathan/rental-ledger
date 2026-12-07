@@ -92,7 +92,6 @@ export default function Calendar() {
     `calendar?from=${shiftMonth(month, -1)}&to=${shiftMonth(month, 1)}&property_id=${propertyId}`,
   );
   const [open, setOpen] = useState<CalEvent | null>(null);
-  const [help, setHelp] = useState(false);
   const [stayKind, setStayKind] = useState<StayKind>("owner");
 
   // A blocked range the owner (or family) actually stayed: it becomes an owner stay (personal days).
@@ -187,41 +186,8 @@ export default function Calendar() {
   return (
     <div className="page">
       <header className="page-head">
-        <MonthNav ym={month} to={monthPath} />
-        <button
-          className="cal-info-btn"
-          onClick={() => setHelp(!help)}
-          aria-expanded={help}
-          aria-controls="cal-help"
-          aria-label="About this calendar"
-          title="About this calendar"
-        >
-          i
-        </button>
-        <div className="head-actions"></div>
+        <MonthNav ym={month} to={monthPath} help="calendar" />
       </header>
-      {help && (
-        <div id="cal-help" className="cal-help card">
-          <ul>
-            <li>
-              Shows when the house is booked or free, from your Airbnb and VRBO calendars. Past stays also come from an
-              imported reservations export and your manager statements.
-            </li>
-            <li>
-              Each bar runs from check-in to checkout, so the checkout day is free for the next guest. Click a bar for
-              details.
-            </li>
-            <li>
-              A hatched bar means the dates are blocked on a platform. The calendar can&apos;t tell whether that is an
-              owner stay, a hold or another platform&apos;s guest. Click it and choose &quot;Mark as owner stay&quot; if
-              you stayed.
-            </li>
-          </ul>
-          <p>
-            <Link to="/help#calendar">More in Help</Link>: linking your calendars and importing past stays.
-          </p>
-        </div>
-      )}
 
       {s && (
         <dl className="cal-stats" aria-label={`${monthTitle(month)} summary`}>

@@ -212,3 +212,26 @@ export type TxSelection = ReturnType<typeof useTxSelection>;
 export function useWorkingYear(opened?: number) {
   return usePersistentState("dash-year", THIS_YEAR, opened && opened > 1900 ? opened : undefined);
 }
+
+export type Act = (run: () => Promise<unknown>, text: string, undo?: () => Promise<unknown>) => Promise<void>;
+
+/** Run a change, say so in a toast (with Undo when there's a way back), then reload. */
+export function useAct(onChanged: () => void): Act {
+  const toast = useToast();
+  return async (run, text, undo) => {
+    try {
+      await run();
+      toast({
+        text,
+        kind: "ok",
+        action: undo && {
+          label: "Undo",
+          run: () => void undo().then(onChanged, (e: Error) => toast({ text: e.message, kind: "error" })),
+        },
+      });
+      onChanged();
+    } catch (e) {
+      toast({ text: (e as Error).message, kind: "error" });
+    }
+  };
+}

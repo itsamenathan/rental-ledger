@@ -48,3 +48,6 @@ export const dateInMonth = (ym: string, day: number) => {
 };
 /** Current calendar year (read once at load; the app is reloaded far more often than years change). */
 export const THIS_YEAR = new Date().getFullYear();
+
+/** "3 flagged entries" etc.: one wording for a count, so every page names To do's items the same way. */
+export const todoCount = (n: number, one: string, many: string) => (n ? `${n} ${n === 1 ? one : many}` : false);

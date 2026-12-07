@@ -114,7 +114,7 @@ export function CandidateList({
                 Add stay
               </button>
               <button
-                className="btn small ghost"
+                className="btn small"
                 onClick={() =>
                   void run(async () => {
                     const r = await api<{ id: number | null }>("owner-stays/dismissals", {
@@ -224,7 +224,7 @@ function GuestNightRow({ m, onChange }: { m: GuestMonth; onChange: () => void })
         autoFocus
       />
       <button className="btn small primary">Keep mine</button>
-      <button type="button" className="btn small ghost" onClick={() => setKeeping(false)}>
+      <button type="button" className="btn small" onClick={() => setKeeping(false)}>
         Cancel
       </button>
     </form>
@@ -261,7 +261,7 @@ function GuestNightRow({ m, onChange }: { m: GuestMonth; onChange: () => void })
           <button className="btn small primary" onClick={apply}>
             Use calendar
           </button>
-          <button className="btn small ghost" onClick={() => setKeeping((v) => !v)} aria-expanded={keeping}>
+          <button className="btn small" onClick={() => setKeeping((v) => !v)} aria-expanded={keeping}>
             Keep mine
           </button>
         </>
@@ -399,7 +399,7 @@ export function OwnerStaysPanel({
                 {s.kind && <span className="muted"> · {kindLabel(s.kind)}</span>}
               </span>
               {canWrite && (
-                <button className="link small" onClick={() => remove(s)}>
+                <button className="btn small danger-outline" onClick={() => remove(s)}>
                   Delete
                 </button>
               )}

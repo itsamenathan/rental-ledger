@@ -8,6 +8,7 @@ import TxEditModal from "../components/TxEditModal.tsx";
 import { MonthNav } from "../components/MonthPicker.tsx";
 import { YearSelect } from "../lib.tsx";
 import HelpLink from "../components/HelpLink.tsx";
+import TodoRow from "../components/TodoRow.tsx";
 
 // ---------------- types ----------------
 
@@ -455,11 +456,11 @@ function MonthView({ month }: { month: string }) {
   return (
     <div className="page ms">
       <header className="page-head">
-        <div>
-          <Link to={scoped("/statement")} className="muted small">
-            ← All months
+        <MonthNav ym={month} to={(m) => scoped(`/statement/${m}`)} help="manager" />
+        <div className="head-actions">
+          <Link to={scoped("/statement")} className="btn">
+            All months
           </Link>
-          <MonthNav ym={month} to={(m) => scoped(`/statement/${m}`)} />
         </div>
       </header>
 
@@ -490,7 +491,7 @@ function MonthView({ month }: { month: string }) {
                         Move
                       </button>
                     )}
-                    <button className="btn small ghost" onClick={() => void removeDoc(d)}>
+                    <button className="btn small danger-outline" onClick={() => void removeDoc(d)}>
                       Remove
                     </button>
                   </div>
@@ -547,65 +548,81 @@ function MonthView({ month }: { month: string }) {
           )}
 
           {needsLook.length > 0 && (
-            <section className="card ms-look">
+            <section className="card">
               <h2>Needs a look</h2>
-              <ul>
+              <ul className="todo-list">
                 {needsLook.map((c, i) => (
-                  <li key={c.key ?? i}>
-                    {c.text}
+                  <TodoRow
+                    key={c.key ?? i}
+                    note={c.text}
+                    below={
+                      explaining?.key === c.key && (
+                        <ExplainForm
+                          onSave={(note) => void explain(c.key!, note)}
+                          onCancel={() => setExplaining(null)}
+                        />
+                      )
+                    }
+                  >
                     {canWrite && c.key && explaining?.key !== c.key && (
-                      <button className="btn small ghost ms-explain" onClick={() => setExplaining({ key: c.key! })}>
+                      <button className="btn small" onClick={() => setExplaining({ key: c.key! })}>
                         Mark as explained
                       </button>
                     )}
                     {canWrite && c.phrase && explaining?.key !== c.key && (
                       <button
-                        className="btn small ghost ms-explain"
+                        className="btn small"
                         title={`Never flag “${c.phrase}” as billed again on this property's invoices`}
                         onClick={() => void recurs({ phrase: c.phrase! })}
                       >
                         This recurs
                       </button>
                     )}
-                    {explaining?.key === c.key && (
-                      <ExplainForm onSave={(note) => void explain(c.key!, note)} onCancel={() => setExplaining(null)} />
-                    )}
-                  </li>
+                  </TodoRow>
                 ))}
               </ul>
             </section>
           )}
 
           {(explained.length > 0 || recurring.length > 0) && (
-            <section className="card ms-look">
+            <section className="card">
               <h2>Explained</h2>
-              <ul>
+              <ul className="todo-list">
                 {recurring.map((r) => (
-                  <li key={`recurs-${r.id}`}>
-                    <span className="muted">“{r.phrase}” was billed again, and you marked it as recurring</span>
-                    <div className="small">
-                      Not flagged on this property's invoices
-                      {canWrite && (
-                        <button className="btn small ghost ms-explain" onClick={() => void recurs({ id: r.id })}>
-                          Flag again
-                        </button>
-                      )}
-                    </div>
-                  </li>
+                  <TodoRow
+                    key={`recurs-${r.id}`}
+                    note={
+                      <>
+                        <span className="muted">“{r.phrase}” was billed again, and you marked it as recurring.</span>{" "}
+                        Not flagged on this property's invoices.
+                      </>
+                    }
+                  >
+                    {canWrite && (
+                      <button className="btn small" onClick={() => void recurs({ id: r.id })}>
+                        Flag again
+                      </button>
+                    )}
+                  </TodoRow>
                 ))}
                 {explained.map((c) => (
-                  <li key={c.key}>
-                    <span className="muted">{c.text}</span>
-                    <div className="small">
-                      {c.explained!.note ? `“${c.explained!.note}”` : "Marked as explained"} ·{" "}
-                      {fmtDate(c.explained!.at.slice(0, 10))}
-                      {canWrite && (
-                        <button className="btn small ghost ms-explain" onClick={() => void explain(c.key!, null)}>
-                          Reopen
-                        </button>
-                      )}
-                    </div>
-                  </li>
+                  <TodoRow
+                    key={c.key}
+                    note={
+                      <>
+                        <span className="muted">{c.text}</span>
+                        <br />
+                        {c.explained!.note ? `“${c.explained!.note}”` : "Marked as explained"} ·{" "}
+                        {fmtDate(c.explained!.at.slice(0, 10))}
+                      </>
+                    }
+                  >
+                    {canWrite && (
+                      <button className="btn small" onClick={() => void explain(c.key!, null)}>
+                        Reopen
+                      </button>
+                    )}
+                  </TodoRow>
                 ))}
               </ul>
             </section>
@@ -816,7 +833,7 @@ function ExplainForm({ onSave, onCancel }: { onSave: (note: string) => void; onC
         aria-label="Explanation"
       />
       <button className="btn small primary">Save</button>
-      <button type="button" className="btn small ghost" onClick={onCancel}>
+      <button type="button" className="btn small" onClick={onCancel}>
         Cancel
       </button>
     </form>

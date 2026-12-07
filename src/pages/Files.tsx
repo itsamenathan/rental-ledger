@@ -12,12 +12,14 @@ import {
   usePendingByEntry,
   usePersistentState,
   useSession,
+  useConfirm,
   useToast,
   useProperty,
   useScopedPath,
 } from "../hooks.ts";
 import { uploadOrQueue } from "../outbox.ts";
 import { Amount, Modal, YearSelect } from "../lib.tsx";
+import ActionsMenu from "../components/ActionsMenu.tsx";
 import HelpLink from "../components/HelpLink.tsx";
 
 const size = (b: number) =>
@@ -110,7 +112,7 @@ export default function Files() {
     }
   };
 
-  /** No question asked: deleting the file's last copy is confirmed in the row, anything else can be undone. */
+  /** Deleting the file's last copy is confirmed in the row (`useConfirm`); anything else can be undone. */
   const unlink = async (f: LibraryFile, attachmentId: number) => {
     const link = f.links.find((l) => l.attachment_id === attachmentId)!;
     const where = `${entryLabel(link)} (${fmtDate(link.date)})`;
@@ -149,7 +151,7 @@ export default function Files() {
     <div className="page">
       <header className="page-head">
         {month ? (
-          <MonthNav ym={month} to={monthPath} />
+          <MonthNav ym={month} to={monthPath} help="receipts" />
         ) : (
           <h1>
             Files <HelpLink topic="receipts" />
@@ -350,11 +352,24 @@ function FileRow({
   const scoped = useScopedPath();
   // Manager paperwork is linked and unlinked from the Manager page, not here.
   const editable = canWrite && !f.manager;
-  /** Unlinking this entry would delete the file: ask in the row first. */
-  const [confirming, setConfirming] = useState<number | null>(null);
+  const confirm = useConfirm();
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(f.filename);
   const deletes = f.links.length === 1 && f.other_uses === 0;
+  /** Unlinking the file's only entry deletes it, so that one asks first; anything else can be undone. */
+  const unlinkFrom = async (l: LibraryFile["links"][number]) => {
+    if (
+      deletes &&
+      !(await confirm({
+        title: `Delete ${f.filename}?`,
+        message: `It's only attached to ${entryLabel(l)}, so unlinking it deletes the file.`,
+        confirm: "Delete file",
+        danger: true,
+      }))
+    )
+      return;
+    onUnlink(l.attachment_id);
+  };
   const saveName = async (e: FormEvent) => {
     e.preventDefault();
     await onRename(draft.trim());
@@ -385,7 +400,7 @@ function FileRow({
               }}
             />
             <button className="btn small primary">Save</button>
-            <button type="button" className="btn small ghost" onClick={() => setRenaming(false)}>
+            <button type="button" className="btn small" onClick={() => setRenaming(false)}>
               Cancel
             </button>
           </form>
@@ -411,25 +426,6 @@ function FileRow({
                   {fmtDate(l.date).replace(/, \d{4}$/, "")} · {entryLabel(l)}
                 </button>{" "}
                 <Amount value={l.amount} />
-                {editable &&
-                  (confirming === l.attachment_id ? (
-                    <span className="file-confirm" role="group" aria-label="Confirm delete">
-                      <span>This is the only entry with this file, so unlinking deletes it.</span>
-                      <button className="btn small danger-outline" onClick={() => onUnlink(l.attachment_id)}>
-                        Delete file
-                      </button>
-                      <button className="btn small ghost" onClick={() => setConfirming(null)} autoFocus>
-                        Cancel
-                      </button>
-                    </span>
-                  ) : (
-                    <button
-                      className="link danger small"
-                      onClick={() => (deletes ? setConfirming(l.attachment_id) : onUnlink(l.attachment_id))}
-                    >
-                      unlink
-                    </button>
-                  ))}
               </li>
             ))}
           </ul>
@@ -441,26 +437,43 @@ function FileRow({
         <a className="btn small" href={apiUrl(`${f.url}?download`)}>
           Download
         </a>
-        {f.manager && (
-          <Link className="btn small ghost" to={scoped(`/statement/${f.manager.month}`)}>
-            Manager page
-          </Link>
-        )}
-        {editable && f.links.length > 0 && (
-          <button
-            className="btn small ghost"
-            onClick={() => {
-              setDraft(f.filename);
-              setRenaming(true);
-            }}
-          >
-            Rename
-          </button>
-        )}
-        {editable && f.links.length > 0 && (
-          <button className="btn small ghost" onClick={onLink}>
-            Link to entry…
-          </button>
+        {(f.manager || (editable && f.links.length > 0)) && (
+          <ActionsMenu label={`More for ${f.filename}`}>
+            {f.manager && (
+              <Link className="menu-item" role="menuitem" to={scoped(`/statement/${f.manager.month}`)}>
+                Open the Manager page
+              </Link>
+            )}
+            {editable && f.links.length > 0 && (
+              <>
+                <button
+                  className="menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    setDraft(f.filename);
+                    setRenaming(true);
+                  }}
+                >
+                  Rename
+                </button>
+                <button className="menu-item" role="menuitem" onClick={onLink}>
+                  Link to another entry…
+                </button>
+                {f.links.map((l) => (
+                  <button
+                    key={l.attachment_id}
+                    className="menu-item danger"
+                    role="menuitem"
+                    onClick={() => void unlinkFrom(l)}
+                  >
+                    {deletes
+                      ? "Delete file"
+                      : `Unlink from ${fmtDate(l.date).replace(/, \d{4}$/, "")} · ${entryLabel(l)}`}
+                  </button>
+                ))}
+              </>
+            )}
+          </ActionsMenu>
         )}
       </div>
     </li>

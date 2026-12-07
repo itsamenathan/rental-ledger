@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { monthLabel, monthTitle, shiftMonth, thisMonth } from "../format.ts";
+import HelpLink from "./HelpLink.tsx";
 
 /** The month's title as a button: opens a year and 12 months to jump to, instead of stepping with the arrows. */
 export default function MonthPicker({ ym, to }: { ym: string; to: (ym: string) => string }) {
@@ -78,7 +79,8 @@ export default function MonthPicker({ ym, to }: { ym: string; to: (ym: string) =
  * The one way to move between months (Month, Files, Calendar, Manager): ‹ title ›, where the title opens the picker.
  * Each is a link, so the month is in the address and Back steps through the months visited.
  */
-export function MonthNav({ ym, to }: { ym: string; to: (ym: string) => string }) {
+/** A month page's title: ‹ month ›, plus the page's Help "?" (`help` = a section id in Help.tsx). */
+export function MonthNav({ ym, to, help }: { ym: string; to: (ym: string) => string; help?: string }) {
   return (
     <div className="month-nav">
       <Link className="icon-btn" to={to(shiftMonth(ym, -1))} aria-label="Previous month">
@@ -88,6 +90,7 @@ export function MonthNav({ ym, to }: { ym: string; to: (ym: string) => string })
       <Link className="icon-btn" to={to(shiftMonth(ym, 1))} aria-label="Next month">
         ›
       </Link>
+      {help && <HelpLink topic={help} />}
     </div>
   );
 }

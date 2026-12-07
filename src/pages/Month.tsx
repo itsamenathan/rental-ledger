@@ -11,13 +11,13 @@ import {
   type Recurring,
   type TxList,
 } from "../api.ts";
-import AttentionList from "../components/AttentionList.tsx";
+import RecurringAlertRow from "../components/RecurringAlertRow.tsx";
 import { MonthNav } from "../components/MonthPicker.tsx";
 import MonthTransactions from "../components/MonthTransactions.tsx";
 import RecordBills from "../components/RecordBills.tsx";
 import TxEditModal from "../components/TxEditModal.tsx";
 import { fmtDate, money, money0, monthShort, shiftMonth, thisMonth } from "../format.ts";
-import { useApi, useSession, useToast, useScopedPath, useProperty } from "../hooks.ts";
+import { useAct, useApi, useSession, useToast, useScopedPath, useProperty } from "../hooks.ts";
 import { Amount } from "../lib.tsx";
 import { exportFilters, isNarrowed, readView, viewSearch, withView, type MonthView } from "../month-view.ts";
 
@@ -102,7 +102,7 @@ function Month({ ym }: { ym: string }) {
   return (
     <div className="page">
       <header className="page-head">
-        <MonthNav ym={ym} to={monthPath} />
+        <MonthNav ym={ym} to={monthPath} help="entries" />
         <div className="head-actions">
           <Link className="btn" to={scoped(`/?year=${year}`)}>
             All of {year}
@@ -124,7 +124,7 @@ function Month({ ym }: { ym: string }) {
                 `/add${qs({ date: ym === thisMonth() ? undefined : `${ym}-01`, back: `/months/${ym}${viewSearch(params)}` })}`,
               )}
             >
-              + Add
+              + Add entry
             </Link>
           )}
         </div>
@@ -293,6 +293,7 @@ function RecurringCard({
   onOpen: (id: number) => void;
 }) {
   const scoped = useScopedPath();
+  const act = useAct(onChanged);
   const [showDone, setShowDone] = useState(false);
   const { items, alerts } = detail.recurring;
   const shownAlerts = alerts.filter((a) => a.type !== "missing");
@@ -342,7 +343,7 @@ function RecurringCard({
             )}
           </span>
         </p>
-        <span className="head-actions">
+        <span className="actions">
           {recordButton}
           {toggle}
           {allLink}
@@ -355,12 +356,25 @@ function RecurringCard({
     <section className="card">
       <div className="section-head">
         <h2>Recurring bills &amp; income</h2>
-        <span className="head-actions">
+        <span className="actions">
           {recordButton}
           {allLink}
         </span>
       </div>
-      {shownAlerts.length > 0 && series && <AttentionList alerts={shownAlerts} series={series} onChanged={onChanged} />}
+      {shownAlerts.length > 0 && series && (
+        <ul className="todo-list">
+          {shownAlerts.map((a) => (
+            <RecurringAlertRow
+              key={`${a.series_id}|${a.type}|${a.month}`}
+              alert={a}
+              series={series.find((x) => x.id === a.series_id)}
+              act={act}
+              onChanged={onChanged}
+              linkMonth={a.month !== ym}
+            />
+          ))}
+        </ul>
+      )}
       <p className="muted small bill-summary">
         {summary}
         {toggle && <> · {toggle}</>}
@@ -449,10 +463,10 @@ function Checklist({
             ))}
           {canWrite && i.state === "missing" && (
             <span className="bill-actions">
-              <Link className="btn small" to={scoped(addLinkFor(i, i.expected_date, `/months/${ym}`))}>
-                Add
+              <Link className="btn small primary" to={scoped(addLinkFor(i, i.expected_date, `/months/${ym}`))}>
+                Add it
               </Link>
-              <button className="btn small ghost" onClick={() => void fine(i)}>
+              <button className="btn small" onClick={() => void fine(i)}>
                 Nothing was due
               </button>
             </span>

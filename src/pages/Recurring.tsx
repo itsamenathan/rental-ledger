@@ -11,10 +11,12 @@ import {
   type Transaction,
   type TxList,
 } from "../api.ts";
-import { fmtDate, money, monthLabel, monthShort, shiftMonth, thisMonth } from "../format.ts";
+import { fmtDate, money, monthLabel, monthShort, shiftMonth, thisMonth, todoCount } from "../format.ts";
 import { useApi, useConfirm, useSession, useToast, useScopedPath, useProperty } from "../hooks.ts";
 import { Modal } from "../lib.tsx";
+import TodoBanner from "../components/TodoBanner.tsx";
 import HelpLink from "../components/HelpLink.tsx";
+import RecurringSuggestionRow from "../components/RecurringSuggestionRow.tsx";
 
 const STATUS: Record<RecurringSeries["status"], { text: string; cls: string }> = {
   ok: { text: "Up to date", cls: "ok" },
@@ -120,47 +122,28 @@ export default function RecurringPage() {
           </div>
         )}
       </header>
-      <p className="muted small">
-        Bills and income you've confirmed, expected on a steady schedule (monthly, quarterly, yearly…). Each payment
-        belongs to its bill, so changing a vendor or subcategory later doesn't make it look unpaid. A new entry joins
-        the bill that has the same property, category and subcategory and a vendor it has seen. If an expected payment
-        doesn't show up, it's flagged here and on the overview.
+      <p className="page-intro">
+        Bills and income you've confirmed, expected on a steady schedule (monthly, quarterly, yearly…). If an expected
+        payment doesn't show up, it's flagged here and on To do.
       </p>
       {error && <div className="alert error">{error}</div>}
 
       {data && data.alerts.length > 0 && (
-        <Link to={scoped("/todo")} className="alert warn link-alert">
-          {data.alerts.length} recurring {data.alerts.length === 1 ? "alert" : "alerts"} to check on the To do page →
-        </Link>
+        <TodoBanner items={[todoCount(data.alerts.length, "recurring bill to check", "recurring bills to check")]} />
       )}
 
       {data && canWrite && suggestions.length > 0 && (
         <section className="card">
-          <h2>Look like bills</h2>
-          <p className="muted small">
-            These payments follow a steady schedule but aren't confirmed yet. Track one to be told when a payment is
-            missing.
-          </p>
-          <ul className="plain-list">
+          <h2>Look like recurring bills</h2>
+          <p className="muted small">These payments follow a steady schedule but aren't confirmed yet.</p>
+          <ul className="todo-list">
             {suggestions.map((s) => (
-              <li key={s.transaction_ids[0]}>
-                <span>
-                  <strong>{s.label}</strong>{" "}
-                  <span className="muted small">
-                    {propName(s.property_id) ? `${propName(s.property_id)} · ` : ""}
-                    {s.cadence_label.toLowerCase()} · {s.fixed_amount ? "" : "about "}
-                    {money(Math.abs(s.typical_amount))} · last {fmtDate(s.last_date)}
-                  </span>
-                </span>
-                <span className="head-actions">
-                  <button className="btn small primary" onClick={() => void track(s, true)}>
-                    Track it
-                  </button>
-                  <button className="link small" onClick={() => void track(s, false)}>
-                    Not a bill
-                  </button>
-                </span>
-              </li>
+              <RecurringSuggestionRow
+                key={s.transaction_ids[0]}
+                sug={s}
+                property={propName(s.property_id)}
+                onTrack={(asBill) => void track(s, asBill)}
+              />
             ))}
           </ul>
         </section>
@@ -184,7 +167,7 @@ export default function RecurringPage() {
             <tbody>
               {tracked.map((s) => (
                 <tr key={s.id}>
-                  <td>
+                  <td className="rt-name">
                     <Link
                       to={scoped(
                         `/transactions?year=all&category=${s.category_id}${s.vendor ? `&vendor=${encodeURIComponent(s.vendor)}` : ""}`,
@@ -193,8 +176,8 @@ export default function RecurringPage() {
                       {s.label}
                     </Link>
                   </td>
-                  <td className="nowrap">{s.cadence_label}</td>
-                  <td className="num nowrap">
+                  <td className="nowrap rt-cadence">{s.cadence_label}</td>
+                  <td className="num nowrap rt-amount">
                     {s.fixed_amount ? "" : "≈ "}
                     {money(Math.abs(s.typical_amount))}
                   </td>
@@ -203,12 +186,12 @@ export default function RecurringPage() {
                   <td className="hide-sm">
                     <Strip s={s} />
                   </td>
-                  <td>
+                  <td className="rt-status">
                     <span className={`badge ${STATUS[s.status].cls}`}>{STATUS[s.status].text}</span>
                   </td>
                   {canWrite && (
-                    <td className="nowrap">
-                      <button className="link small" onClick={() => setEditing(s)}>
+                    <td className="nowrap rt-edit">
+                      <button className="btn small" onClick={() => setEditing(s)}>
                         Edit
                       </button>
                     </td>
@@ -240,17 +223,17 @@ export default function RecurringPage() {
                   </span>
                 </span>
                 {canWrite && (
-                  <span className="head-actions">
+                  <span className="actions">
                     {s.status === "ignored" ? (
-                      <button className="link small" onClick={() => void setTracked(s, true)}>
+                      <button className="btn small" onClick={() => void setTracked(s, true)}>
                         Track again
                       </button>
                     ) : (
-                      <button className="link small" onClick={() => void setTracked(s, false)}>
+                      <button className="btn small" onClick={() => void setTracked(s, false)}>
                         Stop tracking
                       </button>
                     )}
-                    <button className="link small" onClick={() => setEditing(s)}>
+                    <button className="btn small" onClick={() => setEditing(s)}>
                       Edit
                     </button>
                   </span>
@@ -264,7 +247,7 @@ export default function RecurringPage() {
                   <span className="muted small">{monthShort(d.month)} marked as fine</span>
                 </span>
                 {canWrite && (
-                  <button className="link small" onClick={() => void undo(d.id)}>
+                  <button className="btn small" onClick={() => void undo(d.id)}>
                     Undo
                   </button>
                 )}
@@ -397,7 +380,7 @@ function EditBill({
           <button type="button" className="btn danger-outline" onClick={() => void remove()}>
             Delete
           </button>
-          <button type="button" className="link small" onClick={onStopTracking}>
+          <button type="button" className="btn" onClick={onStopTracking}>
             {bill.tracked ? "Stop tracking" : "Track again"}
           </button>
           <span className="spacer" />

@@ -6,7 +6,7 @@
  * An invite never attaches to an existing login by email: the person has to be signed in as that login to accept.
  */
 import { randomBytes } from "node:crypto";
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { invites, memberships, portfolios, users } from "../db/schema.ts";
@@ -94,6 +94,26 @@ export function revokeInvite(db: DB, actor: Actor, id: number) {
     .run();
   if (!r.changes) throw notFound("Invite");
   audit(db, actor, "revoke", "invite", id);
+  return { ok: true };
+}
+
+/** Undo `revokeInvite`: the link works again until it would have expired anyway. */
+export function restoreInvite(db: DB, actor: Actor, id: number) {
+  requireAdminWrite(actor);
+  const r = db
+    .update(invites)
+    .set({ revokedAt: null })
+    .where(
+      and(
+        eq(invites.id, id),
+        eq(invites.portfolioId, currentPortfolioId(db)),
+        isNotNull(invites.revokedAt),
+        isNull(invites.acceptedAt),
+      ),
+    )
+    .run();
+  if (!r.changes) throw notFound("Invite");
+  audit(db, actor, "restore", "invite", id);
   return { ok: true };
 }
 

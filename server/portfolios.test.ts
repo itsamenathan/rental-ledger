@@ -685,6 +685,52 @@ describe("roles, the server's administrator and invites", () => {
     expect(JSON.parse((await call("GET", "/api/auth/me", undefined, s)).text).portfolio.slug).toBe("canaryslug");
   });
 
+  it("undoes removing someone: their role and the API keys the removal stopped, nothing else", async () => {
+    const root: Actor = {
+      user: { ...auth.getUser(db, 1), instance_admin: true },
+      apiKeyId: null,
+      canWrite: true,
+      via: "cli",
+    };
+    const u = await inPortfolio(1, () =>
+      auth.createUser(db, root, { email: "undo@example.com", name: "", password: "undo password 1", role: "member" }),
+    );
+    expect((await call("PATCH", `/api/users/${u.id}`, { role: "viewer" })).status).toBe(200);
+    const self: Actor = { user: auth.getUser(db, u.id), apiKeyId: null, canWrite: true, via: "cli" };
+    const live = inPortfolio(1, () => auth.createApiKey(db, self, { name: "live", scope: "read" }));
+    const off = inPortfolio(1, () => auth.createApiKey(db, self, { name: "off", scope: "read" }));
+    inPortfolio(1, () => auth.revokeApiKey(db, self, off.id));
+    const revokedAt = (id: number) =>
+      db.select().from(schema.apiKeys).where(eq(schema.apiKeys.id, id)).get()!.revokedAt;
+    const offAt = revokedAt(off.id);
+
+    expect((await call("DELETE", `/api/users/${u.id}`)).status).toBe(200);
+    expect(revokedAt(live.id)).not.toBeNull();
+    expect((await call("POST", `/api/users/${u.id}/restore`)).status).toBe(200);
+    const m = db
+      .select()
+      .from(schema.memberships)
+      .where(and(eq(schema.memberships.userId, u.id), eq(schema.memberships.portfolioId, 1)))
+      .get();
+    expect(m?.role).toBe("viewer");
+    expect(revokedAt(live.id)).toBeNull();
+    expect(revokedAt(off.id)).toBe(offAt); // revoked on purpose before: stays revoked
+    // nothing left to undo
+    expect((await call("POST", `/api/users/${u.id}/restore`)).status).toBe(400);
+  });
+
+  it("undoes revoking an invite link, which then works again", async () => {
+    const made = JSON.parse((await call("POST", "/api/invites", { role: "member" })).text) as {
+      id: number;
+      token: string;
+    };
+    expect((await call("DELETE", `/api/invites/${made.id}`)).status).toBe(200);
+    expect(JSON.parse((await call("GET", `/api/auth/invites/${made.token}`, undefined, {})).text).valid).toBe(false);
+    expect((await call("POST", `/api/invites/${made.id}/restore`)).status).toBe(200);
+    expect(JSON.parse((await call("GET", `/api/auth/invites/${made.token}`, undefined, {})).text).valid).toBe(true);
+    expect((await call("POST", `/api/invites/${made.id}/restore`)).status).toBe(404);
+  });
+
   it("never leaves a portfolio without an admin", async () => {
     const aAdmin = db.select().from(schema.users).where(eq(schema.users.email, "alpha-admin@example.com")).get()!;
     // portfolio A has two admins (root and A's own); with root demoted, A's admin is the last one

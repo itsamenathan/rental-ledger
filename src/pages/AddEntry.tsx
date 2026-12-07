@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
+import HelpLink from "../components/HelpLink.tsx";
 import { qs, type Allocation, type Transaction, type TxList } from "../api.ts";
 import TxForm, { type TxPrefill } from "../components/TxForm.tsx";
 import TxEditModal from "../components/TxEditModal.tsx";
@@ -55,15 +56,17 @@ export default function AddEntry() {
   return (
     <div className="page narrow">
       <header className="page-head">
-        <h1>Add entry</h1>
-        <span className="head-actions">
-          <Link to={scoped(`/months/${thisMonth()}?record=1`)} className="link">
+        <h1>
+          Add entry <HelpLink topic="entries" />
+        </h1>
+        <div className="head-actions">
+          <Link to={scoped(`/months/${thisMonth()}?record=1`)} className="btn">
             Record this month's bills
           </Link>
-          <Link to={scoped("/import")} className="link">
-            Import a CSV
+          <Link to={scoped("/import")} className="btn">
+            Import CSV
           </Link>
-        </span>
+        </div>
       </header>
       <div className="card">
         <TxForm

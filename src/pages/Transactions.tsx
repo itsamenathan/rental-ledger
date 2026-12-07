@@ -175,7 +175,7 @@ export default function Transactions() {
           )}
           {canWrite && (
             <Link className="btn primary" to={scoped("/add")}>
-              + Add
+              + Add entry
             </Link>
           )}
         </div>

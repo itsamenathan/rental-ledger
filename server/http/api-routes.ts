@@ -632,10 +632,13 @@ api.patch("/users/:id", async (c) =>
   c.json(await portfolios.updateMember(getDb(), browserOnly(c), id(c), await body(c))),
 );
 api.delete("/users/:id", (c) => c.json(portfolios.removeMember(getDb(), browserOnly(c), id(c))));
+/** Undo a removal (the toast's Undo): the role and API keys it had. */
+api.post("/users/:id/restore", (c) => c.json(portfolios.restoreMember(getDb(), browserOnly(c), id(c))));
 
 api.get("/invites", (c) => c.json(invites.listInvites(getDb(), actorOf(c))));
 api.post("/invites", async (c) => c.json(invites.createInvite(getDb(), browserOnly(c), await body(c)), 201));
 api.delete("/invites/:id", (c) => c.json(invites.revokeInvite(getDb(), browserOnly(c), id(c))));
+api.post("/invites/:id/restore", (c) => c.json(invites.restoreInvite(getDb(), browserOnly(c), id(c))));
 
 // ---------------- the whole server (its administrator) ----------------
 

@@ -545,7 +545,7 @@ function BulkName({ onSave, onCancel }: { onSave: (vendor: string) => void; onCa
       <button className="btn small primary" disabled={!value.trim()}>
         Set
       </button>
-      <button type="button" className="link small" onClick={onCancel}>
+      <button type="button" className="btn small" onClick={onCancel}>
         Cancel
       </button>
     </form>

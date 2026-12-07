@@ -1,27 +1,24 @@
 import { Children, useState, type ReactNode } from "react";
-import { Link, useLocation } from "react-router";
+import { Link } from "react-router";
 import {
-  addLinkFor,
   api,
   deleteRecurring,
-  qs,
   trackRecurring,
   type Recurring,
   type RecurringAlert,
-  type RecurringSeries,
   type RecurringSuggestion,
   type Transaction,
   type TxList,
 } from "../api.ts";
 import TodoRow from "../components/TodoRow.tsx";
+import RecurringSuggestionRow from "../components/RecurringSuggestionRow.tsx";
+import RecurringAlertRow from "../components/RecurringAlertRow.tsx";
 import TxEditModal from "../components/TxEditModal.tsx";
 import { CandidateList, GuestNightList } from "../components/OwnerStays.tsx";
 import type { MonthCompare, StayCandidate } from "../owner-stays.ts";
-import { dateInMonth, fmtDate, money, monthTitle } from "../format.ts";
-import { useApi, usePropertyPath, useProperty, useScopedPath, useSession, useToast } from "../hooks.ts";
+import { fmtDate, money, monthTitle } from "../format.ts";
+import { useAct, useApi, usePropertyPath, useProperty, useSession } from "../hooks.ts";
 import { txParts } from "../month-view.ts";
-import { useDismissAlert } from "../recurring-dismiss.ts";
-import { Amount } from "../lib.tsx";
 import { dueText } from "../state-tax.ts";
 import HelpLink from "../components/HelpLink.tsx";
 
@@ -66,18 +63,6 @@ const MARK_ALL_FROM = 3;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** What's wrong with a recurring bill, without repeating its name (the row's title). */
-function alertNote(a: RecurringAlert) {
-  // the server's second sentence: "It's usually about $79.99 around the 5th."
-  const usual = a.message.split(". ").slice(1).join(". ");
-  if (a.type === "missing") return `Nothing recorded for ${monthTitle(a.month)}. ${usual}`;
-  if (a.type === "duplicate") return `Recorded twice in ${monthTitle(a.month)}. Delete one if it's a duplicate.`;
-  const rest = a.message.startsWith(a.label) ? a.message.slice(a.label.length).trim() : a.message;
-  return rest.charAt(0).toUpperCase() + rest.slice(1);
-}
-
-type Act = (run: () => Promise<unknown>, text: string, undo?: () => Promise<unknown>) => Promise<void>;
-
 /**
  * Everything that needs a look, grouped by the part of the app it belongs to. Every item uses the same row (TodoRow):
  * what it's about (the title opens it), what's wrong, and at most two buttons that fix it, with Undo in the toast.
@@ -92,7 +77,6 @@ export default function Todo() {
   const rec = useApi<Recurring>(`recurring?${pq}`);
   const summary = useApi<TodoSummary>(`todo?${pq}`);
   const [editing, setEditing] = useState<number | null>(null);
-  const toast = useToast();
 
   // Name each item's property only when the page covers several.
   const all = key === "all";
@@ -139,22 +123,7 @@ export default function Todo() {
     window.dispatchEvent(new Event("todo:changed"));
   };
   /** Run a change, then say so, with Undo in the toast when it can be undone. */
-  const act: Act = async (run, text, undo) => {
-    try {
-      await run();
-      toast({
-        text,
-        kind: "ok",
-        action: undo && {
-          label: "Undo",
-          run: () => void undo().then(reloadAll, (e: Error) => toast({ text: e.message, kind: "error" })),
-        },
-      });
-      reloadAll();
-    } catch (e) {
-      toast({ text: (e as Error).message, kind: "error" });
-    }
-  };
+  const act = useAct(reloadAll);
   const patch = (id: number, json: Record<string, unknown>) => api(`transactions/${id}`, { method: "PATCH", json });
   /** Put flags back with their notes (clearing a flag clears its note): one bulk update per distinct note. */
   const reflag = async (txs: Transaction[]) => {
@@ -265,7 +234,7 @@ export default function Todo() {
       {bills.length > 0 && (
         <Group title="Recurring bills" count={bills.filter((a) => a.level === "warning").length}>
           {bills.map((a) => (
-            <BillRow
+            <RecurringAlertRow
               key={`${a.series_id}|${a.type}|${a.month}`}
               alert={a}
               series={seriesOf(a)}
@@ -280,20 +249,13 @@ export default function Todo() {
       {canWrite && suggestions.length > 0 && (
         <Group title="Look like recurring bills">
           {suggestions.map((sug) => (
-            <TodoRow
+            <RecurringSuggestionRow
               key={sug.transaction_ids[0]}
-              title={sug.label}
+              sug={sug}
               property={propName(sug.property_id)}
-              note={`${sug.cadence_label} · ${sug.fixed_amount ? "" : "about "}${money(Math.abs(sug.typical_amount))} · last ${fmtDate(sug.last_date)}. Track it to be told when a payment is missing.`}
               to={scoped("/recurring")}
-            >
-              <button className="btn small primary" onClick={() => track(sug, true)}>
-                Track it
-              </button>
-              <button className="btn small ghost" onClick={() => track(sug, false)}>
-                Not a bill
-              </button>
-            </TodoRow>
+              onTrack={(asBill) => track(sug, asBill)}
+            />
           ))}
         </Group>
       )}
@@ -404,131 +366,5 @@ function Group({
         </button>
       )}
     </section>
-  );
-}
-
-/**
- * A recurring-bill alert; the title opens the month. Missing: add it in one tap when the bill is always the same
- * amount (else the entry form, filled in), or "Nothing was due". Duplicate: the entries, each with Delete. Anything
- * else: "Looks right". Stopping tracking a bill is on the Recurring page.
- */
-function BillRow({
-  alert: a,
-  series: s,
-  property,
-  act,
-  onChanged,
-}: {
-  alert: RecurringAlert;
-  series?: RecurringSeries;
-  property?: string;
-  act: Act;
-  onChanged: () => void;
-}) {
-  const { canWrite } = useSession();
-  const here = useLocation().pathname;
-  const dismiss = useDismissAlert(onChanged);
-  const at = usePropertyPath();
-  const scoped = useScopedPath();
-  const link = (to: string) => (s ? at(s.property_id, to) : scoped(to));
-  const date = s ? dateInMonth(a.month, s.expected_day) : "";
-
-  const quickAdd = (s: RecurringSeries) => {
-    let id = 0;
-    void act(
-      async () => {
-        const tx = await api<Transaction>("transactions", {
-          method: "POST",
-          json: {
-            property_id: s.property_id,
-            date,
-            amount: Math.abs(s.typical_amount) * (s.kind === "expense" ? -1 : 1),
-            category_id: s.category_id,
-            vendor: s.vendor,
-            subcategory: s.subcategory,
-            allocation: s.allocation ?? undefined,
-            recurring_id: s.id,
-          },
-        });
-        id = tx.id;
-      },
-      `Added ${a.label}, ${money(Math.abs(s.typical_amount))} on ${fmtDate(date)}`,
-      () => api(`transactions/${id}`, { method: "DELETE" }),
-    );
-  };
-
-  return (
-    <TodoRow
-      title={a.label}
-      property={property}
-      note={alertNote(a)}
-      to={link(`/months/${a.month}`)}
-      below={a.type === "duplicate" && s && a.ids?.length ? <DuplicateEntries alert={a} series={s} act={act} /> : null}
-    >
-      {canWrite && (
-        <>
-          {a.type === "missing" &&
-            s &&
-            (s.fixed_amount ? (
-              <button className="btn small primary" onClick={() => quickAdd(s)}>
-                Add {money(Math.abs(s.typical_amount))}
-              </button>
-            ) : (
-              <Link className="btn small primary" to={link(addLinkFor(s, date, here))}>
-                Add it
-              </Link>
-            ))}
-          <button className="btn small ghost" onClick={() => void dismiss(a, false)}>
-            {a.type === "missing" ? "Nothing was due" : a.type === "duplicate" ? "Not a duplicate" : "Looks right"}
-          </button>
-        </>
-      )}
-    </TodoRow>
-  );
-}
-
-/** The entries behind a possible duplicate, each with Delete (to the trash, with Undo). */
-function DuplicateEntries({ alert: a, series: s, act }: { alert: RecurringAlert; series: RecurringSeries; act: Act }) {
-  const { canWrite } = useSession();
-  const list = useApi<TxList>(
-    `transactions${qs({
-      month: a.month,
-      category: s.category_id,
-      vendor: s.vendor || undefined,
-      property_id: s.property_id,
-      sort: "date_asc",
-      limit: 50,
-    })}`,
-  );
-  const items = (list.data?.items ?? []).filter((t) => a.ids?.includes(t.id));
-  if (!items.length) return null;
-  return (
-    <ul className="todo-sub">
-      {items.map((t) => (
-        <li key={t.id}>
-          <span>
-            {fmtDate(t.date)}
-            <span className="muted"> · {[txParts(t).main, ...txParts(t).rest].join(" · ")}</span>
-          </span>
-          <Amount value={t.amount} />
-          {canWrite ? (
-            <button
-              className="btn small"
-              onClick={() =>
-                void act(
-                  () => api(`transactions/${t.id}`, { method: "DELETE" }),
-                  `Deleted the ${fmtDate(t.date)} entry`,
-                  () => api(`transactions/${t.id}/restore`, { method: "POST" }),
-                )
-              }
-            >
-              Delete
-            </button>
-          ) : (
-            <span />
-          )}
-        </li>
-      ))}
-    </ul>
   );
 }

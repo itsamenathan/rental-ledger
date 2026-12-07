@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
+import { markHelpSeen } from "../help-seen.ts";
 
 /**
  * How the app works, one section per feature, grouped in the contents list on the left (a row of links on a phone)
@@ -287,7 +288,13 @@ const HELP_SECTIONS: Section[] = [
         <p>
           In <strong>Property</strong> settings, add each listing's calendar link (Airbnb: the listing's Availability →
           Connect calendars → Export calendar; VRBO: Calendar → Import/Export → Export). The Calendar page shows each
-          stay as a bar from check-in to checkout and refreshes the links on its own.
+          stay as a bar from check-in to checkout and refreshes the links on its own. The checkout day stays free for
+          the next guest; click a bar for its details.
+        </p>
+        <p>
+          A <strong>hatched bar</strong> means the dates are blocked on a platform. The calendar can't tell whether
+          that's your own stay, a hold or another platform's guest: click it and choose{" "}
+          <strong>Mark as owner stay</strong> if you stayed.
         </p>
         <p>
           Airbnb's calendar link only reaches back about 60 days. For older stays, export your reservations from Airbnb
@@ -405,7 +412,9 @@ export default function Help() {
 
   // `/help#stripe` (from a page's "?" link) scrolls to that section.
   useEffect(() => {
-    if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: "start" });
+    if (!hash) return;
+    document.getElementById(hash.slice(1))?.scrollIntoView({ block: "start" });
+    markHelpSeen(hash.slice(1));
   }, [hash]);
   // The contents list marks the section being read.
   useEffect(() => {

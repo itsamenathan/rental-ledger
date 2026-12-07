@@ -280,9 +280,11 @@ export default function ImportCsv() {
           Import transactions <HelpLink topic="import" />
         </h1>
         {!feeExport && step !== "upload" && step !== "done" && (
-          <button className="btn" onClick={reset}>
-            Start over
-          </button>
+          <div className="head-actions">
+            <button className="btn" onClick={reset}>
+              Start over
+            </button>
+          </div>
         )}
       </header>
 

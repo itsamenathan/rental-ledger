@@ -227,14 +227,14 @@ export function OutboxList() {
               </div>
               <span className="outbox-actions">
                 {canEdit && (
-                  <button type="button" className="link small" disabled={syncing} onClick={() => setEditing(e)}>
+                  <button type="button" className="btn small" disabled={syncing} onClick={() => setEditing(e)}>
                     Edit
                   </button>
                 )}
                 {e.conflict ? (
                   <button
                     type="button"
-                    className="link small"
+                    className="btn small"
                     disabled={syncing}
                     title="Send your changes; other fields keep the server's values"
                     onClick={() => void keepMine(e.id).then(syncNow)}
@@ -245,7 +245,7 @@ export function OutboxList() {
                   e.error && (
                     <button
                       type="button"
-                      className="link small"
+                      className="btn small"
                       onClick={() => void retryOutbox(e.id).then(syncNow)}
                       disabled={syncing}
                     >
@@ -256,7 +256,7 @@ export function OutboxList() {
                 {e.conflict && (
                   <button
                     type="button"
-                    className="link small"
+                    className="btn small"
                     disabled={syncing}
                     title={e.files.length ? "Drop your changes; your receipts still upload" : "Drop your changes"}
                     onClick={() => void keepTheirs(e.id).then(syncNow)}
@@ -266,7 +266,7 @@ export function OutboxList() {
                 )}
                 <button
                   type="button"
-                  className="link small danger"
+                  className="btn small danger-outline"
                   onClick={() => {
                     const lost =
                       e.op === "create" && e.tx_id == null

@@ -1,5 +1,6 @@
 import { Fragment, useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import HelpLink from "../components/HelpLink.tsx";
 import { qs, type CategoryMonths } from "../api.ts";
 import { money, money0, monthLabel } from "../format.ts";
 import { useApi, useProperty, useWorkingYear } from "../hooks.ts";
@@ -84,7 +85,9 @@ export default function Categories() {
   return (
     <div className="page wide">
       <header className="page-head">
-        <h1>Categories</h1>
+        <h1>
+          Categories <HelpLink topic="entries" />
+        </h1>
         <div className="head-actions">
           <div className="segmented" role="radiogroup" aria-label="Type">
             {(["expense", "income"] as const).map((k) => (
@@ -108,7 +111,7 @@ export default function Categories() {
           />
         </div>
       </header>
-      <p className="muted small">
+      <p className="page-intro">
         Each {kind === "expense" ? "expense" : "income"} category by month for {year}. Click an amount to see the
         transactions; click a category with an arrow to split it by subcategory.
       </p>
