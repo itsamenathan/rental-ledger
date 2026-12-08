@@ -81,7 +81,8 @@ manager paperwork belong to one property. Users, API keys, categories, receipt r
                          &sort=date_desc&limit=100&offset=0
     POST   /api/transactions                   one object, or an array (bulk)
     POST   /api/transactions/bulk              {transactions:[...], dry_run, skip_duplicates, needs_review}
-    POST   /api/transactions/bulk-update       {ids:[...], patch:{...}}
+    POST   /api/transactions/bulk-update       {ids:[...], patch:{...}} or {changes:[{id, patch}]}; all or nothing
+                                        (400 details.failures = [{id, error}]); returns before:[...] to undo
     POST   /api/transactions/bulk-delete       {ids:[...]}
     GET    /api/transactions/:id               includes attachments
     PATCH  /api/transactions/:id

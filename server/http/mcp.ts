@@ -89,7 +89,10 @@ Guidance for agents:
 
 const ok = (data: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] });
 const fail = (e: unknown) => {
-  const msg = e instanceof z.ZodError ? z.prettifyError(e) : e instanceof Error ? e.message : String(e);
+  let msg = e instanceof z.ZodError ? z.prettifyError(e) : e instanceof Error ? e.message : String(e);
+  // a bulk change names every entry that can't take it
+  const failures = (e as { details?: { failures?: { id: number; error: string }[] } } | null)?.details?.failures;
+  if (Array.isArray(failures)) msg += "\n" + failures.map((f) => `#${f.id}: ${f.error}`).join("\n");
   return { content: [{ type: "text" as const, text: `Error: ${msg}` }], isError: true };
 };
 const wrap =
@@ -350,9 +353,11 @@ export function buildMcpServer(actor: Actor) {
   server.registerTool(
     "bulk_update_transactions",
     {
-      description: "Apply the same change to many transactions (e.g. recategorize).",
+      description:
+        "Apply the same change to many transactions (e.g. recategorize). All or nothing: if any entry can't take the change, nothing is saved and the error lists each one.",
       inputSchema: {
         ids: z.array(z.number().int()).min(1),
+        property: z.union([z.number().int(), z.string()]).optional().describe("Move them to this property"),
         category: z.string().optional(),
         subcategory: z.string().optional(),
         vendor: z.string().optional(),
@@ -363,7 +368,8 @@ export function buildMcpServer(actor: Actor) {
         review_note: z.string().optional(),
       },
     },
-    wrap(({ ids, ...patch }) => ledger.bulkUpdate(db, actor, { ids, patch })),
+    // `before` is the app's Undo; an agent undoes with another bulk update, so keep the answer small
+    wrap(({ ids, ...patch }) => ({ updated: ledger.bulkUpdate(db, actor, { ids, patch }).updated })),
   );
 
   server.registerTool(

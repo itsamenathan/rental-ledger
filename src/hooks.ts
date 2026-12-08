@@ -179,27 +179,57 @@ export function usePendingByEntry(): Map<number, string> {
   return new Map(outbox.entries.filter((e) => e.tx_id != null && e.op !== "create").map((e) => [e.tx_id!, e.op]));
 }
 
-/** Select mode for a list of rows: on/off, the ticked ids, and the `select` part of a RowCtx. */
-export function useTxSelection() {
-  const [on, setOn] = useState(false);
+/**
+ * Ticking entries in a list to change several at once. There is no mode to turn on: every row has a checkbox (shown
+ * on hover with a mouse; on a phone after a long press or "Select"), and the bulk bar shows while anything is ticked.
+ * `active` = ticked something among `shown` (the rows listed), or pressed "Select" on a phone. `ctx` is the `select` part of a RowCtx, left out for
+ * people who can't change entries.
+ */
+export function useTxSelection(canWrite: boolean, shown: number[]) {
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const toggle = (id: number) =>
+  const [picking, setPicking] = useState(false);
+  // the row last ticked by hand: shift-click ticks everything between it and the next one
+  const anchor = useRef<number | null>(null);
+  // only ticks on rows still listed count: one that a filter now hides (after Mark reviewed, say) keeps its tick
+  // but doesn't hold the bar open
+  const active = picking || shown.some((id) => selected.has(id));
+  const clear = useCallback(() => {
+    setPicking(false);
+    setSelected(new Set());
+    anchor.current = null;
+  }, []);
+  /** `range` = the ids drawn between the last ticked row and this one (shift-click), all set the way this one goes */
+  const toggle = (id: number, range?: (from: number, to: number) => number[]) => {
+    const from = anchor.current;
+    anchor.current = id;
     setSelected((s) => {
       const n = new Set(s);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
+      const on = !n.has(id);
+      const ids = range && from != null && from !== id ? range(from, id) : [id];
+      for (const x of ids.length ? ids : [id]) {
+        if (on) n.add(x);
+        else n.delete(x);
+      }
       return n;
     });
+  };
+  // Esc lets go of the selection, unless a dialog is open (it closes first)
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !document.querySelector(".modal-backdrop")) clear();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active, clear]);
   return {
-    on,
+    active,
     selected,
     setSelected,
-    start: () => setOn(true),
-    stop: () => {
-      setOn(false);
-      setSelected(new Set());
-    },
-    ctx: on ? { selected, toggle } : undefined,
+    clear,
+    /** a phone's "Select": shows the checkboxes before anything is ticked */
+    start: () => setPicking(true),
+    ctx: canWrite ? { selected, toggle, active } : undefined,
   };
 }
 export type TxSelection = ReturnType<typeof useTxSelection>;

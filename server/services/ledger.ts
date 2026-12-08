@@ -1289,15 +1289,70 @@ export function bulkCreate(db: DB, actor: Actor | null, raw: unknown, opts: Crea
   };
 }
 
-export const bulkUpdateInput = z.object({
-  ids: z.array(z.number().int()).min(1).max(5000),
-  patch: transactionPatch,
-});
+export const bulkUpdateInput = z.union([
+  z.object({
+    ids: z.array(z.number().int()).min(1).max(5000),
+    patch: transactionPatch,
+  }),
+  z.object({
+    /** a different patch per entry: how the app's Undo puts each entry back as it was */
+    changes: z
+      .array(z.object({ id: z.number().int(), patch: transactionPatch }))
+      .min(1)
+      .max(5000),
+  }),
+]);
 
+/** What a bulk change can touch, as it was before: the app's Undo sends these back through `changes`. */
+const SNAPSHOT_KEYS = [
+  "property_id",
+  "category_id",
+  "subcategory",
+  "vendor",
+  "allocation",
+  "needs_review",
+  "review_note",
+  "possible_depreciation",
+  "depreciation_note",
+  "recurring_id",
+] as const;
+type Snapshot = Pick<Transaction, (typeof SNAPSHOT_KEYS)[number]> & { id: number; expected_updated_at: string };
+
+/**
+ * The same change to many entries (`ids` + `patch`), or a change per entry (`changes`). All or nothing: when any entry
+ * can't take it, nothing is saved and the 400's `details.failures` names each one (`{id, error}`), so the app can say
+ * which and offer to leave them out. Returns `before`, each entry's editable fields as they were (with the
+ * `updated_at` they now have as `expected_updated_at`, so an Undo after someone else's edit is refused, not lost).
+ */
 export function bulkUpdate(db: DB, actor: Actor, raw: unknown) {
   requireWrite(actor);
-  const { ids, patch } = bulkUpdateInput.parse(raw);
-  return tx(db, () => ({ updated: ids.map((id) => updateTransaction(db, actor, id, patch).id) }));
+  const input = bulkUpdateInput.parse(raw);
+  const changes = "changes" in input ? input.changes : input.ids.map((id) => ({ id, patch: input.patch }));
+  return tx(db, () => {
+    // An Undo checks every entry first: putting one back can move its fee partner, which is on the list too.
+    for (const { id, patch } of changes) assertUnchanged(getTransaction(db, id), patch.expected_updated_at);
+    const before = changes.map(({ id }) => {
+      const row = getTransaction(db, id);
+      return Object.fromEntries([["id", id], ...SNAPSHOT_KEYS.map((k) => [k, row[k]])]) as Snapshot;
+    });
+    const failures: { id: number; error: string }[] = [];
+    for (const { id, patch } of changes) {
+      try {
+        updateTransaction(db, actor, id, { ...patch, expected_updated_at: undefined });
+      } catch (e) {
+        if (!(e instanceof AppError)) throw e;
+        failures.push({ id, error: e.message });
+      }
+    }
+    if (failures.length) {
+      const n = failures.length;
+      throw new AppError(400, `${n} ${n === 1 ? "entry" : "entries"} can't take this change: ${failures[0]!.error}`, {
+        failures,
+      });
+    }
+    for (const b of before) b.expected_updated_at = getTransaction(db, b.id).updated_at;
+    return { updated: changes.map((c) => c.id), before };
+  });
 }
 
 export function bulkDelete(db: DB, actor: Actor, ids: number[]) {

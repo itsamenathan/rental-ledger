@@ -57,7 +57,6 @@ export default function Transactions() {
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState(params.get("q") ?? "");
   const [amount, setAmount] = useState(params.get("amount") ?? "");
-  const sel = useTxSelection();
   const [editing, setEditing] = useState<number | null>(null);
   const pending = usePendingByEntry();
 
@@ -75,6 +74,10 @@ export default function Transactions() {
   const sort = params.get("sort") ?? "date_desc";
   const query = qs({ ...filters, limit: PAGE, offset, sort, counts: "true" });
   const { data, dataPath, error, loading, reload } = useApi<TxList>(`transactions${query}`);
+  const sel = useTxSelection(canWrite, data?.items.map((t) => t.id) ?? []);
+  // ticks belong to the rows on screen: another page, filter or order starts over
+  const { clear: clearSelection } = sel;
+  useEffect(() => clearSelection(), [query, clearSelection]);
   // the order the rows on screen came in: while another order loads they're still the old one's
   const shownSort = new URLSearchParams(dataPath?.split("?")[1] ?? "").get("sort") ?? sort;
 
@@ -346,15 +349,15 @@ export default function Transactions() {
           </div>
         )}
 
-        <BulkBar sel={sel} ids={data?.items.map((t) => t.id) ?? []} onChanged={() => void reload()} />
-
         {error && <div className="alert error">{error}</div>}
         <div className={loading ? "loading" : ""}>
           {data && data.items.length === 0 ? (
             <p className="muted">No transactions match.</p>
           ) : (
             <>
-              {groups.length > 0 && <TxHeader ctx={ctx} sort={headerSort} />}
+              {groups.length > 0 && (
+                <TxHeader ctx={ctx} sort={headerSort} sel={sel} ids={data?.items.map((t) => t.id) ?? []} />
+              )}
               {groups.map((g, i) => (
                 <div key={`${g.ym}-${i}`} className="tx-group">
                   {g.ym && (
@@ -376,6 +379,8 @@ export default function Transactions() {
             </>
           )}
         </div>
+
+        <BulkBar sel={sel} rows={data?.items ?? []} onChanged={() => void reload()} />
 
         {data && data.total > PAGE && (
           <div className="pager">

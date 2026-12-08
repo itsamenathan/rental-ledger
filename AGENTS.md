@@ -163,15 +163,22 @@ release. Add a tool name to select part of the graph. For example, run
   now" via the list's `ids` filter, Files' "Needs a receipt" with `onDropFiles` and its link picker with
   `actions: false`), and entries are named by `txParts` everywhere (Files, To do, the edit dialog, toasts); recurring
   series use the same rule on the server (`labelOf`: vendor · subcategory, else the category). Files has the Month
-  page's `MonthPicker` and the same `tx-tools` search row. "Select" + `BulkBar` (`useTxSelection` in hooks.ts) is on both Month and Transactions
-  and acts only on the ticked entries still on screen.
+  page's `MonthPicker` and the same `tx-tools` search row. Ticking entries (`useTxSelection` in hooks.ts) is on both Month and Transactions with no
+  mode to turn on: every row has a checkbox (faint until hover with a mouse; on touch screens hidden until a long press
+  or the touch-only "Select", after which a tap ticks), shift-click ticks a range (rows in screen order within the
+  card), `TxHeader` has select-all, Esc clears, and a page/filter/month change starts over. `BulkBar` (after the list,
+  sticky at the bottom) shows while anything is ticked and acts only on the ticked entries still on screen: Edit…
+  (`BulkEdit.tsx`: every field "No change" until set, fields that can't apply to the mix hidden or explained), Mark
+  reviewed, Delete. `bulkUpdate` (ledger.ts) is all or nothing, names each entry that can't take the change in
+  `details.failures`, and returns `before` (each entry's editable fields + `expected_updated_at`); Undo sends them back
+  as `{changes: [{id, patch}]}` (`src/bulk-update.ts`).
 - UI: read `docs/ui.md` before adding or changing a page or component (page skeleton, which button class for which
   action, links, shared components, empty/loading/error states, tokens) and keep it current when a pattern changes.
 - Shared UI rules: months are changed only with `MonthNav` (‹ `MonthPicker` ›, links, so the month is in the URL and
   Back steps through them) on Month, Files, Calendar (`?month=`, else the last one viewed) and the Manager month page;
   years only with `YearSelect`. Overview, Categories, Occupancy, Transactions (no `?year`) and the Manager list share
   one remembered year (`useWorkingYear`, key `dash-year`); the tax report keeps its own on purpose. Anything that can
-  be undone acts at once and offers Undo in the toast (entry delete, bulk delete, owner stays, unlink, removing a member, revoking an invite: `restoreMember`/`restoreInvite`); anything else
+  be undone acts at once and offers Undo in the toast (entry delete, bulk edit and delete, owner stays, unlink, removing a member, revoking an invite: `restoreMember`/`restoreInvite`); anything else
   asks with `useConfirm()` (the app's dialog, `ConfirmProvider` in lib.tsx; focus on Cancel when `danger`), never
   `window.confirm`. Folding sections use `<details>`/`<summary>` (shared triangle marker, drawn in index.css; never a typed ▸/▾, which is tiny) or a
   `.section-toggle` button with a `.fold-mark`.
