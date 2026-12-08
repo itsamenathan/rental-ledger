@@ -865,14 +865,17 @@ const TAX_HELP = {
 };
 
 /** Direct or indirect for this entry, starting from the category's default. */
-function TaxChoice({
+/** Direct / Indirect chips with what each means; also the bulk edit's (`note` replaces the explanation). */
+export function TaxChoice({
   value,
   usual,
   onChange,
+  note,
 }: {
   value: Allocation;
   usual: Allocation;
   onChange: (a: "direct" | "indirect") => void;
+  note?: string;
 }) {
   return (
     <div className="ef-row stack">
@@ -899,7 +902,7 @@ function TaxChoice({
           ))}
         </div>
         <small className="ef-help">
-          {value ? TAX_HELP[value] : "Not set: only for the rental, or the whole property?"}
+          {note ?? (value ? TAX_HELP[value] : "Not set: only for the rental, or the whole property?")}
         </small>
       </div>
     </div>

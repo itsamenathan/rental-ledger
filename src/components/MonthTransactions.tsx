@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { type MonthDetail } from "../api.ts";
 import { money, money0, monthTitle } from "../format.ts";
 import { usePendingByEntry, usePersistentState, useSession, useTxSelection } from "../hooks.ts";
@@ -57,8 +57,14 @@ export default function MonthTransactions({
     a[1].localeCompare(b[1]),
   );
   const pending = usePendingByEntry();
-  const sel = useTxSelection();
+  const sel = useTxSelection(
+    canWrite,
+    rows.map((t) => t.id),
+  );
   const ctx: RowCtx = { canWrite, showProperty, onOpen, onChanged, pending, select: sel.ctx };
+  // another month starts with nothing ticked
+  const { clear: clearSelection } = sel;
+  useEffect(() => clearSelection(), [ym, clearSelection]);
   // Date and Amount in the column names set the same orders as the Order menu
   const headerSort: HeaderSort = {
     by: view.sort.startsWith("amount") ? "amount" : "date",
@@ -162,12 +168,11 @@ export default function MonthTransactions({
               </button>
             )}
           </div>
-          <BulkBar sel={sel} ids={rows.map((t) => t.id)} onChanged={onChanged} />
           {rows.length === 0 ? (
             <p className="muted">Nothing matches.</p>
           ) : layout === "list" ? (
             <>
-              <TxHeader ctx={ctx} sort={headerSort} />
+              <TxHeader ctx={ctx} sort={headerSort} sel={sel} ids={rows.map((t) => t.id)} />
               <ul className="tx-mini tx-flat">
                 {listed.rows.map((t) => (
                   <TxRow key={t.id} t={t} ctx={ctx} withCategory nested={listed.nested.get(t.id)} />
@@ -177,6 +182,7 @@ export default function MonthTransactions({
           ) : (
             <CategoryGroups detail={detail} rows={rows} whole={!narrowed} ctx={ctx} />
           )}
+          <BulkBar sel={sel} rows={rows} onChanged={onChanged} />
         </>
       )}
     </section>

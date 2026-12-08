@@ -86,8 +86,18 @@ const HELP_SECTIONS: Section[] = [
           </li>
         </ul>
         <p>
-          On Month and Transactions, the chips, search and "Select" act on the entries shown; "Export CSV" downloads
-          exactly what's on screen.
+          On Month and Transactions, the chips and search pick the entries shown; "Export CSV" downloads exactly what's
+          on screen.
+        </p>
+        <p>
+          <strong>Changing several entries at once:</strong> tick the box at the start of each row (with a mouse it
+          shows when you point at the row; shift-click ticks every row in between, and the box over the Date column
+          ticks them all). On a phone, press and hold an entry, or tap <strong>Select</strong>; then tap the others. A
+          bar at the bottom shows how many are ticked and their total. <strong>Edit…</strong> changes the category,
+          subcategory, name, direct/indirect, property, flag, possibly depreciable or recurring bill for all of them;
+          anything you leave at "No change" stays as each entry has it. If some entries can't take the change (an income
+          entry can't go in an expense category), nothing is saved until you say to leave them out. Every change, Mark
+          reviewed and Delete offer <strong>Undo</strong>. Esc or × lets go of the selection.
         </p>
       </>
     ),

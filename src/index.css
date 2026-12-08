@@ -2024,16 +2024,6 @@ tr.dirty td {
 .tx-bare-name {
   display: none;
 }
-.bulk-name {
-  display: flex;
-  gap: 0.4rem;
-  align-items: center;
-}
-.bulk-name input {
-  width: 13rem;
-  min-height: 30px;
-  padding: 0.2rem 0.5rem;
-}
 @media (max-width: 640px) {
   .tx-row.tx-head {
     display: none;
@@ -2244,14 +2234,56 @@ tr.dirty td {
 }
 .tx-check {
   display: flex;
+  flex-direction: row;
   align-items: center;
   justify-content: center;
   align-self: stretch;
+  margin: 0;
+  gap: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  color: var(--text);
+  cursor: pointer;
 }
 .tx-check input {
   width: 1.15rem;
   height: 1.15rem;
   margin: 0;
+  cursor: pointer;
+}
+/* With a mouse every row has its box, faint until the row is pointed at (or anything is ticked), so ticking rows is
+   there to find without a mode to turn on. */
+@media (hover: hover) {
+  .tx-row.selectable:not(.selecting) .tx-check input {
+    opacity: 0.3;
+    transition: opacity 0.1s;
+  }
+  .tx-row.selectable:not(.selecting):hover .tx-check input,
+  .tx-row.selectable .tx-check input:focus-visible {
+    opacity: 1;
+  }
+  /* "Select" is for touch screens; here the boxes and the column heading's select-all do it */
+  .select-toggle {
+    display: none;
+  }
+}
+/* A touch screen keeps the width for the entry until a long press (or "Select") starts selecting */
+@media (hover: none) {
+  .tx-row.selectable:not(.selecting) {
+    grid-template-columns: minmax(0, 1fr) 4.4rem;
+  }
+  .tx-row.selectable:not(.selecting) > .tx-check {
+    display: none;
+  }
+  .tx-row.selectable .row-btn {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+}
+@media (hover: none) and (max-width: 640px) {
+  .tx-row.selectable:not(.selecting) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .tx-row.selected {
   background: var(--accent-soft);
@@ -3490,6 +3522,7 @@ dl.details dd {
   color: var(--on-accent);
 }
 .ef-hero .hero-amount {
+  display: flex;
   flex-direction: row;
   align-items: baseline;
   justify-content: center;
@@ -5518,19 +5551,59 @@ table.conflict thead th {
 .tx-link-filters {
   grid-column: 1 / -1;
 }
+/* the bulk bar sits after the list and stays at the bottom of the screen while you scroll it */
 .tx-bulk {
   position: sticky;
-  top: 0.5rem;
+  top: auto;
+  bottom: 1rem;
   z-index: 6;
-  margin: 0 0 0.75rem;
+  margin: 0.75rem 0 0;
   padding: 0.5rem 0.75rem;
   background: var(--surface);
   border: 1px solid var(--accent);
   border-radius: 9px;
   box-shadow: var(--shadow);
 }
-.tx-bulk label.check {
+.tx-bulk .tx-check {
+  gap: 0.5rem;
+  justify-content: flex-start;
   margin: 0;
+}
+.tx-bulk-total {
+  font-weight: 400;
+}
+/* the toasts move up over the bulk bar, so an Undo is never under it */
+.has-bulk-bar .toasts {
+  bottom: 5.5rem;
+}
+/* the bulk edit's top: the entry form's hero, read-only (how many of each kind, their total, the dates) */
+.bulk-kinds {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.ef-hero .hero-amount .bulk-hero-total {
+  font-size: 2.7rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.ef-hero .bulk-span {
+  font-weight: 450;
+}
+.bulk-failures ul {
+  margin: 0.4rem 0 0;
+  padding-left: 1.2rem;
+}
+@media (max-width: 900px) {
+  /* clear of the bottom nav and its raised "+", like the toasts */
+  .tx-bulk {
+    bottom: calc(90px + env(safe-area-inset-bottom));
+  }
+  /* above the bar, which takes two lines on a phone */
+  .has-bulk-bar .toasts {
+    bottom: calc(185px + env(safe-area-inset-bottom));
+  }
 }
 .tx-group + .tx-group .group-title {
   margin-top: 1.1rem;
@@ -5582,20 +5655,10 @@ table.conflict thead th {
     flex: none;
     white-space: nowrap;
   }
-  /* the bulk actions stay one line (scrolling sideways) so the sticky bar doesn't cover the list */
-  .tx-bulk {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .tx-bulk > * {
-    flex: none;
-    white-space: nowrap;
-  }
-  .tx-bulk select {
-    width: auto;
-    min-height: 32px;
-    padding: 0.2rem 0.5rem;
+  /* the bulk bar: the count and total on one line, the buttons on the next */
+  .tx-bulk .spacer {
+    flex-basis: 100%;
+    height: 0;
   }
   /* search takes its own line; year, order and Filters share the next */
   .tx-card .tx-tools .tx-search {

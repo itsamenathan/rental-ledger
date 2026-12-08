@@ -1,9 +1,20 @@
-import { useEffect, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type FormEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
 import { apiUrl } from "../portfolio.ts";
 import { api, type Attachment } from "../api.ts";
 import { fmtDate } from "../format.ts";
 import { useApi, useSession, useToast, type TxSelection } from "../hooks.ts";
 import { AllocationBadge, Amount } from "../lib.tsx";
+import BulkEdit from "./BulkEdit.tsx";
+import { bulkUpdate, undoAction } from "../bulk-update.ts";
 import { linkSummary, txParts, type Tx } from "../month-view.ts";
 
 /**
@@ -23,8 +34,75 @@ export interface RowCtx {
   actions?: boolean;
   /** dropping files on a row attaches them (the Files page's "Needs a receipt" list) */
   onDropFiles?: (t: Tx, files: File[]) => void;
-  /** select mode: a checkbox per row, and tapping the row toggles it instead of opening the entry */
-  select?: { selected: Set<number>; toggle: (id: number) => void };
+  /**
+   * Ticking rows to change several at once (`useTxSelection`): a checkbox per row (shift-click ticks a range), a long
+   * press on a phone ticks the row, and while anything is ticked a tap on a phone toggles the row instead of opening it.
+   */
+  select?: {
+    selected: Set<number>;
+    toggle: (id: number, range?: (from: number, to: number) => number[]) => void;
+    active: boolean;
+  };
+}
+
+/** A phone or tablet: no hover, so rows show their checkboxes only while selecting. */
+const coarse = () => typeof matchMedia === "function" && matchMedia("(hover: none)").matches;
+
+/** The ids of the selectable rows drawn between two rows of the same card, both included, in screen order. */
+function rangeIn(el: Element) {
+  return (from: number, to: number) => {
+    const scope = el.closest(".card") ?? document;
+    const ids = [...scope.querySelectorAll<HTMLElement>(".tx-row.selectable[data-id]")].map((r) =>
+      Number(r.dataset.id),
+    );
+    const a = ids.indexOf(from);
+    const b = ids.indexOf(to);
+    if (a < 0 || b < 0) return [];
+    return ids.slice(Math.min(a, b), Math.max(a, b) + 1);
+  };
+}
+
+/** A long press on a touch screen ticks the row (and the click that follows is swallowed). */
+function useLongPress(onPress: (() => void) | undefined) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const fired = useRef(false);
+  const cancel = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  useEffect(() => cancel, []);
+  if (!onPress) return { handlers: {}, swallow: () => false };
+  return {
+    handlers: {
+      onPointerDown: (e: ReactPointerEvent) => {
+        if (e.pointerType !== "touch") return;
+        fired.current = false;
+        start.current = { x: e.clientX, y: e.clientY };
+        cancel();
+        timer.current = setTimeout(() => {
+          fired.current = true;
+          navigator.vibrate?.(15);
+          onPress();
+        }, 450);
+      },
+      onPointerMove: (e: ReactPointerEvent) => {
+        const s = start.current;
+        if (s && Math.hypot(e.clientX - s.x, e.clientY - s.y) > 10) cancel();
+      },
+      onPointerUp: cancel,
+      onPointerCancel: cancel,
+      onContextMenu: (e: ReactMouseEvent) => {
+        if (fired.current || timer.current) e.preventDefault();
+      },
+    },
+    /** true once: the click that ends a long press */
+    swallow: () => {
+      const f = fired.current;
+      fired.current = false;
+      return f;
+    },
+  };
 }
 
 const PENDING_TEXT: Record<string, string> = {
@@ -85,8 +163,10 @@ export function TxRow({
   const category = withCategory ? [t.category, subcategory].filter(Boolean).join(" › ") : null;
   const where = [category, ctx.showProperty ? t.property : null].filter(Boolean);
   const pending = ctx.pending?.get(t.id);
-  const selected = ctx.select?.selected.has(t.id) ?? false;
+  const sel = ctx.select;
+  const selected = sel?.selected.has(t.id) ?? false;
   const [over, setOver] = useState(false);
+  const press = useLongPress(sel ? () => sel.toggle(t.id) : undefined);
   const drop = ctx.onDropFiles
     ? {
         onDragOver: (e: DragEvent) => {
@@ -103,25 +183,40 @@ export function TxRow({
     : {};
   const cls = [
     "tx-row",
-    ctx.select && "selectable",
+    sel && "selectable",
+    sel?.active && "selecting",
     selected && "selected",
     ctx.actions === false && "no-actions",
     over && "drop-over",
     nested && `tx-nested ${nested}`,
   ].filter(Boolean);
   return (
-    <li className={cls.join(" ")} {...drop}>
-      {ctx.select && (
-        <span className="tx-check">
+    <li className={cls.join(" ")} data-id={t.id} {...drop}>
+      {sel && (
+        <label
+          className="tx-check"
+          // shift-click would also select the text between the two rows
+          onMouseDown={(e) => e.shiftKey && e.preventDefault()}
+        >
           <input
             type="checkbox"
             checked={selected}
-            onChange={() => ctx.select!.toggle(t.id)}
-            aria-label={`Select #${t.id}`}
+            onChange={() => {}}
+            onClick={(e) => sel.toggle(t.id, e.shiftKey ? rangeIn(e.currentTarget) : undefined)}
+            aria-label={`Select ${txParts(t).main}, ${fmtDate(t.date)}`}
           />
-        </span>
+        </label>
       )}
-      <button className="row-btn" onClick={() => (ctx.select ? ctx.select.toggle(t.id) : ctx.onOpen(t.id))}>
+      <button
+        className="row-btn"
+        {...press.handlers}
+        onClick={() => {
+          if (press.swallow()) return;
+          // on a phone, once you're selecting a tap ticks rows; with a mouse the row still opens and the box ticks
+          if (sel?.active && coarse()) sel.toggle(t.id);
+          else ctx.onOpen(t.id);
+        }}
+      >
         <span className="tx-date">{fmtDate(t.date)}</span>
         <span className="tx-name">
           <TxLabel t={t} withCategory={withCategory} nested={!!nested} />
@@ -162,8 +257,25 @@ export interface HeaderSort {
  * It is laid out like a row, with the select box's and the icons' columns left empty, so the names sit over their
  * columns. With `sort`, Date and Amount are buttons that set the list's order.
  */
-export function TxHeader({ ctx, sort }: { ctx: RowCtx; sort?: HeaderSort }) {
-  const cls = ["tx-row", "tx-head", ctx.select && "selectable", ctx.actions === false && "no-actions"];
+export function TxHeader({
+  ctx,
+  sort,
+  sel,
+  ids,
+}: {
+  ctx: RowCtx;
+  sort?: HeaderSort;
+  /** with `ids` (the rows listed): a box that ticks all of them */
+  sel?: TxSelection;
+  ids?: number[];
+}) {
+  const cls = [
+    "tx-row",
+    "tx-head",
+    ctx.select && "selectable",
+    ctx.select?.active && "selecting",
+    ctx.actions === false && "no-actions",
+  ];
   const col = (by: SortColumn, label: string) => {
     if (!sort) return <span aria-hidden="true">{label}</span>;
     const on = sort.by === by;
@@ -182,7 +294,7 @@ export function TxHeader({ ctx, sort }: { ctx: RowCtx; sort?: HeaderSort }) {
   };
   return (
     <div className={cls.filter(Boolean).join(" ")}>
-      {ctx.select && <span />}
+      {ctx.select && (sel && ids ? <SelectAll sel={sel} ids={ids} /> : <span />)}
       <div className="row-btn">
         {col("date", "Date")}
         <span aria-hidden="true">Name</span>
@@ -404,150 +516,163 @@ function FlagPop({ t, ctx, onDone }: { t: Tx; ctx: RowCtx; onDone: () => void })
   );
 }
 
-/** The "Select" / "Done" button that turns select mode on and off. */
+/**
+ * "Select" for a touch screen, which has no hover to show the rows' checkboxes (a long press on a row does the same).
+ * Hidden with a mouse, where the boxes show on hover and the column heading has select-all.
+ */
 export function SelectToggle({ sel }: { sel: TxSelection }) {
   const { canWrite } = useSession();
-  if (!canWrite) return null;
+  if (!canWrite || sel.active) return null;
   return (
-    <button
-      className={`btn small ${sel.on ? "primary" : ""}`}
-      aria-pressed={sel.on}
-      onClick={() => (sel.on ? sel.stop() : sel.start())}
-    >
-      {sel.on ? "Done" : "Select"}
+    <button className="btn small select-toggle" onClick={sel.start}>
+      <span aria-hidden="true">☑</span> Select
     </button>
   );
 }
 
+/** A box that ticks every row listed (`ids`), or none when they all are; half-ticked when some are. */
+export function SelectAll({ sel, ids, label }: { sel: TxSelection; ids: number[]; label?: ReactNode }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const chosen = ids.filter((id) => sel.selected.has(id)).length;
+  const all = ids.length > 0 && chosen === ids.length;
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = chosen > 0 && !all;
+  }, [chosen, all]);
+  return (
+    <label className="tx-check">
+      <input
+        ref={ref}
+        type="checkbox"
+        checked={all}
+        disabled={!ids.length}
+        onChange={() =>
+          sel.setSelected((s) => {
+            const n = new Set(s);
+            for (const id of ids) {
+              if (all) n.delete(id);
+              else n.add(id);
+            }
+            return n;
+          })
+        }
+        aria-label={all ? "Untick all" : `Select all ${ids.length}`}
+      />
+      {label}
+    </label>
+  );
+}
+
 /**
- * Changes for the selected entries (category, tax treatment, reviewed, delete). Acts only on the ticked entries that
- * are on screen (`ids`), so a filter that hides a ticked row also leaves it alone.
+ * Shows while entries are ticked, held at the bottom of the screen: how many and their total, then Edit… (the
+ * `BulkEdit` dialog), Mark reviewed and Delete, each with Undo. Acts only on the ticked entries that are on screen
+ * (`rows`), so a filter that hides a ticked row also leaves it alone.
  */
-export function BulkBar({ sel, ids, onChanged }: { sel: TxSelection; ids: number[]; onChanged: () => void }) {
-  const { overview } = useSession();
+export function BulkBar({ sel, rows, onChanged }: { sel: TxSelection; rows: Tx[]; onChanged: () => void }) {
   const toast = useToast();
-  const [naming, setNaming] = useState(false);
-  if (!sel.on) return null;
-  const chosen = ids.filter((id) => sel.selected.has(id));
-  const all = ids.length > 0 && chosen.length === ids.length;
-  const bulk = async (patch: Record<string, unknown>, label: string) => {
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const chosen = rows.filter((t) => sel.selected.has(t.id));
+  const show = sel.active;
+  // the toasts move up while the bar is there, so an Undo never hides under it
+  useEffect(() => {
+    if (!show) return;
+    document.documentElement.classList.add("has-bulk-bar");
+    return () => document.documentElement.classList.remove("has-bulk-bar");
+  }, [show]);
+  if (!show) return null;
+  const ids = rows.map((t) => t.id);
+  const total = chosen.reduce((sum, t) => sum + Math.round(t.amount * 100), 0) / 100;
+  const flagged = chosen.filter((t) => t.needs_review);
+  const n = (k: number) => `${k} ${k === 1 ? "entry" : "entries"}`;
+
+  const markReviewed = async () => {
+    setBusy(true);
     try {
-      await api("transactions/bulk-update", { method: "POST", json: { ids: chosen, patch } });
-      toast({ text: `${label}: ${chosen.length} updated`, kind: "ok" });
+      const before = await bulkUpdate(
+        flagged.map((t) => t.id),
+        { needs_review: false },
+      );
+      toast({ text: `${n(flagged.length)} marked reviewed`, kind: "ok", action: undoAction(before, toast, onChanged) });
       onChanged();
     } catch (e) {
       toast({ text: (e as Error).message, kind: "error" });
+    } finally {
+      setBusy(false);
     }
   };
   // no question first: deleted entries go to the trash, and Undo brings them back (like deleting one entry)
   const remove = async () => {
-    const ids = chosen;
+    const gone = chosen.map((t) => t.id);
+    setBusy(true);
     try {
-      await api("transactions/bulk-delete", { method: "POST", json: { ids } });
+      await api("transactions/bulk-delete", { method: "POST", json: { ids: gone } });
       toast({
-        text: `${ids.length} ${ids.length === 1 ? "entry" : "entries"} deleted`,
+        text: `${n(gone.length)} deleted`,
         kind: "ok",
         action: {
           label: "Undo",
           run: () =>
-            void Promise.all(ids.map((id) => api(`transactions/${id}/restore`, { method: "POST" }))).then(
+            void Promise.all(gone.map((id) => api(`transactions/${id}/restore`, { method: "POST" }))).then(
               onChanged,
               (e: Error) => toast({ text: e.message, kind: "error" }),
             ),
         },
       });
-      sel.setSelected(new Set());
+      sel.clear();
       onChanged();
     } catch (e) {
       toast({ text: (e as Error).message, kind: "error" });
+    } finally {
+      setBusy(false);
     }
   };
   return (
-    <div className="bulk-bar tx-bulk">
-      <label className="check">
-        <input type="checkbox" checked={all} onChange={() => sel.setSelected(all ? new Set() : new Set(ids))} />
-        <strong>{chosen.length ? `${chosen.length} selected` : "Select all"}</strong>
-      </label>
-      {chosen.length > 0 && (
-        <>
-          <select
-            defaultValue=""
-            onChange={(e) =>
-              e.target.value &&
-              void bulk({ category_id: Number(e.target.value) }, "Category changed").then(() => (e.target.value = ""))
-            }
-            aria-label="Set category"
-          >
-            <option value="">Set category…</option>
-            {overview.categories
-              .filter((c) => !c.archived)
-              .map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-          </select>
-          {naming ? (
-            <BulkName
-              onSave={(vendor) => void bulk({ vendor }, "Name set").then(() => setNaming(false))}
-              onCancel={() => setNaming(false)}
-            />
-          ) : (
-            <button className="btn small" onClick={() => setNaming(true)}>
-              Set name…
-            </button>
-          )}
-          <button className="btn small" onClick={() => void bulk({ allocation: "direct" }, "Marked direct")}>
-            Direct
+    <>
+      <div className="bulk-bar tx-bulk" role="region" aria-label="Selected entries">
+        <SelectAll
+          sel={sel}
+          ids={ids}
+          label={
+            <strong>
+              {chosen.length ? `${chosen.length} selected` : `Select all ${ids.length}`}
+              {chosen.length > 0 && (
+                <span className="tx-bulk-total">
+                  {" "}
+                  · <Amount value={total} />
+                </span>
+              )}
+            </strong>
+          }
+        />
+        <span className="spacer" />
+        <button className="btn small primary" disabled={!chosen.length || busy} onClick={() => setEditing(true)}>
+          Edit…
+        </button>
+        {flagged.length > 0 && (
+          <button className="btn small" disabled={busy} onClick={() => void markReviewed()}>
+            Mark reviewed{flagged.length < chosen.length ? ` (${flagged.length})` : ""}
           </button>
-          <button className="btn small" onClick={() => void bulk({ allocation: "indirect" }, "Marked indirect")}>
-            Indirect
-          </button>
-          <button className="btn small" onClick={() => void bulk({ needs_review: false }, "Reviewed")}>
-            Mark reviewed
-          </button>
-          <button className="btn small danger-outline" onClick={() => void remove()}>
-            Delete
-          </button>
-        </>
+        )}
+        <button className="btn small danger-outline" disabled={!chosen.length || busy} onClick={() => void remove()}>
+          Delete
+        </button>
+        <button className="icon-btn" onClick={sel.clear} aria-label="Stop selecting (Esc)" title="Stop selecting (Esc)">
+          ×
+        </button>
+      </div>
+      {editing && (
+        <BulkEdit
+          rows={chosen}
+          onClose={() => setEditing(false)}
+          onSaved={(before, text, left) => {
+            setEditing(false);
+            toast({ text, kind: "ok", action: undoAction(before, toast, onChanged) });
+            // the ticks stay for another change; when some were left out, only those stay ticked, to look at
+            if (left.length) sel.setSelected(new Set(left));
+            onChanged();
+          }}
+        />
       )}
-    </div>
-  );
-}
-
-/** The bulk bar's "Set name…": who the selected entries were paid to or by, from the names already used. */
-function BulkName({ onSave, onCancel }: { onSave: (vendor: string) => void; onCancel: () => void }) {
-  const sugg = useApi<{ vendors: { vendor: string }[] }>("suggestions");
-  const [value, setValue] = useState("");
-  return (
-    <form
-      className="bulk-name"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (value.trim()) onSave(value.trim());
-      }}
-    >
-      <input
-        autoFocus
-        list="bulk-vendor-list"
-        value={value}
-        maxLength={200}
-        placeholder="Paid to / paid by"
-        aria-label="Name for the selected entries"
-        onChange={(e) => setValue(e.target.value)}
-        onKeyDown={(e) => e.key === "Escape" && onCancel()}
-      />
-      <datalist id="bulk-vendor-list">
-        {sugg.data?.vendors.map((v) => (
-          <option key={v.vendor} value={v.vendor} />
-        ))}
-      </datalist>
-      <button className="btn small primary" disabled={!value.trim()}>
-        Set
-      </button>
-      <button type="button" className="btn small" onClick={onCancel}>
-        Cancel
-      </button>
-    </form>
+    </>
   );
 }
