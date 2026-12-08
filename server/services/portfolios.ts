@@ -2,7 +2,7 @@
  * Portfolios and who belongs to them (docs/plans/portfolios.md): picking the request's portfolio and role, the
  * members screen (portfolio admins), and the server-wide screens (instance admin: every portfolio and login).
  */
-import { and, asc, count, eq, gte, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import {
@@ -275,20 +275,25 @@ function dropMembership(db: DB, actor: Actor, userId: number, left: boolean) {
   const before = membership(db, userId);
   if (before.role === "admin") assertAnotherAdmin(db, userId);
   const pid = currentPortfolioId(db);
-  // One timestamp for the keys and the audit entry, so an undo brings back exactly the keys this removal stopped.
   const removedAt = new Date().toISOString();
   tx(db, () => {
     db.delete(memberships)
       .where(and(eq(memberships.userId, userId), eq(memberships.portfolioId, pid)))
       .run();
-    db.update(apiKeys)
-      .set({ revokedAt: removedAt })
+    // The audit entry lists the keys this removal stopped (by id: a timestamp can match a key revoked on purpose in
+    // the same millisecond), so an undo brings back exactly those.
+    const stopped = db
+      .select({ id: apiKeys.id })
+      .from(apiKeys)
       .where(and(eq(apiKeys.userId, userId), eq(apiKeys.portfolioId, pid), isNull(apiKeys.revokedAt)))
-      .run();
+      .all()
+      .map((k) => k.id);
+    if (stopped.length) db.update(apiKeys).set({ revokedAt: removedAt }).where(inArray(apiKeys.id, stopped)).run();
     audit(db, actor, "delete", "membership", userId, {
       email: before.email,
       role: before.role,
       removed_at: removedAt,
+      revoked_keys: stopped,
       ...(left ? { left } : {}),
     });
   });
@@ -310,7 +315,10 @@ export function restoreMember(db: DB, actor: Actor, userId: number) {
     .orderBy(sql`${auditLog.id} desc`)
     .limit(1)
     .get();
-  const was = last?.changes as { role?: Role; removed_at?: string; left?: boolean } | null | undefined;
+  const was = last?.changes as
+    | { role?: Role; removed_at?: string; revoked_keys?: number[]; left?: boolean }
+    | null
+    | undefined;
   if (last?.action !== "delete" || !was?.role || was.left)
     throw badRequest("There's no removal to undo for this person");
   const user = db
@@ -321,10 +329,16 @@ export function restoreMember(db: DB, actor: Actor, userId: number) {
   if (!user) throw notFound("Login");
   tx(db, () => {
     db.insert(memberships).values({ userId, portfolioId: pid, role: was.role! }).run();
-    if (was.removed_at)
+    // Entries written before key ids were recorded fall back to matching the removal's timestamp.
+    const keys = was.revoked_keys
+      ? inArray(apiKeys.id, was.revoked_keys)
+      : was.removed_at
+        ? eq(apiKeys.revokedAt, was.removed_at)
+        : undefined;
+    if (keys)
       db.update(apiKeys)
         .set({ revokedAt: null })
-        .where(and(eq(apiKeys.userId, userId), eq(apiKeys.portfolioId, pid), eq(apiKeys.revokedAt, was.removed_at)))
+        .where(and(eq(apiKeys.userId, userId), eq(apiKeys.portfolioId, pid), keys))
         .run();
     audit(db, actor, "create", "membership", userId, { email: user.email, role: was.role, restored: true });
   });

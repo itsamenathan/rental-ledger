@@ -8,7 +8,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq } from "drizzle-orm";
-import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "rental-portfolios-"));
 
@@ -757,12 +757,16 @@ describe("roles, the server's administrator and invites", () => {
     const self: Actor = { user: auth.getUser(db, u.id), apiKeyId: null, canWrite: true, via: "cli" };
     const live = inPortfolio(1, () => auth.createApiKey(db, self, { name: "live", scope: "read" }));
     const off = inPortfolio(1, () => auth.createApiKey(db, self, { name: "off", scope: "read" }));
+    // Same millisecond for the earlier revoke and the removal: undo must go by key, not by timestamp.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date());
     inPortfolio(1, () => auth.revokeApiKey(db, self, off.id));
     const revokedAt = (id: number) =>
       db.select().from(schema.apiKeys).where(eq(schema.apiKeys.id, id)).get()!.revokedAt;
     const offAt = revokedAt(off.id);
 
     expect((await call("DELETE", `/api/users/${u.id}`)).status).toBe(200);
+    vi.useRealTimers();
     expect(revokedAt(live.id)).not.toBeNull();
     expect((await call("POST", `/api/users/${u.id}/restore`)).status).toBe(200);
     const m = db
