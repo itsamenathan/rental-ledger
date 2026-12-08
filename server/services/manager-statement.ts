@@ -561,6 +561,7 @@ interface LedgerRow {
   categoryId: number;
   subcategory: string;
   description: string;
+  reference: string;
 }
 
 export interface IncomeRowView extends Reservation {
@@ -669,6 +670,10 @@ function defaultManagerSubcategory(db: DB, propertyId: number): string {
   return row?.sub ?? "";
 }
 
+/** What `applyMonth` writes as the reference / description of an entry it creates from an invoice line. */
+const createdReference = (invoiceNumber: string | undefined) => (invoiceNumber ? `Invoice ${invoiceNumber}` : "");
+const createdDescription = (l: { description?: string; item: string }) => l.description || l.item;
+
 function ledgerRows(db: DB, propertyId: number, kind: "income" | "expense", from: string, to: string): LedgerRow[] {
   return db
     .select({
@@ -678,6 +683,7 @@ function ledgerRows(db: DB, propertyId: number, kind: "income" | "expense", from
       categoryId: transactions.categoryId,
       subcategory: transactions.subcategory,
       description: transactions.description,
+      reference: transactions.reference,
     })
     .from(transactions)
     .innerJoin(categories, eq(categories.id, transactions.categoryId))
@@ -1029,16 +1035,25 @@ function analyze(db: DB, input: PreviewInput, ctx?: ManagerContext): Analysis {
     const used = new Set<number>();
     const suggested = flat.map((f) => suggestCategory(f.l.item, history, categoryByName));
     const matchOf = new Map<number, LedgerRow>();
+    // Own pass: an entry this page created from the line (`apply` writes the invoice number as its reference and the
+    // line's text as its description), whatever category it was given afterwards.
     // Strict pass: same amount and category. Loose pass: same amount on this manager's rows (category may differ);
     // without a manager subcategory there is nothing to tell their rows from any other purchase, so skip it.
-    for (const strict of subcategory ? [true, false] : [true]) {
+    for (const pass of ["own", "strict", ...(subcategory ? ["loose"] : [])] as const) {
       flat.forEach((f, n) => {
         if (matchOf.has(n)) return;
+        const own = createdReference(f.inv.number);
         const hit = pool.find(
           (p) =>
             !used.has(p.id) &&
             p.amountCents === -cents(f.l.amount) &&
-            (strict ? suggested[n] != null && p.categoryId === suggested[n]!.id : p.subcategory === subcategory),
+            (pass === "own"
+              ? own
+                ? p.reference === own
+                : p.reference === "" && p.description === createdDescription(f.l)
+              : pass === "strict"
+                ? suggested[n] != null && p.categoryId === suggested[n]!.id
+                : p.subcategory === subcategory),
         );
         if (hit) {
           used.add(hit.id);
@@ -1425,8 +1440,8 @@ export function applyManagerMonth(db: DB, actor: Actor, raw: unknown) {
           category: typeof category === "number" ? undefined : category,
           category_id: typeof category === "number" ? category : undefined,
           subcategory: a.subcategory,
-          description: o?.description ?? (l.description || l.item),
-          reference: l.invoice ? `Invoice ${l.invoice}` : "",
+          description: o?.description ?? createdDescription(l),
+          reference: createdReference(l.invoice),
         },
         { source: "manager-statement" },
       );
