@@ -24,6 +24,7 @@ import { RESERVED_PROPERTY_SLUGS, slugProblem, uniqueSlug } from "../slugs.ts";
 import { PROPERTY_TYPES } from "../worksheet.ts";
 import {
   attachments,
+  auditLog,
   categories,
   properties,
   subcategories as subcategoriesTable,
@@ -594,6 +595,7 @@ export const transactionQuery = z.object({
     )
     .optional()
     .describe('Only these entries ("12,15,40" or an array)'),
+  import_audit_id: z.coerce.number().int().positive().optional(),
   category: z.union([z.coerce.number().int(), z.string()]).optional(),
   kind: z.enum(["income", "expense"]).optional(),
   allocation: z.enum(["direct", "indirect", "none"]).optional(),
@@ -671,6 +673,17 @@ function transactionFilters(db: DB, q: TransactionQuery): SQL | undefined {
   if (q.to) where.push(lte(t.date, q.to));
   if (q.property_id) where.push(eq(t.propertyId, q.property_id));
   if (q.ids) where.push(q.ids.length ? inArray(t.id, q.ids) : sql`0`);
+  if (q.import_audit_id != null) {
+    where.push(sql`${t.id} in (
+      select cast(case when ${auditLog.action} = 'bulk_create' then entry.value else entry.key end as integer)
+      from ${auditLog},
+        json_each(${auditLog.changes}, case when ${auditLog.action} = 'bulk_create' then '$.ids' else '$.links' end) as entry
+      where ${auditLog.id} = ${q.import_audit_id}
+        and ${auditLog.portfolioId} = ${currentPortfolioId(db)}
+        and ${auditLog.entity} = 'transaction'
+        and ${auditLog.action} in ('bulk_create', 'stripe_import', 'airbnb_import')
+    )`);
+  }
   if (q.category != null && q.category !== "") where.push(eq(t.categoryId, resolveCategory(db, q.category).id));
   if (q.kind) where.push(eq(categories.kind, q.kind));
   if (q.allocation === "none") where.push(isNull(t.allocation));

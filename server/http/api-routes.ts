@@ -1,3 +1,4 @@
+import { ACTIVITY_PERIODS } from "../activity-period.ts";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { getDb } from "../db.ts";
@@ -29,7 +30,7 @@ import { transactionsCsv } from "../services/csv.ts";
 import * as csvImport from "../services/csv-import.ts";
 import * as airbnbImport from "../services/airbnb-import.ts";
 import * as stripeImport from "../services/stripe-import.ts";
-import { listAudit, listServerAudit } from "../services/audit.ts";
+import { auditFilterOptions, auditFilters, listAudit, listServerAudit, serverActivity } from "../services/audit.ts";
 import * as portfolios from "../services/portfolios.ts";
 import * as invites from "../services/invites.ts";
 import { actorOf, requireAuth, type Env } from "./middleware.ts";
@@ -585,6 +586,7 @@ function csvResponse(c: Context, csv: string, filename: string) {
 // ---------------- audit ----------------
 
 const auditQuery = z.object({
+  ...auditFilters,
   entity: z.string().optional(),
   entity_id: z.coerce.number().int().optional(),
   limit: z.coerce.number().int().min(1).max(1000).default(100),
@@ -595,6 +597,7 @@ api.get("/audit", (c) => {
   const db = getDb();
   return c.json(annotate(db, listAudit(db, auditQuery.parse(c.req.query()))));
 });
+api.get("/audit/filters", (c) => c.json(auditFilterOptions(getDb())));
 api.post("/audit/:id/undo", (c) => c.json(undoAudit(getDb(), actorOf(c), id(c))));
 
 // ---------------- API keys & users ----------------
@@ -658,10 +661,21 @@ api.get("/admin/users", (c) => c.json(portfolios.listLogins(getDb(), actorOf(c))
 api.post("/admin/users", async (c) =>
   c.json(await portfolios.createLogin(getDb(), browserOnly(c), await body(c)), 201),
 );
+const activityPeriod = z.enum(ACTIVITY_PERIODS).optional();
+api.get("/admin/activity", (c) =>
+  c.json(serverActivity(getDb(), actorOf(c), new Date(), activityPeriod.parse(c.req.query("period"))), 200, {
+    "Cache-Control": "no-store",
+  }),
+);
 /** The server's own activity: backups, logins, portfolios (not what's in any portfolio). */
 api.get("/admin/audit", (c) =>
   c.json(
-    listServerAudit(getDb(), actorOf(c), auditQuery.parse(c.req.query())).map((r) => ({
+    listServerAudit(
+      getDb(),
+      actorOf(c),
+      auditQuery.parse(c.req.query()),
+      activityPeriod.parse(c.req.query("period")),
+    ).map((r) => ({
       ...r,
       undo: null,
       undone: false,

@@ -25,7 +25,7 @@ import * as stateTax from "../services/state-tax.ts";
 import * as csvImport from "../services/csv-import.ts";
 import * as airbnbImport from "../services/airbnb-import.ts";
 import * as stripeImport from "../services/stripe-import.ts";
-import { listAudit } from "../services/audit.ts";
+import { auditFilters, listAudit } from "../services/audit.ts";
 import { currentPortfolio } from "../services/portfolios.ts";
 import type { Env } from "./middleware.ts";
 
@@ -258,6 +258,7 @@ export function buildMcpServer(actor: Actor) {
           .string()
           .optional()
           .describe('Amount search, sign ignored: "69.95", "70" (70.00–70.99), "50-100", ">500", "<20", "~70" (±10%)'),
+        import_audit_id: z.number().int().positive().optional(),
         min_amount: z.number().optional(),
         max_amount: z.number().optional(),
         sort: z.enum(["date_desc", "date_asc", "amount_desc", "amount_asc", "updated_desc"]).optional(),
@@ -1258,13 +1259,17 @@ export function buildMcpServer(actor: Actor) {
     {
       description:
         "Audit log of recent changes (who, via web/api/mcp, what changed). Entries with an `undo` description can be reversed with undo_change.",
-      inputSchema: { limit: z.number().int().max(200).default(30), transaction_id: z.number().int().optional() },
+      inputSchema: {
+        ...auditFilters,
+        limit: z.number().int().max(200).default(30),
+        transaction_id: z.number().int().optional(),
+      },
       annotations: ro,
     },
-    wrap(({ limit, transaction_id }) =>
+    wrap(({ transaction_id, ...filters }) =>
       annotate(
         db,
-        listAudit(db, { limit, entity: transaction_id ? "transaction" : undefined, entity_id: transaction_id }),
+        listAudit(db, { ...filters, entity: transaction_id ? "transaction" : undefined, entity_id: transaction_id }),
       ).map(({ user_id: _u, api_key_id: _k, user_email, api_key_name, ...r }) => ({
         ...r,
         user: user_email,

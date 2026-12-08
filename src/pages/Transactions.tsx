@@ -13,6 +13,7 @@ const PAGE = 100;
 /** Every filter the page sends to the API, so links from other pages (To do, Reports, Files…) keep working. */
 const FILTER_KEYS = [
   "year",
+  "import_audit_id",
   "month",
   "category",
   "kind",
@@ -221,6 +222,13 @@ export default function Transactions() {
           <SelectToggle sel={sel} />
         </div>
 
+        {filters.import_audit_id && (
+          <div className="chips">
+            <button className="chip on" onClick={() => set("import_audit_id", "")} aria-label="Remove import filter">
+              Imported transactions ✕
+            </button>
+          </div>
+        )}
         <div className="tx-tools">
           <input
             type="search"

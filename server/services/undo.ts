@@ -362,6 +362,19 @@ function plan(r: Row): Plan | null {
   return null;
 }
 
+function auditTransactionId(row: { entity: string; entity_id: number | null; changes: unknown }) {
+  const changes = (row.changes ?? {}) as Changes;
+  let id: unknown;
+  if (row.entity === "transaction") {
+    id = row.entity_id ?? (Array.isArray(changes.ids) && changes.ids.length === 1 ? changes.ids[0] : null);
+  } else if (row.entity === "attachment") {
+    id = Array.isArray(changes.transaction_id) ? changes.transaction_id[1] : changes.transaction_id;
+  } else if (row.entity === "audit" && changes.entity === "transaction") {
+    id = changes.entity_id;
+  }
+  return typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
 /** For the audit log screen: what undo would do, and whether it already happened. */
 export function annotate<
   T extends { id: number; action: string; entity: string; entity_id: number | null; changes: unknown },
@@ -380,9 +393,27 @@ export function annotate<
       .all()
       .map((r) => r.target),
   );
-  return rows.map((r) => {
+  const targetIds = rows.map(auditTransactionId);
+  const candidates = [...new Set(targetIds.filter((id) => id != null))];
+  const live = new Set(
+    candidates.length
+      ? db
+          .select({ id: transactions.id })
+          .from(transactions)
+          .where(and(ledger.txInPortfolio(db), isNull(transactions.deletedAt), inArray(transactions.id, candidates)))
+          .all()
+          .map((row) => row.id)
+      : [],
+  );
+  return rows.map((r, i) => {
     const p = plan({ ...r, entityId: r.entity_id } as unknown as Row);
-    return { ...r, undo: p ? p.describe : null, undone: undone.has(r.id) };
+    const id = targetIds[i];
+    return {
+      ...r,
+      undo: p ? p.describe : null,
+      undone: undone.has(r.id),
+      transaction_id: id != null && live.has(id) ? id : null,
+    };
   });
 }
 
