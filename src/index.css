@@ -3879,6 +3879,17 @@ dialog.viewer[open] {
   margin: 0;
   padding: 0.5rem 1.2rem 0.8rem;
 }
+.ms-apply {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.75rem 1.2rem;
+}
+.ms-apply.tx-bulk {
+  padding: 0.6rem 1.2rem;
+}
 .ms-more:not([open]) > summary {
   color: var(--text-2);
 }

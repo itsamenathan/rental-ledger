@@ -240,7 +240,8 @@ const HELP_SECTIONS: Section[] = [
           </li>
           <li>
             <strong>Invoice lines</strong> missing from the ledger can be added in one step, with the subcategory your
-            earlier entries used.
+            earlier entries used. Tick what to add in the Payouts and Invoice lists; the "Add" bar sits right under them
+            and follows you down the page.
           </li>
           <li>
             <strong>Warnings</strong> point out differences (a payout that doesn't match, a charge billed again). "Mark

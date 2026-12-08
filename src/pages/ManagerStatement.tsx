@@ -442,6 +442,13 @@ function MonthView({ month }: { month: string }) {
   };
 
   const income = p?.income ?? [];
+  const barShown = canWrite && incomeSel.size + lineSel.size > 0;
+  // the toasts move up while the bar is stuck to the bottom, so an Undo never hides under it
+  useEffect(() => {
+    if (!barShown) return;
+    document.documentElement.classList.add("has-bulk-bar");
+    return () => document.documentElement.classList.remove("has-bulk-bar");
+  }, [barShown]);
   const recorded = income.filter((i) => i.status !== "missing");
   const lines = p?.lines ?? [];
   const linesDone = lines.filter((l) => l.status === "exists");
@@ -526,12 +533,10 @@ function MonthView({ month }: { month: string }) {
                   .filter(Boolean)
                   .join(" · ")}
               </p>
+              {canWrite && missingCount > 0 && (
+                <p className="small">Tick what to add in the lists below, then use the bar under them.</p>
+              )}
             </div>
-            {canWrite && (
-              <button className="btn primary" disabled={busy} onClick={() => void apply()}>
-                {toAdd ? `Add ${plural(toAdd, "entry", "entries")}` : attach ? "Attach files to entries" : "Save"}
-              </button>
-            )}
           </section>
 
           {done && (
@@ -765,6 +770,35 @@ function MonthView({ month }: { month: string }) {
                 </p>
               )}
             </details>
+          )}
+
+          {canWrite && (
+            <div
+              className={`ms-apply ${toAdd ? "bulk-bar tx-bulk" : "card"}`}
+              role="region"
+              aria-label="Add to the ledger"
+            >
+              <span className="ms-apply-note">
+                {toAdd ? (
+                  <strong>
+                    {[
+                      incomeSel.size ? plural(incomeSel.size, "payout") : "",
+                      lineSel.size ? plural(lineSel.size, "invoice line") : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" and ")}{" "}
+                    to add
+                  </strong>
+                ) : missingCount ? (
+                  <span className="muted">Nothing ticked to add.</span>
+                ) : (
+                  <span className="muted">{attach ? "Link the files to their entries." : "Nothing to add."}</span>
+                )}
+              </span>
+              <button className="btn primary" disabled={busy} onClick={() => void apply()}>
+                {toAdd ? `Add ${plural(toAdd, "entry", "entries")}` : attach ? "Attach files to entries" : "Save"}
+              </button>
+            </div>
           )}
 
           <details className="card ms-block ms-more">

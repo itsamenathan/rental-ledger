@@ -186,6 +186,30 @@ describe("reconcile + apply", () => {
     expect(ledger.listTransactions(db, { month: "2026-10" }).total).toBe(1 + 1 + 6); // the history row is in September
   });
 
+  it("recognises a line it created under a category the user chose, even with no manager subcategory", () => {
+    const { db, actor } = setup(); // no history: no manager subcategory, so only same-category matches would work
+    const input = { invoice_text: INVOICE_TEXT, month: "2026-10" };
+    const before = ms.previewManagerMonth(db, input);
+    expect(before.subcategory).toBe("");
+    const line = before.lines.find((l) => l.item === "Minut")!;
+    expect(line.category).toBe("Services"); // suggested one; the person picks another
+    const res = ms.applyManagerMonth(db, actor, {
+      ...input,
+      create_lines: [line.key],
+      overrides: { [line.key]: { category: "Utilities" } },
+    });
+    expect(res.created_expenses).toHaveLength(1);
+    const after = ms.previewManagerMonth(db, input);
+    expect(after.lines.find((l) => l.key === line.key)).toMatchObject({
+      status: "exists",
+      transaction_id: res.created_expenses[0],
+    });
+    expect(after.summary.lines_missing).toBe(before.summary.lines_missing - 1);
+    // and a second apply doesn't add it again
+    const again = ms.applyManagerMonth(db, actor, { ...input, create_lines: [line.key] });
+    expect(again.created_expenses).toEqual([]);
+  });
+
   it("matches existing lines loosely when the ledger used a different category, and never overwrites a description", () => {
     const { db, actor } = setup({ history: true });
     const mgmt = ledger.createTransaction(db, null, {
