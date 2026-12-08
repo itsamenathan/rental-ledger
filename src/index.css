@@ -1124,6 +1124,8 @@ tr.dirty td {
   .striped .file-list > li:nth-child(even),
   .striped .bill-list > li:nth-child(even),
   .striped .plain-list > li:nth-child(even),
+  .striped .server-activity-day li:nth-child(even),
+  .striped .change-history-row:nth-child(even),
   .striped .data-table > tbody > tr:nth-child(even)
 ) {
   background: var(--stripe);
@@ -6252,4 +6254,375 @@ table.conflict thead th {
 }
 .ui-gallery .data-table td:first-child {
   color: var(--text-2);
+}
+
+/* Settings → Server activity */
+.server-activity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+.server-activity-head {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.server-activity-head h2 {
+  margin-bottom: 0;
+}
+.server-activity-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 1rem 0 0;
+}
+.server-activity-stats > div {
+  display: flex;
+  flex-direction: column;
+  padding-inline: clamp(0.5rem, 2vw, 1rem);
+}
+.server-activity-stats > div:first-child {
+  padding-inline-start: 0;
+}
+.server-activity-stats > div + div {
+  border-inline-start: 1px solid var(--border);
+}
+.server-activity-stats dt {
+  font-size: var(--text-sm);
+}
+.server-activity-stats dd {
+  margin: 0;
+  font-size: var(--text-xs);
+}
+.server-activity-stats dd:first-of-type {
+  order: -1;
+  color: var(--accent);
+  font-size: clamp(1.4rem, 4vw, 2.1rem);
+  font-weight: 700;
+}
+.server-activity-day {
+  margin-top: 0.75rem;
+}
+.server-activity-day h3 {
+  margin: 0;
+  padding: 0.3rem 0.6rem;
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-size: var(--text-sm);
+}
+.server-activity-day ul,
+.server-activity-chart {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.server-activity-day li {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) minmax(0, 2fr);
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.45rem 0.6rem;
+  overflow-wrap: anywhere;
+}
+.server-activity-day li + li {
+  border-top: 1px solid var(--border);
+}
+.server-activity-icon {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.server-activity-more {
+  margin-top: 0.75rem;
+}
+.server-activity-chart {
+  display: grid;
+  gap: clamp(0.2rem, 1vw, 0.65rem);
+  margin-top: 0.75rem;
+  text-align: center;
+  font-size: var(--text-xs);
+}
+.server-activity-column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 8rem;
+  padding-top: 1.25rem;
+  box-sizing: content-box;
+  border-bottom: 1px solid var(--border);
+}
+.server-activity-bar {
+  position: relative;
+  flex: none;
+  width: 75%;
+  max-width: 4rem;
+  background: var(--accent);
+  border-radius: 4px 4px 0 0;
+}
+
+.server-activity-bar span {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.server-activity-breakdown {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+.server-activity-breakdown li {
+  display: grid;
+  grid-template-columns: minmax(7rem, 10rem) minmax(0, 1fr) minmax(3ch, auto);
+  align-items: center;
+  gap: 0.65rem;
+}
+.server-activity-breakdown strong {
+  text-align: end;
+}
+.server-activity-track {
+  height: 0.65rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+.server-activity-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+.server-activity-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.server-activity-chart time {
+  display: block;
+  line-height: 1.15;
+  margin-top: 0.25rem;
+}
+
+/* Settings → Change history */
+.change-history-head {
+  align-items: center;
+  flex-wrap: wrap;
+}
+.change-history-head h2 {
+  margin-bottom: 0;
+  scroll-margin-block-start: 1rem;
+}
+.change-history-day {
+  margin-top: 1rem;
+}
+.change-history-day h3 {
+  margin: 0;
+  padding: 0.4rem 0.65rem;
+  border-radius: 6px;
+  background: var(--surface-2);
+  font-size: var(--text-sm);
+}
+.change-history-day ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.change-history-row {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 0.75rem 0.65rem;
+  overflow-wrap: anywhere;
+}
+.change-history-row + .change-history-row {
+  border-top: 1px solid var(--border);
+}
+.change-history-action {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.change-history-action button {
+  flex: none;
+}
+.change-history-undone {
+  flex: none;
+  padding: 0.15rem 0.45rem;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+.change-history-author,
+.change-history-summary {
+  margin: 0.15rem 0 0;
+}
+.change-history-summary {
+  color: var(--text-2);
+}
+.change-history-fields {
+  margin: 0.45rem 0 0;
+  padding: 0.4rem 0.6rem;
+  border-inline-start: 2px solid var(--border);
+}
+.change-history-fields > div {
+  display: grid;
+  grid-template-columns: minmax(6.5rem, 1fr) minmax(0, 3fr);
+  gap: 0.5rem;
+}
+.change-history-fields > div + div {
+  margin-top: 0.25rem;
+}
+.change-history-fields dt {
+  color: var(--text-2);
+}
+.change-history-fields dd {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  margin: 0;
+  min-width: 0;
+}
+.change-history-fields dd span {
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .change-history-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.2rem;
+  }
+  .change-history-fields > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}
+
+.change-history-transaction {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin-top: 0.45rem;
+  padding: 0.4rem 0.6rem;
+  border-inline-start: 2px solid var(--border);
+}
+.change-history-amount {
+  flex: none;
+  text-align: end;
+}
+.change-history-amount time {
+  display: block;
+}
+.change-history-link {
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+}
+
+.change-history-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  align-items: end;
+  gap: 0.65rem;
+  margin: 0.9rem 0;
+}
+.change-history-filters > label {
+  min-width: 0;
+  margin: 0;
+}
+.change-history-filters > label select {
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .change-history-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .change-history-filters > .date-range-field {
+    grid-column: 1 / -1;
+  }
+}
+.change-history-filter-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.server-activity-filter {
+  margin-top: 0.6rem;
+}
+
+.date-range-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 550;
+}
+.date-range-field > .btn {
+  justify-content: flex-start;
+  color: var(--text);
+  font-weight: 400;
+  text-align: start;
+  white-space: normal;
+}
+.date-range-field .modal {
+  color: var(--text);
+  font-weight: 400;
+}
+.date-range-instructions {
+  margin-top: 0;
+}
+.date-range-month {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.date-range-calendar {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 0;
+  margin: 0.4rem 0 1rem;
+  text-align: center;
+}
+.date-range-calendar th {
+  padding-block: 0.25rem;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.date-range-calendar td {
+  padding: 0;
+}
+.date-range-calendar button {
+  display: block;
+  width: 100%;
+  min-height: 2.5rem;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+.date-range-calendar button:hover {
+  border-color: var(--accent);
+}
+.date-range-calendar button[aria-current="date"] {
+  font-weight: 700;
+}
+.date-range-calendar .in-range {
+  background: var(--accent-soft);
+}
+.date-range-calendar .range-endpoint {
+  background: var(--accent);
+  color: var(--on-accent);
 }

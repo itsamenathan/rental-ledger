@@ -1,13 +1,20 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import type { auditFilterOptions } from "../../server/services/audit.ts";
+import type { ActivityPeriod } from "../../server/activity-period.ts";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { apiUrl, BASENAME } from "../portfolio.ts";
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 import HelpLink from "../components/HelpLink.tsx";
-import { api, type Property, type UserSettings } from "../api.ts";
+import DateRangePicker from "../components/DateRangePicker.tsx";
+import { api, qs, type Property, type UserSettings } from "../api.ts";
+import { fmtDate, money } from "../format.ts";
+import { txParts } from "../month-view.ts";
+import TxEditModal from "../components/TxEditModal.tsx";
 import { useApi, useProperty, useSession, useToast, useConfirm } from "../hooks.ts";
 import { Modal } from "../lib.tsx";
 import CategorySettings from "./CategorySettings.tsx";
+import ServerActivity from "./ServerActivity.tsx";
 import { PropertyCalendars } from "../components/CalendarFeeds.tsx";
-import { propertySettingsPath } from "../scope.ts";
+import { propertySettingsPath, scopePath } from "../scope.ts";
 import { slugTyping } from "../../server/slugs.ts";
 import { PROPERTY_TYPES } from "../../server/worksheet.ts";
 import {
@@ -112,7 +119,10 @@ export default function Settings() {
             <Route path="server/portfolios" element={server(<ServerPortfolios />)} />
             <Route path="server/logins" element={server(<ServerLogins />)} />
             <Route path="server/backup" element={server(<Backup />)} />
-            <Route path="server/activity" element={server(<AuditLog server />)} />
+            <Route
+              path="server/activity"
+              element={server(<ServerActivity events={(period) => <AuditLog key={period} server period={period} />} />)}
+            />
             {/* earlier addresses */}
             <Route path="users" element={<Navigate to="../people" replace />} />
             <Route path="server" element={<Navigate to="../server/portfolios" replace />} />
@@ -792,6 +802,7 @@ interface AuditRow {
   action: string;
   entity: string;
   entity_id: number | null;
+  transaction_id?: number | null;
   changes: unknown;
   user_email: string | null;
   api_key_name: string | null;
@@ -818,6 +829,8 @@ const VERB: Record<string, string> = {
   change_password: "Changed password",
   sync: "Synced",
   import: "Imported",
+  stripe_import: "Imported Stripe fees",
+  airbnb_import: "Imported Airbnb fees",
 };
 const NOUN: Record<string, string> = {
   transaction: "transaction",
@@ -881,11 +894,28 @@ function describeAccess(r: AuditRow): string | null {
 function describe(r: AuditRow) {
   const access = describeAccess(r);
   if (access) return access;
-  const verb = VERB[r.action] ?? r.action;
+  if (r.entity === "transaction" && r.action === "stripe_import") return "Imported Stripe fees";
+  if (r.entity === "transaction" && r.action === "airbnb_import") return "Imported Airbnb fees";
+  const verb = VERB[r.action] ?? r.action.replace(/_/g, " ").replace(/^./, (first) => first.toUpperCase());
   if (r.action === "login" || r.action === "logout" || r.action === "change_password") return verb;
   const noun = (NOUN[r.entity] ?? r.entity.replace(/_/g, " ")) + (r.action === "bulk_create" ? "s" : "");
   const ref = r.entity_id && r.entity !== "subcategory" && r.entity !== "audit" ? ` #${r.entity_id}` : "";
   return `${verb} ${noun}${r.action === "undo" ? ` #${r.entity_id}` : ref}`;
+}
+
+function auditFields(r: AuditRow) {
+  if (r.action !== "update") return null;
+  const changes = (r.changes ?? {}) as Record<string, unknown>;
+  const fields = Object.entries(changes);
+  if (!fields.every(([, value]) => Array.isArray(value) && value.length === 2)) return null;
+  return (
+    (fields as [string, [unknown, unknown]][])
+      // Older changes also logged these display fields alongside category_id.
+      .filter(
+        ([key]) => !["category", "kind", "schedule_e_line", "property"].includes(key) || !("category_id" in changes),
+      )
+      .map(([key, [before, after]]) => [key.replace(/_/g, " "), show(before), show(after)] as const)
+  );
 }
 
 function details(r: AuditRow) {
@@ -894,15 +924,8 @@ function details(r: AuditRow) {
   if (r.entity === "membership" && Array.isArray(c.role)) return `${show(c.role[0])} → ${show(c.role[1])}`;
   if (r.entity === "invite" || r.entity === "membership") return c.note ? show(c.note) : "";
   if (r.entity === "download") return `${show(c.transactions)} transactions, ${show(c.receipts)} receipts`;
-  // field diffs look like { field: [before, after] }
-  if (r.action === "update" && Object.values(c).every((v) => Array.isArray(v) && v.length === 2))
-    return (
-      Object.entries(c as Record<string, [unknown, unknown]>)
-        // schedule_e_line is no longer recorded, but older history entries have it
-        .filter(([k]) => !["category", "kind", "schedule_e_line", "property"].includes(k) || !("category_id" in c))
-        .map(([k, [a, b]]) => `${k.replace(/_/g, " ")}: ${show(a)} → ${show(b)}`)
-        .join(" · ")
-    );
+  const fields = auditFields(r);
+  if (fields) return fields.map(([field, from, to]) => `${field}: ${from} → ${to}`).join(" · ");
   if (r.entity === "transaction" && "amount" in c)
     return [c.date, c.category, c.subcategory || c.vendor, show(c.amount)].filter(Boolean).join(" · ");
   if (r.entity === "subcategory" && r.action === "rename")
@@ -926,87 +949,432 @@ function details(r: AuditRow) {
   return text.length > 160 ? text.slice(0, 157) + "…" : text;
 }
 
-/** Settings → Audit log: every change, who made it, and a one-click undo where possible. */
-/** This portfolio's audit log, or (`server`) the server's own activity: backups, logins, portfolios. */
-function AuditLog({ server = false }: { server?: boolean }) {
-  const { canWrite: writable } = useSession();
-  const canWrite = writable && !server;
+function transactionSnapshot(row: AuditRow) {
+  const changes = (row.changes ?? {}) as Record<string, unknown>;
+  if (row.entity !== "transaction" || typeof changes.amount !== "number") return null;
+  const field = (name: string) => (typeof changes[name] === "string" ? changes[name] : "");
+  const category = field("category");
+  const { main, rest, hasName } = txParts({
+    category,
+    vendor: field("vendor"),
+    subcategory: field("subcategory"),
+    description: field("description"),
+  });
+  return {
+    name: main,
+    context: [...rest, hasName ? category : ""].filter(Boolean).join(" · "),
+    date: field("date"),
+    amount: changes.amount,
+  };
+}
+
+function hasImportTransactions(row: AuditRow) {
+  if (row.entity !== "transaction") return false;
+  const changes = (row.changes ?? {}) as Record<string, unknown>;
+  if (row.action === "bulk_create") return Array.isArray(changes.ids) && changes.ids.length > 0;
+  return (
+    ["stripe_import", "airbnb_import"].includes(row.action) &&
+    changes.links != null &&
+    typeof changes.links === "object" &&
+    Object.keys(changes.links).length > 0
+  );
+}
+
+function payoutAuditSummary(row: AuditRow) {
+  if (row.entity !== "transaction" || !["stripe_import", "airbnb_import"].includes(row.action)) return "";
+  const changes = (row.changes ?? {}) as Record<string, unknown>;
+  if (!Array.isArray(changes.payouts)) return "";
+  const count = changes.payouts.length;
+  return [
+    `${count} ${count === 1 ? "payout" : "payouts"}`,
+    typeof changes.fees === "number" ? `${money(changes.fees)} in fees` : "",
+    typeof changes.category === "string" ? changes.category : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+const auditDay = new Intl.DateTimeFormat(undefined, { dateStyle: "full" });
+const auditTime = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
+const auditSources: Record<string, string> = { web: "Web", api: "API", mcp: "Agent", cli: "Command line" };
+
+function ChangeHistoryRows({
+  rows,
+  canWrite,
+  undoing,
+  undo,
+  openTransaction,
+}: {
+  rows: AuditRow[];
+  canWrite: boolean;
+  undoing: number | null;
+  undo: (row: AuditRow) => void;
+  openTransaction: (id: number) => void;
+}) {
+  const days = new Map<string, AuditRow[]>();
+  for (const row of rows) {
+    const day = auditDay.format(new Date(row.at));
+    const group = days.get(day);
+    if (group) group.push(row);
+    else days.set(day, [row]);
+  }
+
+  return [...days].map(([day, group]) => (
+    <section key={day} className="change-history-day">
+      <h3>{day}</h3>
+      <ul>
+        {group.map((row) => {
+          const action = describe(row);
+          const fields = row.entity === "membership" ? null : auditFields(row);
+          const snapshot = fields ? null : transactionSnapshot(row);
+          const summary = fields || snapshot ? "" : details(row);
+          const transaction = row.transaction_id;
+          const payout = payoutAuditSummary(row);
+          return (
+            <li className="change-history-row" key={row.id}>
+              <time className="muted small" dateTime={row.at}>
+                {auditTime.format(new Date(row.at))}
+              </time>
+              <div className="change-history-entry">
+                <div className="change-history-action">
+                  <strong>
+                    {transaction != null && !snapshot ? (
+                      <button
+                        type="button"
+                        className="link change-history-link"
+                        onClick={() => openTransaction(transaction)}
+                      >
+                        {action}
+                      </button>
+                    ) : (
+                      action
+                    )}
+                  </strong>
+                  {row.undone ? (
+                    <span className="muted small change-history-undone">Undone</span>
+                  ) : (
+                    canWrite &&
+                    row.undo && (
+                      <button
+                        className="btn small"
+                        title={row.undo}
+                        aria-label={`Undo: ${action}`}
+                        disabled={undoing !== null}
+                        onClick={() => undo(row)}
+                      >
+                        {undoing === row.id ? "Undoing…" : "Undo"}
+                      </button>
+                    )
+                  )}
+                </div>
+                <p className="muted small change-history-author">
+                  {row.user_email ?? "System"} · {auditSources[row.via] ?? row.via}
+                  {row.api_key_name && ` (${row.api_key_name})`}
+                </p>
+                {snapshot && (
+                  <div className="change-history-transaction small">
+                    <div>
+                      {transaction != null ? (
+                        <button
+                          type="button"
+                          className="link change-history-link"
+                          onClick={() => openTransaction(transaction)}
+                        >
+                          {snapshot.name || "Open transaction"}
+                        </button>
+                      ) : (
+                        snapshot.name
+                      )}
+                      {snapshot.context && <div className="muted">{snapshot.context}</div>}
+                    </div>
+                    <div className="change-history-amount">
+                      <strong>{money(snapshot.amount)}</strong>
+                      {snapshot.date && (
+                        <time className="muted" dateTime={snapshot.date}>
+                          {fmtDate(snapshot.date)}
+                        </time>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {(payout || summary) && <p className="change-history-summary small">{payout || summary}</p>}
+                {payout && summary && (
+                  <details className="change-history-summary small">
+                    <summary>Import details</summary>
+                    <p>{summary}</p>
+                  </details>
+                )}
+                {hasImportTransactions(row) && (
+                  <Link
+                    className="link small change-history-link"
+                    to={
+                      scopePath("all", "/transactions") +
+                      qs({
+                        year: "all",
+                        import_audit_id: row.id,
+                      })
+                    }
+                  >
+                    View affected transactions
+                  </Link>
+                )}
+                {fields && fields.length > 0 && (
+                  <dl className="change-history-fields small">
+                    {fields.map(([field, before, after]) => (
+                      <div key={field}>
+                        <dt>{field}</dt>
+                        <dd>
+                          <span className="muted">{before}</span>
+                          <span aria-label="changed to">→</span>
+                          <span>{after}</span>
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  ));
+}
+
+const emptyHistoryFilters = { start: "", end: "", by: "", action: "" };
+
+function historyBoundary(value: string, nextDay = false) {
+  if (!value) return "";
+  const date = new Date(`${value}T00:00:00`);
+  if (nextDay) date.setDate(date.getDate() + 1);
+  return date.toISOString();
+}
+
+const AUDIT_PAGE_SIZE = 100;
+
+/** This portfolio's change history or the server's own administration events. */
+function AuditLog({ server = false, period }: { server?: boolean; period?: ActivityPeriod }) {
+  const { canWrite } = useSession();
   const toast = useToast();
   const confirm = useConfirm();
+  const heading = useRef<HTMLHeadingElement>(null);
   const [offset, setOffset] = useState(0);
   const [logins, setLogins] = useState(false);
-  const { data, reload } = useApi<AuditRow[]>(
-    `${server ? "/api/admin/audit" : "audit"}?limit=100&offset=${offset}${logins ? "" : "&hide_logins=true"}`,
-  );
+  const [undoing, setUndoing] = useState<number | null>(null);
+  const [openTransaction, setOpenTransaction] = useState<number | null>(null);
+  const [filters, setFilters] = useState(emptyHistoryFilters);
+  const options = useApi<ReturnType<typeof auditFilterOptions>>(server ? null : "audit/filters");
+  const changeFilter = (key: "by" | "action", value: string) => {
+    setFilters((current) => ({ ...current, [key]: value }));
+    if (key === "action" && (value === "login" || value === "logout")) setLogins(true);
+    setOffset(0);
+  };
+  const path =
+    (server ? "/api/admin/audit" : "audit") +
+    qs({
+      limit: AUDIT_PAGE_SIZE,
+      offset,
+      hide_logins: logins ? undefined : "true",
+      period,
+      from: historyBoundary(filters.start),
+      before: historyBoundary(filters.end, true),
+      by: filters.by,
+      action: filters.action,
+    });
+  const request = useApi<AuditRow[]>(path);
+  const { error, loading, reload } = request;
+  const data = request.dataPath === path ? request.data : null;
   const undo = async (r: AuditRow) => {
     if (!(await confirm({ title: "Undo this change?", message: r.undo ?? "", confirm: "Undo" }))) return;
+    setUndoing(r.id);
     try {
       await api(`audit/${r.id}/undo`, { method: "POST" });
       toast({ text: "Undone", kind: "ok" });
-      void reload();
+      await reload();
     } catch (e) {
       toast({ text: (e as Error).message, kind: "error" });
+    } finally {
+      setUndoing(null);
     }
   };
+  const move = (next: number) => {
+    setOffset(next);
+    heading.current?.focus();
+  };
   return (
-    <section className="card table-card">
-      <div className="section-head card-pad">
-        <p className="muted small">
-          {server
-            ? "Backups and restores, logins being added or changed, and portfolios being created, archived or looked into. Each portfolio keeps its own change history."
-            : "Every change, who made it and from where (web, API or AI agent). Use Undo to reverse one."}
-        </p>
+    <section className={server ? "card table-card" : "card change-history"}>
+      <div className={`section-head ${server ? "card-pad" : "change-history-head"}`}>
+        {server ? (
+          <p className="muted small">
+            Backups and restores, logins being added or changed, and portfolios being created, archived or looked into.
+            Each portfolio keeps its own change history.
+          </p>
+        ) : (
+          <h2 ref={heading} tabIndex={-1}>
+            Change history <HelpLink topic="change-history" />
+          </h2>
+        )}
         <label className="check small">
-          <input type="checkbox" checked={logins} onChange={(e) => setLogins(e.target.checked)} /> Show sign-ins
+          <input
+            type="checkbox"
+            checked={logins}
+            onChange={(e) => {
+              setLogins(e.target.checked);
+              if (!e.target.checked && (filters.action === "login" || filters.action === "logout"))
+                setFilters((current) => ({ ...current, action: "" }));
+              setOffset(0);
+            }}
+          />{" "}
+          Show sign-ins
         </label>
       </div>
-      <table className="data-table audit-table">
-        <thead>
-          <tr>
-            <th>When</th>
-            <th>Who</th>
-            <th>What</th>
-            <th>Details</th>
-            {canWrite && <th />}
-          </tr>
-        </thead>
-        <tbody>
-          {data?.map((r) => (
-            <tr key={r.id} className={r.undone ? "excluded" : ""}>
-              <td className="nowrap">{new Date(r.at).toLocaleString()}</td>
-              <td>
-                {r.user_email ?? "system"}
-                <small className="muted">
-                  {" "}
-                  via {r.via}
-                  {r.api_key_name ? ` (${r.api_key_name})` : ""}
-                </small>
-              </td>
-              <td className="nowrap">{describe(r)}</td>
-              <td className="desc audit-details">{details(r)}</td>
-              {canWrite && (
-                <td className="nowrap">
-                  {r.undone ? (
-                    <span className="muted small">undone</span>
-                  ) : r.undo ? (
-                    <button className="btn small" title={r.undo} onClick={() => void undo(r)}>
-                      Undo
-                    </button>
-                  ) : null}
-                </td>
+      {!server && (
+        <div className="change-history-filters">
+          <DateRangePicker
+            value={{ start: filters.start, end: filters.end }}
+            onChange={(range) => {
+              setFilters((current) => ({ ...current, ...range }));
+              setOffset(0);
+            }}
+          />
+          <label>
+            Person
+            <select
+              aria-label="Person"
+              value={filters.by}
+              disabled={!options.data}
+              onChange={(e) => changeFilter("by", e.target.value)}
+            >
+              <option value="">Anyone</option>
+              {options.data?.people.map(({ id, email, deleted }) => (
+                <option key={id ?? "system"} value={id ?? "system"}>
+                  {email ?? "System"}
+                  {deleted ? " (deleted)" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Action
+            <select
+              aria-label="Action"
+              value={filters.action}
+              disabled={!options.data}
+              onChange={(e) => changeFilter("action", e.target.value)}
+            >
+              <option value="">Any action</option>
+              {options.data?.actions.map((action) => (
+                <option key={action} value={action}>
+                  {VERB[action] ?? action.replace(/_/g, " ").replace(/^./, (first) => first.toUpperCase())}
+                </option>
+              ))}
+            </select>
+          </label>
+          {(Object.values(filters).some(Boolean) || options.error) && (
+            <div className="change-history-filter-actions">
+              {Object.values(filters).some(Boolean) && (
+                <button
+                  className="link small"
+                  onClick={() => {
+                    setFilters(emptyHistoryFilters);
+                    setOffset(0);
+                  }}
+                >
+                  Clear filters
+                </button>
               )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <div className="pager">
-        <button className="btn" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - 100))}>
-          ← Newer
-        </button>
-        <button className="btn" disabled={(data?.length ?? 0) < 100} onClick={() => setOffset(offset + 100)}>
-          Older →
-        </button>
-      </div>
+              {options.error && (
+                <button className="link small" onClick={() => void options.reload()}>
+                  Retry loading people and actions
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {error && (
+        <div className="alert error" role="alert">
+          {error}{" "}
+          <button className="btn small" onClick={() => void reload()}>
+            Retry
+          </button>
+        </div>
+      )}
+      {!data && !error && (
+        <p className="empty" role="status">
+          Loading activity…
+        </p>
+      )}
+      {data?.length === 0 && !loading && !error && (
+        <p className="empty">{server ? "No server events on this page." : "No changes match these filters."}</p>
+      )}
+      {data &&
+        data.length > 0 &&
+        (server ? (
+          <table className="data-table audit-table" aria-busy={loading}>
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>Who</th>
+                <th>What</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.map((r) => (
+                <tr key={r.id}>
+                  <td className="nowrap">{new Date(r.at).toLocaleString()}</td>
+                  <td>
+                    {r.user_email ?? "system"}
+                    <small className="muted">
+                      {" "}
+                      via {r.via}
+                      {r.api_key_name ? ` (${r.api_key_name})` : ""}
+                    </small>
+                  </td>
+                  <td className="nowrap">{describe(r)}</td>
+                  <td className="desc audit-details">{details(r)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <div aria-busy={loading}>
+            <ChangeHistoryRows
+              rows={data}
+              canWrite={canWrite}
+              undoing={undoing}
+              undo={(r) => void undo(r)}
+              openTransaction={setOpenTransaction}
+            />
+          </div>
+        ))}
+      {(offset > 0 || (data?.length ?? 0) >= AUDIT_PAGE_SIZE) && (
+        <nav className="pager" aria-label={server ? "Server event pages" : "Change history pages"}>
+          <button
+            className="btn"
+            disabled={offset === 0 || loading}
+            onClick={() => move(Math.max(0, offset - AUDIT_PAGE_SIZE))}
+          >
+            ← Newer
+          </button>
+          {!server && !!data?.length && (
+            <span className="muted small">
+              {offset + 1}–{offset + data.length}
+            </span>
+          )}
+          <button
+            className="btn"
+            disabled={loading || (data?.length ?? 0) < AUDIT_PAGE_SIZE}
+            onClick={() => move(offset + AUDIT_PAGE_SIZE)}
+          >
+            Older →
+          </button>
+        </nav>
+      )}
+      {openTransaction != null && (
+        <TxEditModal id={openTransaction} onClose={() => setOpenTransaction(null)} onChanged={() => void reload()} />
+      )}
     </section>
   );
 }

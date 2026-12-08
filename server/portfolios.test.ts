@@ -460,6 +460,64 @@ describe("portfolio isolation", () => {
     expect(leaks((await call("GET", "/api/transactions?property=all")).text)).toBe(false);
   });
 
+  it("links audit entries only to live transactions in the current portfolio", async () => {
+    const response = await call("GET", "/api/audit?limit=500");
+    expect(response.status).toBe(200);
+    const rows = JSON.parse(response.text) as { entity: string; entity_id: number; transaction_id: number | null }[];
+    expect(rows).toContainEqual(
+      expect.objectContaining({ entity: "transaction", entity_id: A.transaction, transaction_id: A.transaction }),
+    );
+    expect(rows).toContainEqual(
+      expect.objectContaining({ entity: "attachment", entity_id: A.attachment, transaction_id: A.transaction }),
+    );
+    const trashed = rows.filter((row) => row.entity === "transaction" && row.entity_id === A.trashed);
+    expect(trashed.length).toBeGreaterThan(0);
+    expect(trashed.every((row) => row.transaction_id === null)).toBe(true);
+    expect(rows.some((row) => row.transaction_id === B.transaction)).toBe(false);
+  });
+
+  it("filters portfolio history and follows only that portfolio's import links", async () => {
+    const originals = db.select().from(schema.auditLog).where(eq(schema.auditLog.id, A.audit)).get()!;
+    const userId = originals.userId!;
+    const audit = {
+      at: "2025-06-15T12:00:00.000Z",
+      via: "web",
+      entity: "transaction",
+      action: "bulk_create",
+      userId,
+      portfolioId: 1,
+      changes: { ids: [A.transaction, A.income, A.trashed, B.transaction] },
+    };
+    const [mine, foreign, system] = db
+      .insert(schema.auditLog)
+      .values([audit, { ...audit, portfolioId: 2, userId: bUserId }, { ...audit, userId: null }])
+      .returning({ id: schema.auditLog.id })
+      .all();
+    const dates = "from=2025-06-15T00:00:00.000Z&before=2025-06-16T00:00:00.000Z";
+    const read = async (path: string) => {
+      const response = await call("GET", path);
+      expect(response.status).toBe(200);
+      return JSON.parse(response.text);
+    };
+    expect(
+      (await read(`/api/audit?${dates}&action=bulk_create&by=${userId}`)).map((row: { id: number }) => row.id),
+    ).toEqual([mine!.id]);
+    expect(
+      (await read(`/api/audit?${dates}&action=bulk_create&by=system`)).map((row: { id: number }) => row.id),
+    ).toEqual([system!.id]);
+    expect(await read(`/api/audit?${dates}&action=update&by=${userId}`)).toEqual([]);
+    const options = await read("/api/audit/filters");
+    expect(options.actions).toContain("bulk_create");
+    expect(options.people).toContainEqual(expect.objectContaining({ id: userId }));
+    expect(options.people).not.toContainEqual(expect.objectContaining({ id: bUserId }));
+
+    const list = await read(`/api/transactions?property=all&import_audit_id=${mine!.id}`);
+    expect(list.items.map((row: { id: number }) => row.id)).toEqual(expect.arrayContaining([A.transaction, A.income]));
+    expect(list.items).toHaveLength(2);
+    expect((await read(`/api/transactions?property=all&import_audit_id=${foreign!.id}`)).items).toEqual([]);
+    for (const { id } of [mine!, foreign!, system!]) db.delete(schema.auditLog).where(eq(schema.auditLog.id, id)).run();
+  });
+
   it("keeps ids that are unique per portfolio usable in both", () => {
     const a = db.select().from(schema.transactions).where(eq(schema.transactions.externalId, "bank-row-1")).all();
     expect(a.map((r) => r.portfolioId).sort((x, y) => x - y)).toEqual([1, 2]);
@@ -946,6 +1004,102 @@ describe("roles, the server's administrator and invites", () => {
     expect(server.some((r) => r.entity === "transaction")).toBe(false);
     const mine = JSON.parse((await call("GET", "/api/audit?limit=1000", undefined, root)).text) as { entity: string }[];
     expect(mine.some((r) => r.entity === "backup")).toBe(false);
+  });
+
+  it("shows only grouped cross-portfolio activity to the server administrator's browser session", async () => {
+    const path = "/api/admin/activity";
+    expect((await call("GET", path)).status).toBe(403);
+    const root = await loginAs("root@example.com", "root password 1");
+    const key = await call("POST", "/api/api-keys", { name: "Root test key", scope: "read" }, root);
+    expect(key.status).toBe(201);
+    expect((await call("GET", path, undefined, { authorization: `Bearer ${JSON.parse(key.text).key}` })).status).toBe(
+      403,
+    );
+
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    const row = {
+      at: `${yesterday}T12:00:00.000Z`,
+      portfolioId: 2,
+      userId: bUserId,
+      via: "web",
+      entity: "transaction",
+      action: "create",
+      changes: { date: "1999-07-24", amount: 3210.23, vendor: "Private utility vendor" },
+    };
+    db.insert(schema.auditLog)
+      .values([
+        row,
+        row,
+        { ...row, action: "bulk_create", changes: { ids: [68, 69, 70] } },
+        { ...row, action: "update", changes: { needs_review: [true, false] } },
+        { ...row, at: "1999-07-24T12:00:00.000Z" },
+      ])
+      .run();
+
+    const response = await call("GET", path, undefined, root);
+    expect(response.status).toBe(200);
+    expect(response.text).not.toMatch(
+      /Private utility vendor|3210.23|1999-07-24|@example.com|portfolio_id|user_id|entity_id/,
+    );
+    const result = JSON.parse(response.text) as ReturnType<typeof import("./services/audit.ts").serverActivity>;
+    expect(result.chart).toHaveLength(7);
+    expect(result.active_portfolios).toBeGreaterThanOrEqual(2);
+    expect(result.recent.filter((event) => event.day === yesterday)).toEqual([
+      { day: yesterday, actor: "Canary R.", kind: "reviewed", count: 1 },
+      { day: yesterday, actor: "Canary R.", kind: "imported", count: 3 },
+      { day: yesterday, actor: "Canary R.", kind: "added", count: 2 },
+    ]);
+    expect(result.chart.find((point) => point.start.startsWith(yesterday))).toMatchObject({
+      changes: 6,
+      active_logins: 1,
+    });
+    expect(result.by_type).toContainEqual({ kind: "imported", count: 3 });
+    expect(result.by_type.reduce((sum, type) => sum + type.count, 0)).toBe(result.changes);
+
+    const today = new Date(`${yesterday}T10:00:00.000Z`);
+    today.setUTCDate(today.getUTCDate() + 1);
+    const timestamp = (daysAgo: number, time: string) => {
+      const date = new Date(today);
+      date.setUTCDate(date.getUTCDate() - daysAgo);
+      return `${date.toISOString().slice(0, 10)}T${time}Z`;
+    };
+    db.insert(schema.auditLog)
+      .values([
+        { ...row, at: timestamp(13, "00:00:00.000") },
+        { ...row, at: timestamp(7, "09:59:59.999"), portfolioId: 1 },
+        { ...row, at: timestamp(8, "12:00:00.000"), userId: null },
+        { ...row, at: timestamp(7, "10:00:00.000") },
+        { ...row, at: timestamp(14, "23:59:59.999") },
+      ])
+      .run();
+    const { serverActivity } = await import("./services/audit.ts");
+    const snapshot = serverActivity(
+      db,
+      {
+        user: { id: 1, name: "", email: "root@example.com", role: "admin", instance_admin: true },
+        apiKeyId: null,
+        canWrite: true,
+        via: "web",
+      },
+      today,
+    );
+    expect(snapshot.previous).toEqual({ active_logins: 1, active_portfolios: 2, changes: 3 });
+
+    const rolling = await call("GET", `${path}?period=24h`, undefined, root);
+    expect(rolling.status).toBe(200);
+    const hours = JSON.parse(rolling.text) as typeof result;
+    expect(hours.chart).toHaveLength(8);
+    expect(Date.parse(hours.chart.at(-1)!.end) - Date.parse(hours.chart[0]!.start)).toBe(86_400_000);
+    expect(hours.chart.reduce((sum, point) => sum + point.changes, 0)).toBe(hours.changes);
+
+    const year = JSON.parse((await call("GET", `${path}?period=365d`, undefined, root)).text) as typeof result;
+    expect(year.chart).toHaveLength(12);
+    expect(year.changes).toBeGreaterThanOrEqual(result.changes + 5);
+    expect(year.chart.reduce((sum, point) => sum + point.changes, 0)).toBe(year.changes);
+    expect((await call("GET", `${path}?period=forever`, undefined, root)).status).toBe(400);
+    expect((await call("GET", "/api/admin/audit?period=24h", undefined, root)).status).toBe(200);
+
+    expect(result.chart.reduce((sum, point) => sum + point.changes, 0)).toBe(result.changes);
   });
 
   it("keeps an API key to its own portfolio", async () => {

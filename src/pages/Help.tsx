@@ -405,6 +405,46 @@ const HELP_SECTIONS: Section[] = [
     ),
   },
   {
+    id: "change-history",
+    group: "Your account",
+    summary: "See who changed a portfolio and undo supported changes.",
+    title: "Change history",
+    body: (
+      <p>
+        <Link to="/settings/audit">Change history</Link> groups this portfolio's changes by day. Filter the full history
+        by date, person or action. Pick both dates in the Date range calendar. Select a linked transaction to open it,
+        or use View affected transactions on a bulk import to see its entries. Edits show the old and new values. Turn
+        on Show sign-ins to include sign-ins and sign-outs. If you can edit this portfolio, supported changes have an
+        Undo button.
+      </p>
+    ),
+  },
+  {
+    id: "server-activity",
+    group: "Your account",
+    summary: "Recent activity across the server and seven days of counts.",
+    title: "Server activity",
+    body: (
+      <>
+        <p>
+          The server administrator can open <Link to="/settings/server/activity">Server activity</Link> to see entry and
+          receipt changes grouped by login, action and day. The feed uses abbreviated names and leaves out entry dates,
+          amounts, categories and receipt filenames. For the details of a change, open that portfolio's Change history.
+        </p>
+        <p>
+          Time range starts at 7 days. The 24-hour option counts back from now. Other ranges start at midnight UTC and
+          include today. The totals compare with the same span and cutoff in the prior period. The charts count each
+          active login once per interval and show the date or time each interval starts. The time range also applies to
+          Server events, which shows backups, login changes and other server administration.
+        </p>
+        <p>
+          Use Action above the portfolio activity feed to see one kind of change. Choose All actions to reset the
+          filter.
+        </p>
+      </>
+    ),
+  },
+  {
     id: "data",
     group: "Your account",
     summary: "Getting a copy of everything.",
