@@ -1509,6 +1509,9 @@ tr.dirty td {
   background: var(--series-1);
   border-radius: 0 4px 4px 0;
 }
+.hbar-fill.neg {
+  background: var(--neg);
+}
 .hbar-value {
   text-align: right;
   font-size: var(--text-sm);

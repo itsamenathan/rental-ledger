@@ -20,11 +20,29 @@ function niceMax(v: number) {
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
 }
 
-/** Rounded data-end, square at the baseline. */
-function columnPath(x: number, y: number, w: number, h: number, r = 4) {
+/** Value axis for columns that may go below zero: [low, high, step]. Without negatives it is 0..niceMax. */
+function columnDomain(lo: number, hi: number) {
+  if (lo >= 0) {
+    const max = niceMax(hi);
+    return [0, max, max / 4] as const;
+  }
+  return niceDomain(lo, hi);
+}
+
+/** Rounded data-end, square at the baseline. `down` = the column hangs below the baseline (y is its top edge). */
+function columnPath(x: number, y: number, w: number, h: number, down = false, r = 4) {
   if (h <= 0) return "";
   const rr = Math.min(r, h, w / 2);
+  if (down)
+    return `M${x},${y}V${y + h - rr}Q${x},${y + h} ${x + rr},${y + h}H${x + w - rr}Q${x + w},${y + h} ${x + w},${y + h - rr}V${y}Z`;
   return `M${x},${y + h}V${y + rr}Q${x},${y} ${x + rr},${y}H${x + w - rr}Q${x + w},${y} ${x + w},${y + rr}V${y + h}Z`;
+}
+
+/** One column from the zero line to `v`, going up for positive values and down for negative ones. */
+function valueColumn(x: number, w: number, v: number, y: (v: number) => number) {
+  const y0 = y(0);
+  const y1 = y(v);
+  return columnPath(x, Math.min(y0, y1), w, Math.abs(y0 - y1), v < 0);
 }
 
 export interface MonthPoint {
@@ -43,11 +61,13 @@ export function MonthlyChart({ data, onPick }: { data: MonthPoint[]; onPick?: (m
   const m = { t: 12, r: 8, b: 26, l: 52 };
   const iw = width - m.l - m.r;
   const ih = height - m.t - m.b;
-  const max = niceMax(Math.max(...data.map((d) => Math.max(d.income, d.expense)), 0));
+  const values = data.flatMap((d) => [d.income, d.expense]);
+  const [lo, hi, step] = columnDomain(Math.min(0, ...values), Math.max(0, ...values));
   const band = iw / data.length;
   const bar = Math.min(18, (band - 10) / 2);
-  const y = (v: number) => m.t + ih - (v / max) * ih;
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * max);
+  const y = (v: number) => m.t + ih - ((v - lo) / (hi - lo || 1)) * ih;
+  const ticks: number[] = [];
+  for (let v = lo; v <= hi + 1e-6; v += step) ticks.push(v);
 
   return (
     <div className="chart" ref={ref}>
@@ -98,7 +118,7 @@ export function MonthlyChart({ data, onPick }: { data: MonthPoint[]; onPick?: (m
           <svg width={width} height={height} role="img" aria-label="Monthly income and expenses">
             {ticks.map((t) => (
               <g key={t}>
-                <line className="grid" x1={m.l} x2={width - m.r} y1={y(t)} y2={y(t)} />
+                <line className={t === 0 ? "axis" : "grid"} x1={m.l} x2={width - m.r} y1={y(t)} y2={y(t)} />
                 <text className="tick" x={m.l - 8} y={y(t)} dy="0.32em" textAnchor="end">
                   {moneyCompact(t)}
                 </text>
@@ -108,8 +128,8 @@ export function MonthlyChart({ data, onPick }: { data: MonthPoint[]; onPick?: (m
               const cx = m.l + band * i + band / 2;
               return (
                 <g key={d.month} className={hover !== null && hover !== i ? "dim" : ""}>
-                  <path className="s1-fill" d={columnPath(cx - bar - 1, y(d.income), bar, m.t + ih - y(d.income))} />
-                  <path className="s2-fill" d={columnPath(cx + 1, y(d.expense), bar, m.t + ih - y(d.expense))} />
+                  <path className="s1-fill" d={valueColumn(cx - bar - 1, bar, d.income, y)} />
+                  <path className="s2-fill" d={valueColumn(cx + 1, bar, d.expense, y)} />
                   <text className="tick" x={cx} y={height - 8} textAnchor="middle">
                     {width < 480 ? monthLabel(d.month).slice(0, 1) : monthLabel(d.month)}
                   </text>
@@ -128,7 +148,6 @@ export function MonthlyChart({ data, onPick }: { data: MonthPoint[]; onPick?: (m
                 </g>
               );
             })}
-            <line className="axis" x1={m.l} x2={width - m.r} y1={m.t + ih} y2={m.t + ih} />
           </svg>
           {hover !== null && (
             <div
@@ -161,7 +180,8 @@ export function HBars({
   rows: { label: string; value: number; sub?: string; key: string | number }[];
   onPick?: (key: string | number) => void;
 }) {
-  const max = Math.max(...rows.map((r) => r.value), 1);
+  // Length is the size of the amount; a negative one (a credit or refund) is drawn the same length in the negative colour.
+  const max = Math.max(...rows.map((r) => Math.abs(r.value)), 1);
   return (
     <ul className="hbars">
       {rows.map((r) => (
@@ -169,7 +189,10 @@ export function HBars({
           <button className="hbar-row" onClick={() => onPick?.(r.key)} disabled={!onPick} title={r.sub}>
             <span className="hbar-label">{r.label}</span>
             <span className="hbar-track">
-              <span className="hbar-fill" style={{ width: `${(r.value / max) * 100}%` }} />
+              <span
+                className={`hbar-fill${r.value < 0 ? " neg" : ""}`}
+                style={{ width: `${(Math.abs(r.value) / max) * 100}%` }}
+              />
             </span>
             <span className="hbar-value">{money0(r.value)}</span>
           </button>
@@ -371,11 +394,18 @@ export function StackedMonthly({
   const iw = width - m.l - m.r;
   const ih = height - m.t - m.b;
   const totals = months.map((_, i) => series.reduce((a, s) => a + (s.values[i] ?? 0), 0));
-  const max = niceMax(Math.max(...totals, 0));
+  // Positive values stack up from zero and negative ones (refunds, credits) stack down, so the axis covers both.
+  const sideSum = (i: number, sign: 1 | -1) =>
+    series.reduce((a, s) => a + (Math.sign(s.values[i] ?? 0) === sign ? s.values[i]! : 0), 0);
+  const [lo, hi, step] = columnDomain(
+    Math.min(0, ...months.map((_, i) => sideSum(i, -1))),
+    Math.max(0, ...months.map((_, i) => sideSum(i, 1))),
+  );
   const band = iw / months.length;
   const bar = Math.min(28, band - 8);
-  const y = (v: number) => m.t + ih - (v / max) * ih;
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => f * max);
+  const y = (v: number) => m.t + ih - ((v - lo) / (hi - lo || 1)) * ih;
+  const ticks: number[] = [];
+  for (let v = lo; v <= hi + 1e-6; v += step) ticks.push(v);
   const yearTotal = (s: StackSeries) => s.values.reduce((a, v) => a + v, 0);
   const slot = (k: number) => (k < 4 ? `s${k + 1}` : "sother");
 
@@ -433,25 +463,35 @@ export function StackedMonthly({
             ))}
             {months.map((mo, i) => {
               const cx = m.l + band * i + band / 2;
-              let base = 0;
-              const top = series.reduce((k, s, j) => ((s.values[i] ?? 0) > 0 ? j : k), -1);
+              const base = { up: 0, down: 0 };
+              // the outermost segment on each side gets the rounded end
+              const outer = (sign: 1 | -1) =>
+                series.reduce((k, s, j) => (Math.sign(s.values[i] ?? 0) === sign ? j : k), -1);
+              const edge = { up: outer(1), down: outer(-1) };
               return (
                 <g key={mo} className={hover !== null && hover !== i ? "dim" : ""}>
                   {series.map((s, k) => {
                     const v = s.values[i] ?? 0;
-                    if (v <= 0) return null;
-                    const y0 = y(base);
-                    base += v;
-                    const y1 = y(base);
-                    const h = Math.max(0, y0 - y1 - (k === top ? 0 : 2)); // 2px gap between segments
-                    return k === top ? (
-                      <path key={s.label} className={`${slot(k)}-fill`} d={columnPath(cx - bar / 2, y1, bar, h)} />
+                    if (v === 0) return null;
+                    const side = v > 0 ? "up" : "down";
+                    const from = y(base[side]);
+                    base[side] += v;
+                    const to = y(base[side]);
+                    const top = Math.min(from, to);
+                    const last = k === edge[side];
+                    const h = Math.max(0, Math.abs(from - to) - (last ? 0 : 2)); // 2px gap between segments
+                    return last ? (
+                      <path
+                        key={s.label}
+                        className={`${slot(k)}-fill`}
+                        d={columnPath(cx - bar / 2, top, bar, h, v < 0)}
+                      />
                     ) : (
                       <rect
                         key={s.label}
                         className={`${slot(k)}-fill`}
                         x={cx - bar / 2}
-                        y={y1 + 2}
+                        y={v > 0 ? top + 2 : top}
                         width={bar}
                         height={h}
                       />
@@ -475,7 +515,6 @@ export function StackedMonthly({
                 </g>
               );
             })}
-            <line className="axis" x1={m.l} x2={width - m.r} y1={m.t + ih} y2={m.t + ih} />
           </svg>
           {hover !== null && (
             <div

@@ -587,6 +587,16 @@ function generateSecond(today: Date) {
     review_note: "Should this be split with the neighbor?",
     account: "Cabin checking",
   });
+  // A credit bigger than the month's other spending: that month's expenses add up below zero (the charts draw it).
+  rows.push({
+    date: `${py}-${pad(pm)}-26`,
+    amount: 1450,
+    category: "Insurance",
+    vendor: "Example Mutual",
+    description: "Premium refund after the policy change",
+    refund: true,
+    account: "Cabin checking",
+  });
   return {
     property: {
       name: "Pine Ridge Cabin",
