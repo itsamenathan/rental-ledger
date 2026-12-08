@@ -71,7 +71,7 @@ export default function Categories() {
     );
 
   const cell = (v: number, to: string) => (
-    <td className="num pivot-cell" style={{ ["--heat" as string]: Math.min(1, v / max).toFixed(3) }}>
+    <td className="num pivot-cell" style={{ ["--heat" as string]: Math.max(0, Math.min(1, v / max)).toFixed(3) }}>
       {v ? (
         <Link to={to} title={money(v)}>
           {money0(v)}
