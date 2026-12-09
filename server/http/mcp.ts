@@ -68,7 +68,9 @@ Picking a property:
   get_recurring, get_todo, list_files, list_occupancy) also accept property="all" to add up every property. The
   tax report, calendar, occupancy edits, tax-year inputs and manager paperwork are always per property.
 Guidance for agents:
-- Before importing, call bulk_add_transactions with dry_run=true and inspect duplicates/errors.
+- Before adding a single entry, call find_possible_duplicates (same property and amount within 3 days) and show
+  any matches to the user. Before importing, call bulk_add_transactions with dry_run=true and inspect
+  duplicates/errors.
 - For a bank/card/provider CSV, use inspect_csv (suggests a column mapping, or a saved profile) then
   preview_csv_import, which flags rows already in the ledger (duplicate) or probably there (possible: same amount
   within a few days). Show possible matches to the user before adding them.
@@ -290,6 +292,28 @@ export function buildMcpServer(actor: Actor) {
       const t = ledger.getTransaction(db, id);
       return { ...t, links: ledger.linksFor(db, [t]).get(id) ?? [], attachments: files.listAttachments(db, id) };
     }),
+  );
+
+  server.registerTool(
+    "find_possible_duplicates",
+    {
+      description:
+        "Entries that look like one you are about to add: same property, exactly the same signed amount (expenses negative, income positive), dated within 3 days either side. Read-only. Call it before add_expense / add_transaction and show any matches to the user; a match is a suspicion, not a reason to refuse (two real charges of one amount can fall a day apart).",
+      inputSchema: {
+        property: z.union([z.number().int(), z.string()]).optional().describe("Property name or id"),
+        date: z.string().describe("YYYY-MM-DD"),
+        amount: z.number().describe("Signed dollars: expenses negative, income positive"),
+        exclude: z.array(z.number().int()).optional().describe("Entry ids to leave out"),
+      },
+      annotations: ro,
+    },
+    wrap(({ property, exclude, ...args }) =>
+      ledger.similarTransactions(db, {
+        ...args,
+        ...(typeof property === "number" ? { property_id: property } : { property }),
+        exclude,
+      }),
+    ),
   );
 
   server.registerTool(
@@ -1083,7 +1107,7 @@ export function buildMcpServer(actor: Actor) {
     "preview_manager_month",
     {
       description:
-        "Reconcile the property manager's monthly paperwork against the ledger WITHOUT writing. Pass just `month` to review that month's saved documents (see list_manager_months), or pass the owner-statement CSV text and/or the invoice text (all pages; read the PDF yourself) or parsed invoice lines. Shows which reservation payouts are recorded (Airbnb: one deposit; VRBO: deposit + balance, or batched in Stripe transfers), which invoice lines are missing, and cross-checks (management fee, cleaning, waiver, commission, totals). Run this before apply_manager_month.",
+        "Reconcile the property manager's monthly paperwork against the ledger WITHOUT writing. Pass just `month` to review that month's saved documents (see list_manager_months), or pass the owner-statement CSV text and/or the invoice text (all pages; read the PDF yourself) or parsed invoice lines. Shows which reservation payouts are recorded (Airbnb: one deposit; VRBO: deposit + balance, or batched in Stripe transfers), which invoice lines are missing, and cross-checks (management fee, cleaning, waiver, commission, totals). A missing row with `possible_duplicates` looks like an entry already in the ledger (same amount within 3 days, not matched to anything else): show it to the user before creating it. Run this before apply_manager_month.",
       inputSchema: {
         statement_csv: z.string().optional().describe("Owner statement CSV text"),
         invoice_text: z.string().optional().describe("Invoice text, all pages"),
@@ -1122,7 +1146,7 @@ export function buildMcpServer(actor: Actor) {
     "apply_manager_month",
     {
       description:
-        "Write what preview_manager_month proposed. Takes the same inputs plus which missing income rows (create_income: reservation ids) and invoice lines (create_lines: line keys from the preview) to create; overrides sets a category for a line the preview couldn't categorize. Matched income rows get the reservation id noted in an empty description; a deposit that differs from the statement is flagged for review (once). Already-recorded items are never duplicated. With only `month`, the saved documents are used and attached to the entries. Ask the user before creating income rows.",
+        "Write what preview_manager_month proposed. Takes the same inputs plus which missing income rows (create_income: reservation ids) and invoice lines (create_lines: line keys from the preview) to create; overrides sets a category for a line the preview couldn't categorize. Matched income rows get the reservation id noted in an empty description; a deposit that differs from the statement is flagged for review (once). Already-recorded items are never duplicated. With only `month`, the saved documents are used and attached to the entries. Ask the user before creating income rows, and before creating any row the preview showed with `possible_duplicates` (applying never checks again).",
       inputSchema: {
         statement_csv: z.string().optional(),
         invoice_text: z.string().optional(),

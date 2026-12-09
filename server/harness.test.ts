@@ -44,6 +44,12 @@ describe("test harness data", () => {
     ]);
   });
 
+  it("has a hand-typed entry that looks like last month's invoiced hot tub charge (a possible duplicate)", () => {
+    const { rows } = generate(today);
+    const typed = rows.filter((r) => r.vendor === "Hot Tub Hut");
+    expect(typed.map((r) => [r.date, r.amount, r.category])).toEqual([["2026-10-29", -400, "Supplies"]]);
+  });
+
   it("includes receipt-rule scenarios", () => {
     const { rows, subcategoryRules } = generate(today);
     for (const r of subcategoryRules)

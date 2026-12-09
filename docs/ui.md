@@ -86,23 +86,24 @@ rows) still applies. This file adds to it.
 
 ## Shared components (use these, don't rebuild them)
 
-| Need                                        | Use                                                                                                                                                   |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Dialog                                      | `Modal` (`src/lib.tsx`)                                                                                                                               |
-| "Are you sure?"                             | `useConfirm()` (`src/hooks.ts`), never `window.confirm`                                                                                               |
-| Feedback after an action                    | `useToast()`: `kind: "ok"` with an Undo `action` when it can be undone, `kind: "error"` for failures                                                  |
-| A month's title and arrows                  | `MonthNav` (`src/components/MonthPicker.tsx`)                                                                                                         |
-| A year                                      | `YearSelect` (`src/lib.tsx`), with `useWorkingYear` where the year is shared                                                                          |
-| An amount                                   | `Amount` (signed, coloured), `money()` in plain text                                                                                                  |
-| Direct / indirect                           | `AllocationBadge`                                                                                                                                     |
-| A list of entries                           | `TxRow`, `TxHeader` (pass `sel`+`ids` for select-all), `BulkBar` (after the list), `SelectToggle` (`src/components/TxRows.tsx`), named with `txParts` |
-| A To do item (title, note, amount, actions) | `TodoRow` (`src/components/TodoRow.tsx`) in a `ul.todo-list`; leave out `title` for a one-sentence row (manager warnings)                             |
-| A recurring bill that needs a look          | `RecurringAlertRow` with `useAct()` (`src/hooks.ts`), on To do and the Month page                                                                     |
-| A suggested recurring bill                  | `RecurringSuggestionRow`                                                                                                                              |
-| "Go to To do" on another page               | `TodoBanner` with `todoCount()` items (`src/format.ts`)                                                                                               |
-| A row's less-used actions                   | `ActionsMenu` ("⋯")                                                                                                                                   |
-| Help "?"                                    | `HelpLink`                                                                                                                                            |
-| Receipts                                    | `ReceiptPicker`, `ReceiptViewer`                                                                                                                      |
+| Need                                                 | Use                                                                                                                                                                                 |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dialog                                               | `Modal` (`src/lib.tsx`)                                                                                                                                                             |
+| "Are you sure?"                                      | `useConfirm()` (`src/hooks.ts`), never `window.confirm`                                                                                                                             |
+| Feedback after an action                             | `useToast()`: `kind: "ok"` with an Undo `action` when it can be undone, `kind: "error"` for failures                                                                                |
+| A month's title and arrows                           | `MonthNav` (`src/components/MonthPicker.tsx`)                                                                                                                                       |
+| A year                                               | `YearSelect` (`src/lib.tsx`), with `useWorkingYear` where the year is shared                                                                                                        |
+| An amount                                            | `Amount` (signed, coloured), `money()` in plain text                                                                                                                                |
+| Direct / indirect                                    | `AllocationBadge`                                                                                                                                                                   |
+| A list of entries                                    | `TxRow`, `TxHeader` (pass `sel`+`ids` for select-all), `BulkBar` (after the list), `SelectToggle` (`src/components/TxRows.tsx`), named with `txParts`                               |
+| A To do item (title, note, amount, actions)          | `TodoRow` (`src/components/TodoRow.tsx`) in a `ul.todo-list`; leave out `title` for a one-sentence row (manager warnings)                                                           |
+| A warning that an entry looks like one already there | `DuplicateNotice` (`src/components/PossibleDuplicates.tsx`; matches are `TxRow` with `actions: false`) with `usePossibleDuplicates` for the entry form; it only warns, never blocks |
+| A recurring bill that needs a look                   | `RecurringAlertRow` with `useAct()` (`src/hooks.ts`), on To do and the Month page                                                                                                   |
+| A suggested recurring bill                           | `RecurringSuggestionRow`                                                                                                                                                            |
+| "Go to To do" on another page                        | `TodoBanner` with `todoCount()` items (`src/format.ts`)                                                                                                                             |
+| A row's less-used actions                            | `ActionsMenu` ("⋯")                                                                                                                                                                 |
+| Help "?"                                             | `HelpLink`                                                                                                                                                                          |
+| Receipts                                             | `ReceiptPicker`, `ReceiptViewer`                                                                                                                                                    |
 
 Small building blocks are CSS classes:
 

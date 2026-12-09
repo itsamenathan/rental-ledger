@@ -17,6 +17,7 @@ import { auditLog, categories, importProfiles, transactions as t } from "../db/s
 import { currentPortfolioId } from "../portfolio.ts";
 import { audit, badRequest, cents, notFound, requireWrite, type Actor } from "../context.ts";
 import { parseCsv } from "./csv.ts";
+import { POSSIBLE_DUPLICATE_DAYS } from "./duplicate-window.ts";
 import { notFeeImport } from "./fee-sources.ts";
 import * as ledger from "./ledger.ts";
 
@@ -537,7 +538,13 @@ export const previewInput = z.object({
   text: z.string().min(1, "The file is empty"),
   mapping: importMapping,
   property: z.union([z.number().int(), z.string()]).optional().describe("Default property (name or id)"),
-  window_days: z.number().int().min(0).max(14).default(3).describe("Possible-match window, ± days"),
+  window_days: z
+    .number()
+    .int()
+    .min(0)
+    .max(14)
+    .default(POSSIBLE_DUPLICATE_DAYS)
+    .describe("Possible-match window, ± days"),
 });
 
 export interface ExistingMatch {

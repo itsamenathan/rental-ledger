@@ -4,10 +4,43 @@ import ActionsMenu from "../components/ActionsMenu.tsx";
 import HelpLink from "../components/HelpLink.tsx";
 import { MonthNav } from "../components/MonthPicker.tsx";
 import TodoBanner from "../components/TodoBanner.tsx";
+import { DuplicateNotice } from "../components/PossibleDuplicates.tsx";
 import TodoRow from "../components/TodoRow.tsx";
+import type { Transaction } from "../api.ts";
 import { THIS_YEAR, thisMonth, todoCount } from "../format.ts";
 import { useConfirm, useToast } from "../hooks.ts";
 import { AllocationBadge, Amount, Modal, YearSelect } from "../lib.tsx";
+
+/** A made-up entry for the possible-duplicate warning. */
+const SAMPLE_ENTRY: Transaction = {
+  id: 1,
+  property_id: 1,
+  property: "Harbor View Cottage",
+  date: "2026-10-22",
+  amount: -120,
+  category_id: 1,
+  category: "Gardening",
+  kind: "expense",
+  subcategory: "Lawn",
+  vendor: "GreenCut Lawn",
+  allocation: "direct",
+  possible_depreciation: false,
+  depreciation_note: "",
+  description: "",
+  account: "",
+  reference: "",
+  needs_review: false,
+  review_note: "",
+  source: "web",
+  external_id: null,
+  linked_to: null,
+  recurring_id: null,
+  attachment_count: 0,
+  created_at: "2026-10-22T12:00:00.000Z",
+  created_by: null,
+  updated_at: "2026-10-22T12:00:00.000Z",
+  updated_by: null,
+};
 
 /**
  * Every shared piece of the UI on one page, in light and dark: build new screens by copying from here, and look here
@@ -287,6 +320,11 @@ export default function UiGallery() {
           <div className="alert warn">A note about this card that needs a look.</div>
           <p />
           <div className="alert ok">Saved.</div>
+          <p />
+          <DuplicateNotice
+            found={{ days: 3, total: 4, items: [SAMPLE_ENTRY, { ...SAMPLE_ENTRY, id: 2, date: "2026-10-24" }] }}
+            onOpen={() => {}}
+          />
         </section>
       </div>
 

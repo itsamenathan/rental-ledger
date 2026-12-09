@@ -5,6 +5,7 @@ import PayoutFeeImport from "../components/PayoutFeeImport.tsx";
 import TxEditModal from "../components/TxEditModal.tsx";
 import { fmtDate, money } from "../format.ts";
 import { feeExportKind, type FeeExport } from "../fee-exports.ts";
+import { POSSIBLE_DUPLICATE_DAYS } from "../../server/services/duplicate-window.ts";
 import { usePersistentState, useSession, useToast, useScopedPath, useProperty } from "../hooks.ts";
 import HelpLink from "../components/HelpLink.tsx";
 
@@ -148,7 +149,7 @@ export default function ImportCsv() {
   const [info, setInfo] = useState<Inspection | null>(null);
   const [mapping, setMapping] = useState<Mapping | null>(null);
   const propertyId = useProperty().single;
-  const [windowDays, setWindowDays] = usePersistentState("csv-window-days", 3);
+  const [windowDays, setWindowDays] = usePersistentState("csv-window-days", POSSIBLE_DUPLICATE_DAYS);
   const [preview, setPreview] = useState<Preview | null>(null);
   /** file lines the user unticked in the column step */
   const [excluded, setExcluded] = useState<Set<number>>(new Set());

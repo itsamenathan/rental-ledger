@@ -351,6 +351,19 @@ release. Add a tool name to select part of the graph. For example, run
   a trashed or changed linked expense shows as `expense_warning`. To do reminders (due within 14 days or overdue)
   only for properties with a Location ID (`properties.state_tax_location_id`) or a filing, back to the first saved
   statement/filing and at most 4 quarters. Summary.txt gets a line per quarter.
+- Possible duplicates (`GLOSSARY.md`, `possibleDuplicates` in `ledger.ts`): a warning, never a refusal. One rule: live
+  entries of the same property with exactly the same signed amount within `POSSIBLE_DUPLICATE_DAYS` (3,
+  `server/services/duplicate-window.ts`, shared with the CSV import's default `window_days` and the app), payout fee rows
+  (`notFeeImport`) and trashed entries left out. The entry form (new entries only, `onOpenEntry` from `AddEntry`) asks
+  `GET /api/transactions/similar` (MCP `find_possible_duplicates`, read-only) as the amount, date and property are typed
+  (`usePossibleDuplicates`, `DuplicateNotice`: `alert warn` + `TxRow`s) and Save is unchanged. An entry saved offline was
+  never warned, so the outbox's replay sends `flag_if_duplicate: true` (added in `send()`, read from the raw body of
+  `createTransaction` only; REST, not MCP/bulk) and the server saves it with `needs_review` and a note naming the
+  matches; an online "save anyway" is never flagged. The Manager review's preview adds `possible_duplicates` to the
+  missing payouts and invoice lines it would add, leaving out every entry the review has claimed (matched deposits and
+  lines in any saved statement, deposits tagged as another stay's); applying doesn't check again. Bulk add
+  (`findDuplicates`), CSV import (`findMatches`), payout fees and state tax keep their own matching and don't use it.
+  The quick "Add $…" on a missing recurring bill (`RecurringAlertRow`) posts directly and doesn't warn.
 - Fetch user-supplied URLs (calendar feeds) only through `safeDownload` in `server/services/safe-download.ts`: it
   refuses private/loopback addresses at connect time and on every redirect (`CALENDAR_ALLOW_PRIVATE_NETWORK` opts out).
 - Logging: use `log` from `server/telemetry.ts` (pino), not `console.*` (the CLI's human output is the exception).

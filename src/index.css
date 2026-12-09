@@ -3875,6 +3875,31 @@ dialog.viewer[open] {
 .ms-status select {
   max-width: 11rem;
 }
+/* the possible-duplicate warning (PossibleDuplicates.tsx): an alert that lists the entries it means */
+.dup-notice > :last-child {
+  margin-bottom: 0;
+}
+.tx-form > .dup-notice {
+  margin: 0.9rem 0 0;
+}
+.dup-notice .tx-mini {
+  margin-bottom: 0.4rem;
+}
+/* under a missing payout or invoice line of the Manager review: the warning is that row's, so it sits tight below it */
+.ms-dup td {
+  border-top: 0;
+  padding-top: 0;
+}
+.ms-dup .dup-notice {
+  margin: 0 0 0.4rem;
+  white-space: normal;
+}
+/* the review's table scrolls sideways on a phone: keep the warning inside the screen, not out along the table */
+@media (max-width: 640px) {
+  .ms-dup .dup-notice {
+    max-width: calc(100vw - 6rem);
+  }
+}
 .ms-foot {
   margin: 0;
   padding: 0.5rem 1.2rem 0.8rem;

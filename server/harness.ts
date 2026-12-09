@@ -413,6 +413,18 @@ export function generate(today: Date) {
           description: detail.join("; ") || item,
           receipt: true,
         });
+    // Last month's hot tub charge, typed in by hand as a Supplies purchase two days before month-end: the review
+    // still offers to add the invoice's $400 line, and warns that this entry looks like it (a possible duplicate).
+    else
+      rows.push({
+        account: "Checking",
+        date: `${month}-${pad(daysIn(y, m) - 2)}`,
+        amount: -400,
+        category: "Supplies",
+        vendor: "Hot Tub Hut",
+        description: "Hot tub chemicals and service",
+        receipt: true,
+      });
   });
 
   // Upcoming reservations for the next three months (own seed, so the history above doesn't change), with one
