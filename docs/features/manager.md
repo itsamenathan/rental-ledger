@@ -1,0 +1,24 @@
+# Manager paperwork
+
+- Manager paperwork: statements/invoices are saved per month in `manager_documents` (file + text, re-parsed on every
+  review) by `server/services/manager-documents.ts`; reconciliation is in `server/services/manager-statement.ts`.
+  Payout matching runs across every saved statement at once (`managerContext`), so a deposit goes to the stay it
+  belongs to whichever month is viewed. Airbnb = one deposit; VRBO = ~30% deposit + balance, or batched in Stripe
+  transfers (never offered for creation). Invoice lines are matched one-to-one by amount + category (not `bulkCreate`,
+  which would drop equal-amount lines). Never touch `external_id`/`reference` on existing rows; manager names are never
+  hard-coded (CSV columns match by suffix, the subcategory comes from history).
+- A payout that "differs" (a deposit near the stay, close to but not the statement's amount) is flagged for review
+  when the month is saved (apply), once per transaction: the ids go in `flagged` on the `manager_statement` audit row,
+  so a flag cleared by hand stays cleared. Its warning spells out the difference and the management fee's likely share.
+- Manager warnings can be "marked as explained" (`manager_acknowledgements`, keyed by a hash of the warning text, so
+  changed amounts ask again; when rewording a warning, keep hashing the old wording, as `legacyDifferenceText` does). Months with entries to add or unexplained warnings count on the To do page.
+- Invoice repeats (`server/services/invoice-repeats.ts`): each month's invoice lines are compared with the property's
+  earlier saved invoices (parsed once in `managerContext().invoices`) at the detail level: `description` split on
+  "; " into sub-items, normalized by `normalizePhrase` (months, years, dates, punctuation, a leading "(2)"/"2 x"
+  stripped; a plain leading number kept). Amounts count only where a sub-item carries its own price; a line with no
+  comparable detail is compared as item + amount. Recurring = the phrase is on 3+ months' invoices counting only
+  months up to the one reviewed, never later ones (a later invoice must never change an earlier month's warnings).
+  Same-month invoices are compared in (issued, saved) order; an invoice passed in directly is never compared with its
+  saved copy (same number). Waiver/commission lines are skipped (reconciled against the statement). "Was scheduled
+  in August" only warns if August's invoice billed the same item. Warnings are checks with `phrase`; "This recurs" is
+  `invoice_repeat_dismissals` (per property, by normalized phrase), "Explained" is the usual acknowledgement.
