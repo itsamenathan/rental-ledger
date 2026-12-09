@@ -26,6 +26,7 @@ const occCal = await import("./services/occupancy-calendar.ts");
 const invoiceRepeats = await import("./services/invoice-repeats.ts");
 const receipts = await import("./services/receipts.ts");
 const recurring = await import("./services/recurring.ts");
+const scan = await import("./services/duplicate-scan.ts");
 const csvImport = await import("./services/csv-import.ts");
 const attachments = await import("./services/attachments.ts");
 const uploads = await import("./services/uploads.ts");
@@ -201,6 +202,7 @@ async function seedPortfolio(actor: Actor, tag: string, amount: number) {
 let A: Ids;
 let B: Ids;
 let bUserId: number;
+let bActor: Actor;
 const aCookie: Record<string, string> = {};
 let viewBeforeB: Map<string, string>;
 
@@ -307,6 +309,7 @@ beforeAll(async () => {
   );
   bUserId = bAdmin.id;
   const actorB: Actor = { user: bAdmin, apiKeyId: null, canWrite: true, via: "web" };
+  bActor = actorB;
   B = await inPortfolio(p2.id, () => seedPortfolio(actorB, CANARY, Number(B_AMOUNT)));
 });
 
@@ -654,6 +657,56 @@ describe("portfolio isolation", () => {
     });
     expect(replay.status).toBeGreaterThanOrEqual(400);
     expect(changedB(before)).toEqual([]);
+  });
+
+  it("scans only the caller's portfolio for possible duplicates, and dismissing B's entries from A changes nothing", async () => {
+    const mk = (portfolio: number, property: number, category: number, date: string, amount: number) =>
+      inPortfolio(portfolio, () =>
+        ledger.createTransaction(db, null, { property_id: property, date, amount, category }),
+      );
+    const a1 = mk(1, A.property, A.category, "2026-04-01", -55.55);
+    const a2 = mk(1, A.property, A.category, "2026-04-02", -55.55);
+    const b1 = mk(2, B.property, B.category, "2026-04-01", -Number(B_AMOUNT));
+    const b2 = mk(2, B.property, B.category, "2026-04-02", -Number(B_AMOUNT));
+    const before = snapshotB();
+
+    const mine = await call("GET", "/api/possible-duplicates?limit=200&property_id=all");
+    expect(mine.status).toBe(200);
+    expect(JSON.parse(mine.text).groups.map((g: { ids: number[] }) => g.ids)).toEqual([[a1.id, a2.id]]);
+    expect(leaks(mine.text)).toBe(false);
+    const todo = await call("GET", "/api/todo");
+    expect(JSON.parse(todo.text).possible_duplicates).toBe(1);
+    expect(leaks(todo.text)).toBe(false);
+
+    // B's entries are another portfolio's, whether alone or mixed with A's own
+    for (const ids of [
+      [b1.id, b2.id],
+      [a1.id, b2.id],
+    ]) {
+      for (const path of ["dismiss", "restore"]) {
+        const res = await call("POST", `/api/possible-duplicates/${path}`, { ids });
+        // dismissing needs the entries to be yours (404); restoring only ever touches your own pairs
+        expect(res.status, path).toBe(path === "dismiss" ? 404 : 200);
+        if (path === "restore") expect(JSON.parse(res.text)).toEqual({ restored: 0 });
+        expect(leaks(res.text)).toBe(false);
+      }
+      const viaMcp = await mcp("tools/call", { name: "dismiss_possible_duplicates", arguments: { ids } });
+      expect(viaMcp).toContain("isError");
+    }
+    for (const text of [
+      await mcp("tools/call", { name: "list_possible_duplicates", arguments: { property: "all" } }),
+      await mcp("tools/call", { name: "get_todo", arguments: { property: "all" } }),
+    ]) {
+      expect(leaks(text.replace(/-?4321\.09/g, ""))).toBe(false);
+      expect(text).not.toContain("Canary");
+    }
+    expect(changedB(before)).toEqual([]);
+    // restore also leaves B's own dismissals alone
+    inPortfolio(2, () => scan.dismissPossibleDuplicates(db, bActor, { ids: [b1.id, b2.id] }));
+    const afterB = snapshotB();
+    const restored = await call("POST", "/api/possible-duplicates/restore", { ids: [a1.id, a2.id] });
+    expect(restored.status).toBe(200);
+    expect(changedB(afterB)).toEqual([]);
   });
 
   it("refuses B's ids sent in a request body, and changes nothing of B", async () => {

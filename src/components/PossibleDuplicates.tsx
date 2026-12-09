@@ -28,9 +28,9 @@ export function DuplicateNotice({
         exact amount within {found.days} days of this date. Open {found.total === 1 ? "it" : "one"} to check before you{" "}
         {action}.
       </p>
-      <ul className="tx-mini tx-flat">
+      <ul className="tx-mini">
         {shown.map((t) => (
-          <TxRow key={t.id} t={t} ctx={ctx} withCategory />
+          <TxRow key={t.id} t={t} ctx={ctx} />
         ))}
       </ul>
       {more > 0 && <p className="muted small">and {more} more</p>}

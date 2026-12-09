@@ -1,6 +1,7 @@
 /** Everything that needs the user's attention, in one place (the To do page, nav badge and agents). */
 import type { DB } from "../db.ts";
 import { listTransactions } from "./ledger.ts";
+import { possibleDuplicateGroups } from "./duplicate-scan.ts";
 import { recurring } from "./recurring.ts";
 import { managerAttention } from "./manager-statement.ts";
 import { occupancyAttention } from "./occupancy-calendar.ts";
@@ -30,9 +31,18 @@ export function todoSummary(db: DB, opts: { propertyId?: number; today?: string 
   const occupancyItems = occupancy.reduce((a, o) => a + o.owner_stays.length + o.guest_nights.length, 0);
   // Quarterly state tax returns due within two weeks or overdue (services/state-tax.ts).
   const stateTax = stateTaxAttention(db, { propertyId: opts.propertyId, today: opts.today?.slice(0, 10) });
+  // Saved entries that look like each other: one item per group (services/duplicate-scan.ts).
+  const duplicateGroups = possibleDuplicateGroups(db, { ...opts, coveredBy: rec.duplicate_alert_ids });
   return {
     /** what the badge shows: things that are probably wrong or missing */
-    total: flagged + unallocatedNotFlagged + recurringWarnings + manager.length + occupancyItems + stateTax.length,
+    total:
+      flagged +
+      unallocatedNotFlagged +
+      recurringWarnings +
+      manager.length +
+      occupancyItems +
+      stateTax.length +
+      duplicateGroups.length,
     flagged,
     unallocated,
     recurring: recurringWarnings,
@@ -43,6 +53,9 @@ export function todoSummary(db: DB, opts: { propertyId?: number; today?: string 
     /** owner stays to confirm + guest-night months to check */
     occupancy: occupancyItems,
     occupancy_items: occupancy,
+    /** groups of saved entries that may be the same one entered twice (list_possible_duplicates has the entries) */
+    possible_duplicates: duplicateGroups.length,
+    possible_duplicate_groups: duplicateGroups,
     /** unpaid state tax returns due soon or overdue */
     state_tax: stateTax.length,
     state_tax_items: stateTax,

@@ -10,6 +10,7 @@ import * as calendar from "../services/calendar.ts";
 import * as ownerStays from "../services/owner-stays.ts";
 import * as occCal from "../services/occupancy-calendar.ts";
 import * as reports from "../services/reports.ts";
+import * as duplicateScan from "../services/duplicate-scan.ts";
 import * as recurring from "../services/recurring.ts";
 import * as cats from "../services/categories.ts";
 import * as receipts from "../services/receipts.ts";
@@ -485,6 +486,20 @@ api.get("/reports/month", (c) =>
 api.get("/reports/years", (c) => c.json(reports.yearTotals(getDb(), queryScope(c))));
 api.get("/reports/categories", (c) => c.json(reports.categoryMonths(getDb(), queryYear(c), queryScope(c))));
 api.get("/todo", (c) => c.json(todoSummary(getDb(), { propertyId: queryScope(c) })));
+api.get("/possible-duplicates", (c) =>
+  c.json(
+    duplicateScan.listPossibleDuplicates(getDb(), {
+      propertyId: queryScope(c),
+      limit: duplicateScan.listQuery.parse(c.req.query()).limit,
+    }),
+  ),
+);
+api.post("/possible-duplicates/dismiss", async (c) =>
+  c.json(duplicateScan.dismissPossibleDuplicates(getDb(), actorOf(c), await body(c))),
+);
+api.post("/possible-duplicates/restore", async (c) =>
+  c.json(duplicateScan.restorePossibleDuplicates(getDb(), actorOf(c), await body(c))),
+);
 api.get("/recurring", (c) => c.json(recurring.recurring(getDb(), { propertyId: queryScope(c) })));
 api.post("/recurring/series", async (c) => c.json(recurring.trackSeries(getDb(), actorOf(c), await body(c)), 201));
 api.patch("/recurring/series/:id", async (c) =>

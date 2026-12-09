@@ -9,5 +9,5 @@ One dated income or expense line in a property's books, with a signed amount. Th
 _Avoid_: Transaction (in anything the user reads)
 
 **Possible duplicate**:
-An existing **Entry** in the same property with exactly the same signed amount, dated within 3 days either side of a new **Entry**, whatever its vendor or category. Deleted entries and payout fee rows never count.
+An **Entry** in the same property with exactly the same signed amount as another, dated within 3 days either side of it, whatever its vendor or category. It is checked for a new **Entry** before it is saved, and across every saved **Entry** as a list to review. Deleted entries and payout fee rows never count.
 _Avoid_: Duplicate (a possible duplicate is only a suspicion; the person decides)

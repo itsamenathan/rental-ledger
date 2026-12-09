@@ -292,11 +292,22 @@ const HELP_SECTIONS: Section[] = [
     summary: "Everything waiting for you, in one list.",
     title: "To do",
     body: (
-      <p>
-        One list of what needs a look: entries flagged for review or not marked direct/indirect, missing receipts,
-        probable duplicates, missing recurring bills, manager months with lines to add, occupancy that differs from the
-        calendar, likely owner stays, and state tax due soon. The number next to To do in the menu counts them.
-      </p>
+      <>
+        <p>
+          One list of what needs a look: entries flagged for review or not marked direct/indirect, missing receipts,
+          possible duplicates, missing recurring bills, manager months with lines to add, occupancy that differs from
+          the calendar, likely owner stays, and state tax due soon. The number next to To do in the menu counts them.
+        </p>
+        <p>
+          <strong>Possible duplicates</strong> are saved entries of one property with exactly the same amount (income
+          and expense are different amounts) dated within 3 days of each other, whatever their vendor or category.
+          Entries that follow one another every 3 days or less are one group. Delete the repeat (Undo is in the
+          message), tap an entry to look at it, or press <strong>Not a duplicate</strong> when they're separate: the
+          group stays gone, even if you edit the entries later. Nothing is flagged or changed for you. A recurring bill
+          recorded twice in a month shows under Recurring bills instead. It lists the newest five groups; "Show all" has
+          the rest.
+        </p>
+      </>
     ),
   },
   {

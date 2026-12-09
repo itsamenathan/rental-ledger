@@ -480,7 +480,19 @@ export function recurring(db: DB, opts: RecurringOptions = {}) {
         )
         .all()
     : [];
-  return { today, series, suggestions: suggest(db, opts, today), alerts, dismissals };
+  // The entries each recurring-bill duplicate alert names, counting the alerts someone dismissed too: the
+  // possible-duplicates scan (duplicate-scan.ts) leaves those groups to the bill that already reported them.
+  const duplicateAlertIds = series
+    .flatMap((s) => alertsFor(s, today, new Set()))
+    .flatMap((a) => (a.type === "duplicate" && a.ids ? [a.ids] : []));
+  return {
+    today,
+    series,
+    suggestions: suggest(db, opts, today),
+    alerts,
+    dismissals,
+    duplicate_alert_ids: duplicateAlertIds,
+  };
 }
 
 /** Group key of entries that would be one bill: property, category, vendor and subcategory. */

@@ -364,6 +364,15 @@ release. Add a tool name to select part of the graph. For example, run
   lines in any saved statement, deposits tagged as another stay's); applying doesn't check again. Bulk add
   (`findDuplicates`), CSV import (`findMatches`), payout fees and state tax keep their own matching and don't use it.
   The quick "Add $…" on a missing recurring bill (`RecurringAlertRow`) posts directly and doesn't warn.
+  Entries already saved are scanned by the same rule (`server/services/duplicate-scan.ts`): connected groups (day 1, 4,
+  7 are one) over the whole history, one To do row each ("Possible duplicates", `PossibleDuplicateRow`; the newest 5,
+  then "Show all"), counted in the badge (`todoSummary`: `possible_duplicates` + `possible_duplicate_groups`; REST
+  `GET /api/possible-duplicates`, MCP `list_possible_duplicates`). A group a recurring bill's duplicate alert already
+  names is left out (`recurring().duplicate_alert_ids`, which counts dismissed alerts too). It writes nothing and never
+  sets `needs_review`. "Not a duplicate" (`POST /api/possible-duplicates/dismiss {ids}`, MCP
+  `dismiss_possible_duplicates`, undo = `/restore`) stores each matching pair of the group in
+  `possible_duplicate_dismissals` (lower id first), so edits keep it dismissed but a new entry joining the entries
+  makes a new group. Deleting the entries uses the normal transaction delete.
 - Fetch user-supplied URLs (calendar feeds) only through `safeDownload` in `server/services/safe-download.ts`: it
   refuses private/loopback addresses at connect time and on every redirect (`CALENDAR_ALLOW_PRIVATE_NETWORK` opts out).
 - Logging: use `log` from `server/telemetry.ts` (pino), not `console.*` (the CLI's human output is the exception).
@@ -382,7 +391,7 @@ release. Add a tool name to select part of the graph. For example, run
 Each worktree gets its own throwaway `./data` with fictional data and known logins. Portfolio "Alex's portfolio" has Harbor
 View Cottage (about 3 years
 of transactions, receipts, occupancy, and To do items: a missing bill, a duplicate, a flagged and an unallocated
-entry, plus last month's manager invoice with lines to add and three "billed again" warnings) and a smaller Pine Ridge Cabin (2 years, its own calendar and one flagged entry), so the property switcher and
+entry, a pair of equal entries a day apart ("Possible duplicates"), plus last month's manager invoice with lines to add and three "billed again" warnings) and a smaller Pine Ridge Cabin (2 years, its own calendar and one flagged entry), so the property switcher and
 `/alexs-portfolio/all` have something to show. T3 Code runs
 `scripts/harness setup` when it creates a worktree.
 

@@ -6,6 +6,7 @@ import { MonthNav } from "../components/MonthPicker.tsx";
 import TodoBanner from "../components/TodoBanner.tsx";
 import { DuplicateNotice } from "../components/PossibleDuplicates.tsx";
 import TodoRow from "../components/TodoRow.tsx";
+import PossibleDuplicateRow from "../components/PossibleDuplicateRow.tsx";
 import type { Transaction } from "../api.ts";
 import { THIS_YEAR, thisMonth, todoCount } from "../format.ts";
 import { useConfirm, useToast } from "../hooks.ts";
@@ -260,6 +261,18 @@ export default function UiGallery() {
             <button className="btn small">Rental only</button>
             <button className="btn small">Whole property</button>
           </TodoRow>
+          <PossibleDuplicateRow
+            group={{
+              ids: [1, 2],
+              property_id: 1,
+              amount: SAMPLE_ENTRY.amount,
+              first_date: "2026-10-22",
+              last_date: "2026-10-24",
+              entries: [SAMPLE_ENTRY, { ...SAMPLE_ENTRY, id: 2, date: "2026-10-24" }],
+            }}
+            act={async () => undefined}
+            onOpen={() => undefined}
+          />
           <TodoRow note="A row with no title: one sentence, like a manager warning.">
             <button className="btn small">Mark as explained</button>
           </TodoRow>

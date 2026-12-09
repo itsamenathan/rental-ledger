@@ -326,6 +326,25 @@ export function generate(today: Date) {
       description: "Entered by mistake",
       trash: true,
     },
+    // Entered twice a day apart (the second from a card statement): not a recurring bill, so the To do page's
+    // "Possible duplicates" lists them.
+    {
+      date: `${py}-${pad(pm)}-08`,
+      amount: -67.84,
+      category: "Supplies",
+      vendor: "Big Box Hardware",
+      description: "Cleaning supplies",
+      receipt: true,
+      account: "Checking",
+    },
+    {
+      date: `${py}-${pad(pm)}-09`,
+      amount: -67.84,
+      category: "Supplies",
+      vendor: "Big Box Hardware",
+      description: "Cleaning supplies",
+      account: "Amex",
+    },
     // Money back on an expense category: never asks for a receipt.
     {
       date: `${py}-${pad(pm)}-23`,
