@@ -1840,6 +1840,7 @@ tr.dirty td {
 }
 .month-nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem;
 }
@@ -1849,8 +1850,22 @@ tr.dirty td {
   padding: 0 0.4rem;
 }
 .month-nav h1 {
-  min-width: 11ch;
+  /* fixed, fitting "September 2026 ▾", so the arrows don't move as the month's name changes */
+  width: 9.3em;
   text-align: center;
+  white-space: nowrap;
+}
+/* back to this month; the empty span keeps its slot on this month */
+.month-nav .month-now {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 8px;
+  color: var(--accent);
+}
+.month-nav a.month-now:hover {
+  background: var(--surface-2);
 }
 
 .bill-list {
@@ -2472,11 +2487,48 @@ button.act-btn:hover,
   border-radius: var(--radius);
   box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
 }
-.month-pop-year {
+.month-pop-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   width: 100%;
+}
+.month-pop-step {
+  width: 2rem;
+  height: 2rem;
+  display: grid;
+  place-items: center;
+  font: inherit;
+  font-size: 1.1rem;
+  line-height: 1;
+  color: var(--text-2);
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.month-pop-year {
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  padding: 0.3rem 0.6rem;
+  cursor: pointer;
+}
+.month-pop-year span {
+  font-size: 0.7em;
+  color: var(--muted);
+}
+.month-pop-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.month-pop-step:not(:disabled):hover,
+.month-pop-year:hover,
+.month-pop-year[aria-expanded="true"] {
+  background: var(--surface-2);
 }
 .month-pop-grid {
   display: grid;
@@ -2484,22 +2536,35 @@ button.act-btn:hover,
   gap: 0.3rem;
   width: 100%;
 }
-.month-pop-grid a {
+.month-pop-grid.years {
+  grid-template-columns: repeat(3, 1fr);
+}
+.month-pop-grid a,
+.month-pop-grid button {
   text-align: center;
-  padding: 0.45rem 0;
+  padding: 0.5rem 0;
+  font: inherit;
   color: var(--text);
   text-decoration: none;
+  background: none;
+  border: 0;
   border-radius: 8px;
+  cursor: pointer;
 }
-.month-pop-grid a:hover {
+.month-pop-grid a:hover,
+.month-pop-grid button:hover {
   background: var(--surface-2);
 }
-.month-pop-grid a.now {
-  box-shadow: inset 0 0 0 1px var(--border);
+/* this month / this year, in any year */
+.month-pop-grid .now {
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
-.month-pop-grid a.on {
+.month-pop-grid .on,
+.month-pop-grid .on:hover {
   background: var(--accent);
   color: var(--on-accent);
+  font-weight: 600;
 }
 
 /* recurring bills reduced to one line when nothing needs attention */

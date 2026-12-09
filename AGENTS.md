@@ -174,8 +174,8 @@ release. Add a tool name to select part of the graph. For example, run
   as `{changes: [{id, patch}]}` (`src/bulk-update.ts`).
 - UI: read `docs/ui.md` before adding or changing a page or component (page skeleton, which button class for which
   action, links, shared components, empty/loading/error states, tokens) and keep it current when a pattern changes.
-- Shared UI rules: months are changed only with `MonthNav` (‹ `MonthPicker` ›, links, so the month is in the URL and
-  Back steps through them) on Month, Files, Calendar (`?month=`, else the last one viewed) and the Manager month page;
+- Shared UI rules: months are changed only with `MonthNav` (‹ `MonthPicker` ›, then a calendar icon back to this month; links, so the month is in the URL and
+  Back steps through them; the title has a fixed width so the arrows never move) on Month, Files, Calendar (`?month=`, else the last one viewed) and the Manager month page;
   years only with `YearSelect`. Overview, Categories, Occupancy, Transactions (no `?year`) and the Manager list share
   one remembered year (`useWorkingYear`, key `dash-year`); the tax report keeps its own on purpose. Anything that can
   be undone acts at once and offers Undo in the toast (entry delete, bulk edit and delete, owner stays, unlink, removing a member, revoking an invite: `restoreMember`/`restoreInvite`); anything else
