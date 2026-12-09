@@ -397,6 +397,10 @@ entry, a pair of equal entries a day apart ("Possible duplicates"), plus last mo
 
 - `scripts/harness dev` starts `vp dev` on 0.0.0.0 at this worktree's own port (stable per path, printed and stored in
   `data/harness.json`). `scripts/harness reset` reseeds; stop the dev server first (reset refuses while it runs).
+- Stop servers with `scripts/harness stop`, which only touches this worktree's. `pkill -f` also matches the shell
+  running it (so the rest of the command never runs) and the servers of other worktrees.
+- `scripts/harness shot <path>…` screenshots pages at desktop and phone width, light and dark, into `data/shots/`;
+  `--click <selector>` opens a dialog first, `--full` takes the whole page.
 - `scripts/harness preview` builds and runs the production server on the same port and data. Use it for anything
   that needs the service worker (installing, offline mode, the outbox); `vp dev` doesn't register one.
 - `scripts/harness dev` and `preview` also put the server behind `tailscale serve` while they run, with a real
@@ -424,4 +428,5 @@ entry, a pair of equal entries a day apart ("Possible duplicates"), plus last mo
   60 days of past stays, so older Airbnb stays show only as VRBO blocks until that CSV is imported.
 - Reset only deletes a data folder the harness created (it has `harness.json`), never a real ledger.
 - Run Node commands through `vp env exec --node 24 …` if `node -p process.features.typescript` prints `false`.
-- When a change needs new kinds of data to test, add it to `generate()` in `server/harness.ts`.
+- A feature isn't done until you can see it in the harness data: add what it needs to `generate()` in
+  `server/harness.ts`.
