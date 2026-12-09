@@ -9,7 +9,7 @@ import { operations } from "../operations/index.ts";
 import { execute, mcpInputSchema } from "../operations/run.ts";
 import type { Env } from "./middleware.ts";
 
-const INSTRUCTIONS = `
+export const INSTRUCTIONS = `
 Rental property bookkeeping. Data model:
 - transactions: date (YYYY-MM-DD, cash basis = date paid), signed amount in dollars (income > 0, expenses < 0),
   category (see list_categories), optional subcategory, vendor/payee, allocation ("direct" | "indirect"), description,

@@ -66,14 +66,14 @@ export function mcpInputSchema(op: Operation): z.ZodObject {
   return s;
 }
 
-/** Validate raw input, resolve its property, and run the operation. */
+/** Validate raw input, resolve its property, and run the operation. A write that returns nothing answers {ok: true}. */
 export async function execute(op: Operation, ctx: OpContext, raw: unknown) {
   const { property, ...input } = inputSchema(op).parse(raw) as Record<string, unknown>;
   if (op.property) {
     const ref = property as number | string | undefined;
     input.property_id = op.property === "one" ? resolvePropertyId(ctx.db, ref) : resolvePropertyScope(ctx.db, ref);
   }
-  return await (op.run as (ctx: OpContext, input: unknown) => unknown)(ctx, input);
+  return (await (op.run as (ctx: OpContext, input: unknown) => unknown)(ctx, input)) ?? { ok: true };
 }
 
 type JsonSchema = {

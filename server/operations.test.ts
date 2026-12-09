@@ -17,6 +17,7 @@ const { createApp } = await import("./app.ts");
 const { operations } = await import("./operations/index.ts");
 const { inputSchema } = await import("./operations/run.ts");
 const { API_GUIDE } = await import("./guide.ts");
+const { INSTRUCTIONS } = await import("./http/mcp.ts");
 
 const db = openDb(":memory:");
 setDb(db);
@@ -152,13 +153,27 @@ describe("operations", () => {
     }
   });
 
+  it("names only tools that exist in the MCP instructions", () => {
+    const tools = new Set(mcpOps().map((op) => op.name));
+    // input fields, and the fields of answers the instructions explain
+    const fields = new Set([...operations.flatMap((op) => Object.keys(inputSchema(op).shape)), "owner_nights_source"]);
+    const named = [...new Set(INSTRUCTIONS.match(/\b[a-z]+(?:_[a-z]+)+\b/g))];
+    expect(named.filter((w) => !tools.has(w) && !fields.has(w))).toEqual([]);
+  });
+
   it("answers REST and MCP from the same service: get_overview and GET /api/overview", async () => {
+    await call("POST", "/api/categories", { name: "Old phone line", kind: "expense", archived: true });
     const rest = (await call("GET", "/api/overview")).json;
+    // The web app's settings list archived categories; it has its own To do page.
+    expect(rest.categories.some((c: { archived: boolean }) => c.archived)).toBe(true);
+    expect(rest.todo).toBeUndefined();
+    // Agents get active categories and the to-do counts: the same answer as REST with those options.
     const viaMcp = JSON.parse(
       (await rpc("tools/call", { name: "get_overview", arguments: {} })).result.content[0].text,
     );
-    expect(viaMcp).toEqual(rest);
-    expect(Object.keys(rest)).toEqual(
+    expect(viaMcp).toEqual((await call("GET", "/api/overview?include_archived=false&todo=true")).json);
+    expect(viaMcp.categories.some((c: { archived: boolean }) => c.archived)).toBe(false);
+    expect(Object.keys(viaMcp)).toEqual(
       expect.arrayContaining(["properties", "categories", "years", "receipt_min", "todo"]),
     );
   });

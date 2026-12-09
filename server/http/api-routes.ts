@@ -77,7 +77,7 @@ function mount(op: Operation, b: RestBinding) {
     const { op: target, raw } = await restInput(c, op, b);
     const result = await execute(target, { db: getDb(), actor }, raw);
     if (result instanceof Download) return c.body(result.body as never, 200, result.headers);
-    return c.json(result ?? { ok: true }, b.status ?? 200, b.headers);
+    return c.json(result as object, b.status ?? 200, b.headers);
   });
 }
 

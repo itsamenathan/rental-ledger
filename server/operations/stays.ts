@@ -3,7 +3,7 @@ import * as rental from "../services/rental.ts";
 import * as ownerStays from "../services/owner-stays.ts";
 import * as occCal from "../services/occupancy-calendar.ts";
 import * as calendar from "../services/calendar.ts";
-import { defineOp, id, monthField } from "./define.ts";
+import { defineOp, id, monthField, ref } from "./define.ts";
 
 const year = z.number().int().min(2000).max(2100);
 const thisMonth = () => new Date().toISOString().slice(0, 7);
@@ -52,10 +52,7 @@ export const deleteOccupancy = defineOp({
   mcp: false,
   input: z.object({ id }),
   rest: { method: "DELETE", path: "/occupancy/:id" },
-  run: ({ db, actor }, { id }) => {
-    rental.deleteOccupancy(db, actor, id);
-    return { ok: true };
-  },
+  run: ({ db, actor }, { id }) => rental.deleteOccupancy(db, actor, id),
 });
 
 export const compareOccupancyCalendar = defineOp({
@@ -296,10 +293,7 @@ export const deleteCalendarFeed = defineOp({
   mcp: false,
   input: z.object({ id }),
   rest: { method: "DELETE", path: "/calendar/feeds/:id", doc: "removes its events" },
-  run: ({ db, actor }, { id }) => {
-    calendar.deleteFeed(db, actor, id);
-    return { ok: true };
-  },
+  run: ({ db, actor }, { id }) => calendar.deleteFeed(db, actor, id),
 });
 
 export const refreshCalendarFeed = defineOp({
@@ -329,6 +323,11 @@ export const refreshCalendarFeeds = defineOp({
     stale_minutes: z.number().int().min(0).optional().describe("Skip feeds synced more recently than this"),
   }),
   property: "scope",
+  // The tool has always refreshed every property's feeds when none is named.
+  mcp: {
+    fields: { property: ref.optional().describe('Property name or id, or "all" (the default) for every property') },
+    defaults: { property: "all" },
+  },
   rest: { method: "POST", path: "/calendar/refresh", doc: "{stale_minutes?} refresh every linked feed" },
   run: ({ db, actor }, input) => calendar.refreshNow(db, actor, input),
 });

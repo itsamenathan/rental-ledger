@@ -51,6 +51,8 @@ release. Add a tool name to select part of the graph. For example, run
   migration (see `0017_portfolios.sql`).
 - Use `tx(db, fn)` from `server/db.ts` for multi-statement writes; nested calls join the outer transaction.
 - PATCH bodies go through `parsePatch` in `ledger.ts`: zod 4 fills `.default()` values even inside `.partial()`.
+  An operation that takes a PATCH body declares its input with `patchOf(schema)` (`server/operations/define.ts`) for
+  the same reason.
 - Logging: use `log` from `server/telemetry.ts` (pino), not `console.*` (the CLI's human output is the exception).
   Tracing is automatic for API/MCP requests and SQL; wrap other slow work in `withSpan(name, attrs, fn)`.
 - Fetch user-supplied URLs (calendar feeds) only through `safeDownload` in `server/services/safe-download.ts`: it

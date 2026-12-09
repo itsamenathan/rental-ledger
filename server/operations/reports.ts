@@ -6,12 +6,19 @@ import * as stateTax from "../services/state-tax.ts";
 import { todoSummary } from "../services/todo.ts";
 import { preparerPackage, preparerWorksheet } from "../services/preparer.ts";
 import { worksheetSvg } from "../services/worksheet-pdf.ts";
-import { csvDownload, defineOp, disposition, Download, id, zipDownload } from "./define.ts";
+import {
+  csvDownload,
+  defineOp,
+  disposition,
+  Download,
+  id,
+  thisYear,
+  yearField,
+  yearOrThis,
+  zipDownload,
+} from "./define.ts";
 
-const year = z.number().int().min(2000).max(2100);
-/** REST reads default to this year; agents may leave it out too. */
-const yearOrThis = year.optional().describe("Default: this year");
-const thisYear = (y: number | undefined) => y ?? new Date().getFullYear();
+const year = yearField;
 const quarter = z.number().int().min(1).max(4);
 
 // ---- reports ----

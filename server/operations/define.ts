@@ -6,7 +6,7 @@
  */
 import { z } from "zod";
 import type { DB } from "../db.ts";
-import type { Actor } from "../context.ts";
+import { badRequest, type Actor } from "../context.ts";
 
 /** Areas, in the order the guide lists them. `tools` follows the area's MCP tools in the guide: how they fit together. */
 export const AREAS = {
@@ -120,7 +120,7 @@ export interface Operation {
   mcp?: false | McpOptions;
   rest: RestBinding[];
   run: (ctx: OpContext, input: never) => unknown;
-  /** MCP's smaller answer (a named projection from `projections`). */
+  /** MCP's smaller answer: a named projection of the result, declared beside the operation. */
   mcpView?: (result: never) => unknown;
 }
 
@@ -201,9 +201,14 @@ export const csvDownload = (csv: string, filename: string) =>
 export const ref = z.union([z.number().int(), z.string()]);
 export const id = z.number().int().positive();
 export const yearField = z.number().int().min(2000).max(2100);
+/** A year that reads may leave out, meaning this year. */
+export const yearOrThis = yearField.optional().describe("Default: this year");
+export const thisYear = (y: number | undefined) => y ?? new Date().getFullYear();
 export const monthField = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Use YYYY-MM");
 /** Files of a multipart field. */
 export const uploadedFiles = z.array(z.custom<UploadedFile>()).default([]);
+/** An upload that came without any "file" field. */
+export const noFiles = () => badRequest('Send multipart/form-data with one or more "file" fields');
 /** Present in a query string: `?download` (any value) asks for the file to be saved rather than shown. */
 export const flag = z.preprocess((v) => (v === "false" ? false : v != null && v !== false), z.boolean()).optional();
 

@@ -2,8 +2,7 @@ import { z } from "zod";
 import * as manager from "../services/manager-statement.ts";
 import * as docs from "../services/manager-documents.ts";
 import * as repeats from "../services/invoice-repeats.ts";
-import { badRequest } from "../context.ts";
-import { defineOp, flag, id, storedFile, uploadedFiles } from "./define.ts";
+import { defineOp, flag, id, noFiles, storedFile, thisYear, uploadedFiles, yearOrThis } from "./define.ts";
 
 /** The month review without the parsed statement (the agent sent it, or it's saved). */
 const reviewForAgents = ({ statement: _s, ...r }: ReturnType<typeof manager.previewManagerMonth>) => r;
@@ -13,12 +12,11 @@ export const listManagerMonths = defineOp({
   area: "manager",
   description:
     "The manager paperwork saved for a year: per month, the saved owner statement and invoices and a status (done, todo = entries to add, check = something to look at, empty = nothing saved).",
-  input: z.object({ year: z.number().int().min(2000).max(2100).optional().describe("Default: this year") }),
+  input: z.object({ year: yearOrThis }),
   property: "one",
   readOnly: true,
   rest: { method: "GET", path: "/manager/months", doc: "?year= per month: saved documents and what still needs doing" },
-  run: ({ db }, { year, property_id }) =>
-    manager.managerYear(db, { year: year ?? new Date().getFullYear(), property: property_id }),
+  run: ({ db }, { year, property_id }) => manager.managerYear(db, { year: thisYear(year), property: property_id }),
 });
 
 export const previewManagerMonth = defineOp({
@@ -123,7 +121,7 @@ export const uploadManagerDocuments = defineOp({
   name: "upload_manager_documents",
   area: "manager",
   mcp: false,
-  input: z.object({ file: uploadedFiles, month: z.string().optional(), replace: z.string().optional() }),
+  input: z.object({ file: uploadedFiles, month: z.string().optional(), replace: flag }),
   property: "one",
   rest: {
     method: "POST",
@@ -132,10 +130,10 @@ export const uploadManagerDocuments = defineOp({
     doc: 'statements / invoices: multipart, any number of "file" fields (kind and month are detected)',
   },
   run: ({ db, actor }, { file, month, replace, property_id }) => {
-    if (!file.length) throw badRequest('Send multipart/form-data with one or more "file" fields');
+    if (!file.length) throw noFiles();
     return docs.saveDocuments(db, actor, file, {
       property: property_id,
-      replace: replace === "true",
+      replace: replace ?? false,
       month: month || undefined,
     });
   },

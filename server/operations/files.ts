@@ -4,10 +4,9 @@ import * as files from "../services/attachments.ts";
 import * as uploads from "../services/uploads.ts";
 import * as library from "../services/files.ts";
 import * as receipts from "../services/receipts.ts";
-import { Download, defineOp, flag, id, ref, storedFile, uploadedFiles, zipDownload } from "./define.ts";
+import { Download, defineOp, flag, id, noFiles, ref, storedFile, uploadedFiles, zipDownload } from "./define.ts";
 
 const attachmentId = id.describe("Attachment id (links[].attachment_id from list_files)");
-const noFiles = () => badRequest('Send multipart/form-data with one or more "file" fields');
 
 export const attachReceipt = defineOp({
   name: "attach_receipt",
@@ -186,10 +185,7 @@ export const unlinkAttachment = defineOp({
   input: z.object({ id: attachmentId }),
   destructive: true,
   rest: { method: "DELETE", path: "/attachments/:id" },
-  run: async ({ db, actor }, { id }) => {
-    await files.deleteAttachment(db, actor, id);
-    return { ok: true };
-  },
+  run: ({ db, actor }, { id }) => files.deleteAttachment(db, actor, id),
 });
 
 export const listReceiptExclusions = defineOp({

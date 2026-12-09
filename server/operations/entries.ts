@@ -4,7 +4,7 @@ import { categoriesWithUse } from "../services/categories.ts";
 import { transactionDetail } from "../services/attachments.ts";
 import * as duplicateScan from "../services/duplicate-scan.ts";
 import { uploadIds } from "../services/uploads.ts";
-import { overview } from "../services/overview.ts";
+import { overview, overviewInput } from "../services/overview.ts";
 import { transactionsCsv } from "../services/csv.ts";
 import { csvDownload, defineOp, id, ref } from "./define.ts";
 
@@ -27,9 +27,12 @@ export const getOverview = defineOp({
   rest: {
     method: "GET",
     path: "/overview",
-    doc: "who you are, the portfolio, properties, categories, years, to-do counts",
+    doc: "who you are, the portfolio, properties, categories, years (todo=true adds to-do counts)",
   },
-  run: ({ db, actor }) => overview(db, actor),
+  input: overviewInput,
+  // Agents start here and want the review queue; the web app loads this on every page and has its own To do page.
+  mcp: { defaults: { include_archived: false, todo: true } },
+  run: ({ db, actor }, input) => overview(db, actor, input),
 });
 
 export const listCategories = defineOp({
@@ -98,6 +101,13 @@ const bulkRows = z
   .min(1)
   .max(5000);
 
+/** MCP's smaller answer: only rows that need attention, plus the new ids. */
+const bulkResultForAgents = (r: ReturnType<typeof ledger.bulkCreate>) => ({
+  ...r,
+  results: r.results.filter((x) => x.status === "duplicate" || x.status === "error" || x.duplicate_of?.length),
+  created_ids: r.results.flatMap((x) => (x.id ? [x.id] : [])),
+});
+
 export const bulkAddTransactions = defineOp({
   name: "bulk_add_transactions",
   area: "entries",
@@ -112,12 +122,7 @@ export const bulkAddTransactions = defineOp({
     doc: "{transactions:[...], dry_run, skip_duplicates, needs_review}",
   },
   run: ({ db, actor }, input) => ledger.bulkCreate(db, actor, input),
-  mcpView: (r) => ({
-    // Keep the response small: only rows that need attention, plus the new ids.
-    ...r,
-    results: r.results.filter((x) => x.status === "duplicate" || x.status === "error" || x.duplicate_of?.length),
-    created_ids: r.results.flatMap((x) => (x.id ? [x.id] : [])),
-  }),
+  mcpView: bulkResultForAgents,
 });
 
 export const addTransaction = defineOp({

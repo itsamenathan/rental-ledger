@@ -81,10 +81,7 @@ export const revokeApiKey = defineOp({
   mcp: false,
   input: z.object({ id }),
   rest: { method: "DELETE", path: "/api-keys/:id" },
-  run: ({ db, actor }, { id }) => {
-    auth.revokeApiKey(db, actor, id);
-    return { ok: true };
-  },
+  run: ({ db, actor }, { id }) => auth.revokeApiKey(db, actor, id),
 });
 
 export const getPortfolio = defineOp({
