@@ -416,18 +416,18 @@ describe("mcp", () => {
       vendor: "Sparkle Co",
       subcategory: "Turnover",
       description: "May turnover",
+      account: "Amex",
+      reference: "SPARKLE 0502",
+      allocation: "indirect",
+      possible_depreciation: true,
+      depreciation_note: "new vacuum included",
       needs_review: true,
       review_note: "check rate",
     });
     const after = await call("update_transaction", { id: tx.id, amount: -45 });
-    expect(after).toMatchObject({
-      amount: -45,
-      vendor: "Sparkle Co",
-      subcategory: "Turnover",
-      description: "May turnover",
-      needs_review: true,
-      review_note: "check rate",
-    });
+    const { amount: _a, updated_at: _u, updated_by: _b, ...rest } = tx;
+    expect(after).toMatchObject({ ...rest, amount: -45 });
+    expect(rest).toMatchObject({ vendor: "Sparkle Co", allocation: "indirect", possible_depreciation: true });
   });
 
   it("advertises the same input rules the services enforce", async () => {

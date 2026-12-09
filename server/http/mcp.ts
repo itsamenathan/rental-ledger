@@ -136,46 +136,38 @@ const receiptFields = {
     .describe("Dollar threshold for 'threshold'; null = app default ($75)"),
 };
 // Tool inputs reuse the services' zod fields so the schema agents see matches what the service enforces. MCP leaves
-// out property_id / category_id (agents pass a name or id in property / category) and keeps its own descriptions.
-const { property_id: _pid, category_id: _cid, ...txFields } = ledger.txFields;
+// out property_id / category_id (agents pass a name or id in property / category) and overrides a description only
+// where an agent needs more than the service's.
+const txFields = z.object(ledger.txFields).omit({ property_id: true, category_id: true }).shape;
 const txShape = {
   ...txFields,
   property: one,
   amount: txFields.amount.describe("Signed dollars: income positive, expenses NEGATIVE"),
   category: ref.describe("Category name or id (see list_categories)"),
   vendor: txFields.vendor.describe("Payee for expenses, payer for income (e.g. Airbnb, VRBO)"),
-  allocation: txFields.allocation.describe("direct | indirect (expenses). Defaults from the category"),
-  possible_depreciation: txFields.possible_depreciation.describe(
-    "Flag an expense for the preparer to decide whether to depreciate it instead of expensing it. The totals don't change.",
-  ),
-  reference: txFields.reference.describe("Bank description / transaction id"),
-  external_id: txFields.external_id.describe("Stable unique id from the source; prevents double import"),
-  client_id: txFields.client_id.describe(
-    "Idempotency key: retrying with the same client_id returns the entry already saved",
-  ),
   recurring_id: txFields.recurring_id.describe(
     "The recurring bill (get_recurring series id) this is a payment of; left out, it joins the one it matches",
   ),
-  refund: txFields.refund.describe("true if the sign intentionally differs from the category kind"),
 };
-// Patch tools take the service's patch fields: they have no defaults, so a field left out stays as it was (zod 4
-// fills `.default()` values even in `.optional()` fields, which would reset every field the agent didn't send).
-const { property_id: _ppid, category_id: _pcid, ...txPatchFields } = ledger.transactionPatch.shape;
+// Patch tools take the service's patch fields, which leave out the create defaults: zod 4 fills `.default()` values
+// even in `.optional()` fields, so reusing the create fields would reset every field the agent didn't send. (Its one
+// default, refund: false, only feeds the sign check and is never saved.)
+const txPatchFields = ledger.transactionPatch.omit({ property_id: true, category_id: true }).shape;
 const txPatchShape = {
   ...txPatchFields,
   property: one,
-  amount: txPatchFields.amount.describe("Signed dollars: income positive, expenses NEGATIVE"),
-  category: ref.optional().describe("Category name or id (see list_categories)"),
+  amount: txShape.amount.optional(),
+  category: txShape.category.optional(),
   recurring_id: txPatchFields.recurring_id.describe(
     "The recurring bill (get_recurring series id) this is a payment of; null takes it out of its bill",
   ),
-  refund: txPatchFields.refund.describe("true if the sign intentionally differs from the category kind"),
+  refund: txPatchFields.refund.describe(txFields.refund.description ?? ""),
   expected_updated_at: txPatchFields.expected_updated_at.describe(
     "updated_at from when you read it; refused if the entry changed since",
   ),
 };
-const { property_id: _opid, ...occupancyFields } = rental.occupancyInput.shape;
-const { property_id: _spid, ...ownerStayFields } = ownerStays.ownerStayInput.shape;
+const occupancyFields = rental.occupancyInput.omit({ property_id: true }).shape;
+const ownerStayFields = ownerStays.ownerStayInput.omit({ property_id: true }).shape;
 
 export function buildMcpServer(actor: Actor) {
   const server = new McpServer({ name: "rental-ledger", version: "1.0.0" }, { instructions: INSTRUCTIONS });
@@ -384,15 +376,15 @@ export function buildMcpServer(actor: Actor) {
         "Apply the same change to many transactions (e.g. recategorize). All or nothing: if any entry can't take the change, nothing is saved and the error lists each one.",
       inputSchema: {
         ids: z.array(z.number().int()).min(1),
-        property: z.union([z.number().int(), z.string()]).optional().describe("Move them to this property"),
-        category: z.string().optional(),
-        subcategory: z.string().optional(),
-        vendor: z.string().optional(),
-        allocation: z.enum(["direct", "indirect"]).nullable().optional(),
-        possible_depreciation: z.boolean().optional().describe("Flag for the preparer, or false to clear"),
-        account: z.string().optional(),
-        needs_review: z.boolean().optional(),
-        review_note: z.string().optional(),
+        property: txPatchShape.property.describe("Move them to this property"),
+        category: txPatchShape.category,
+        subcategory: txPatchShape.subcategory,
+        vendor: txPatchShape.vendor,
+        allocation: txPatchShape.allocation,
+        possible_depreciation: txPatchShape.possible_depreciation.describe("Flag for the preparer, or false to clear"),
+        account: txPatchShape.account,
+        needs_review: txPatchShape.needs_review,
+        review_note: txPatchShape.review_note,
       },
     },
     // `before` is the app's Undo; an agent undoes with another bulk update, so keep the answer small
