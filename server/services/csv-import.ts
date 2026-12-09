@@ -545,6 +545,10 @@ export const previewInput = z.object({
     .max(14)
     .default(POSSIBLE_DUPLICATE_DAYS)
     .describe("Possible-match window, ± days"),
+  only_attention: z
+    .boolean()
+    .default(false)
+    .describe("Leave out plain new rows that already have a category (to keep a long file short)"),
 });
 
 export interface ExistingMatch {
@@ -739,7 +743,10 @@ export function previewImport(db: DB, raw: unknown) {
   const count = (s: PreviewRow["status"]) => rows.filter((r) => r.status === s).length;
   const counts = (r: PreviewRow) => r.status !== "error" && r.status !== "skipped";
   return {
-    rows,
+    // the summary still counts every row
+    rows: input.only_attention
+      ? rows.filter((x) => x.status !== "new" || x.category_id == null || x.warnings.length)
+      : rows,
     summary: {
       total: rows.length,
       new: count("new"),

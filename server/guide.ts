@@ -1,3 +1,46 @@
+/**
+ * The API guide (/llms.txt, /api/docs). Its tool and endpoint lists are generated from the operations
+ * (server/operations), so a new operation shows up here by itself; the prose around them is written by hand.
+ */
+import { AREAS, type AreaId } from "./operations/define.ts";
+import { operations } from "./operations/index.ts";
+
+const byArea = () =>
+  (Object.keys(AREAS) as AreaId[]).map((area) => ({
+    area,
+    ...AREAS[area],
+    ops: operations.filter((op) => op.area === area),
+  }));
+
+/** One line per area: its MCP tools. */
+function toolList() {
+  return byArea()
+    .map(({ title, ops, ...a }) => {
+      const tools = ops.filter((op) => op.mcp !== false).map((op) => op.name);
+      if (!tools.length) return null;
+      const note = "tools" in a ? ` ${a.tools}` : "";
+      return `- **${title}:** ${tools.join(", ")}.${note}`;
+    })
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** Each area's routes, one per line: method, path and what to send. */
+function endpointList() {
+  return byArea()
+    .map(({ title, ops }) => {
+      const lines = ops.flatMap((op) =>
+        op.rest.map((b) => {
+          const doc = [b.doc, op.browserOnly ? "(browser session only)" : ""].filter(Boolean).join(" ");
+          return `    ${b.method.padEnd(7)}${b.path.padEnd(36)}${doc}`.trimEnd();
+        }),
+      );
+      return lines.length ? `### ${title}\n\n${lines.join("\n")}` : null;
+    })
+    .filter(Boolean)
+    .join("\n\n");
+}
+
 export const API_GUIDE = `# Rental Ledger API
 
 Bookkeeping for short-term rental properties: income, expenses (direct vs indirect), occupancy, receipts,
@@ -28,33 +71,7 @@ Streamable HTTP MCP endpoint: \`POST /mcp\` with the same Bearer key. Example cl
 
 Tools, by area (each tool's own description has the details):
 
-- **Entries:** get_overview, list_categories, search_transactions, get_transaction, find_possible_duplicates,
-  add_expense, add_transaction, bulk_add_transactions, update_transaction, bulk_update_transactions,
-  delete_transaction, flag_for_review, list_possible_duplicates, dismiss_possible_duplicates.
-- **Importing a CSV export:** inspect_csv (columns and a suggested mapping), preview_csv_import (check each row
-  against the ledger without writing), then bulk_add_transactions; list_import_profiles and save_import_profile keep
-  a mapping per bank or provider layout.
-- **Payout fees:** preview_stripe_fees and import_stripe_fees (Stripe payments export), preview_airbnb_fees and
-  import_airbnb_fees (Airbnb earnings export) add each payout's fees and the matching add-back to its deposit.
-- **Receipts and files:** attach_receipt, list_files, link_attachment, unlink_attachment, update_attachment,
-  list_receipt_exclusions, add_receipt_exclusion, remove_receipt_exclusion.
-- **Categories:** add_category, update_category, delete_category, add_subcategory, rename_subcategory,
-  remove_subcategory, set_subcategory_receipt_rule.
-- **Occupancy and stays:** list_occupancy, set_occupancy, list_owner_stays, add_owner_stay, update_owner_stay,
-  delete_owner_stay, list_owner_stay_candidates, dismiss_owner_stay_candidate, compare_occupancy_calendar,
-  apply_calendar_to_occupancy, keep_occupancy_numbers (keep the saved guest nights when the calendar differs).
-- **Booking calendar:** get_calendar, list_calendar_feeds, add_calendar_feed, refresh_calendar_feeds,
-  import_reservation_history (past stays from a reservations export CSV), clear_reservation_history.
-- **Manager paperwork:** list_manager_months, save_manager_document (owner-statement CSV or invoice),
-  preview_manager_month (reconcile a month without writing), apply_manager_month, explain_manager_check;
-  list_invoice_repeat_dismissals, dismiss_invoice_repeat and remove_invoice_repeat_dismissal manage invoice phrases
-  that legitimately recur.
-- **Reports and tax:** get_summary, get_tax_report, set_tax_year_inputs, month_summary, category_by_month,
-  year_totals, get_state_tax, mark_state_tax_paid, link_state_tax_expense, clear_state_tax_paid,
-  set_state_tax_location_id.
-- **To do and recurring bills:** get_todo, get_recurring, track_recurring, update_recurring, delete_recurring,
-  dismiss_recurring.
-- **History:** recent_changes, undo_change.
+${toolList()}
 
 ## Data model
 
@@ -94,64 +111,10 @@ manager paperwork belong to one property. Users, API keys, categories, receipt r
 
 ## REST endpoints (JSON)
 
-    GET    /api/overview                       properties, categories, years
-    GET    /api/transactions?property_id=&year=&month=YYYY-MM&from=&to=&category=&kind=&allocation=direct|indirect|none
-                         &vendor=&q=&amount=69.95|50-100|>500|~70&needs_review=true&has_attachment=false
-                         &sort=date_desc&limit=100&offset=0
-    POST   /api/transactions                   one object, or an array (bulk)
-    POST   /api/transactions/bulk              {transactions:[...], dry_run, skip_duplicates, needs_review}
-    POST   /api/transactions/bulk-update       {ids:[...], patch:{...}} or {changes:[{id, patch}]}; all or nothing
-                                        (400 details.failures = [{id, error}]); returns before:[...] to undo
-    POST   /api/transactions/bulk-delete       {ids:[...]}
-    GET    /api/transactions/similar?property_id=&date=&amount=   possible duplicates (same property and signed
-                                        amount, ±3 days) of an entry you are about to add; read-only
-    GET    /api/transactions/:id               includes attachments
-    PATCH  /api/transactions/:id
-    DELETE /api/transactions/:id               soft delete; POST /api/transactions/:id/restore to undo
-    POST   /api/transactions/:id/attachments   multipart/form-data, field "file"
-    GET    /api/attachments/:id                download
-    GET    /api/suggestions                    vendors with last-used category, subcategories, accounts
-    GET    /api/categories | POST | PATCH /:id | DELETE /:id {move_to?} (moves its transactions first)
-    GET    /api/subcategories                  saved + used subcategories with counts; POST {category, name}
-    POST   /api/subcategories/rename           {category, from, to}  updates every transaction; merges if "to" exists
-    POST   /api/subcategories/remove           {category, name, move_to?}
-    POST   /api/subcategories/receipt-rule     {category, name, receipt_policy: always|threshold|never|inherit, receipt_min?}
-    GET    /api/receipt-exclusions             vendors that never need a receipt; POST {name, note?}; DELETE /:id
-    GET    /api/properties | POST | PATCH /:id
-                                               (for the preparer's worksheet: city, state, zip, property_type 1-7)
-    GET    /api/occupancy?year=                PUT /api/occupancy {month, nights_booked, owner_nights, check_ins}
-                                               owner_nights is ignored for months with owner stays (derived from them)
-    GET    /api/occupancy/calendar?year=       calendar vs saved guest nights per month (ended months with calendar data)
-    POST   /api/occupancy/calendar/apply       {months: [YYYY-MM], confirm_lower?} copy calendar nights/check-ins
-    GET    /api/owner-stays?year= | POST {start_date, end_date (checkout), kind?, note?} | PATCH /:id | DELETE /:id
-    GET    /api/owner-stays/candidates?year=   blocked calendar ranges that may be owner stays
-    POST   /api/owner-stays/dismissals         {start_date, end_date} "not a stay"; DELETE /:id suggests it again
-    GET    /api/calendar?from=YYYY-MM&to=      imported reservations/blocks, which holds each night, booked/blocked/free per month
-    GET    /api/calendar/feeds | POST {name, url?} | PATCH /:id | DELETE /:id (removes its events)
-    POST   /api/calendar/feeds/:id/refresh     download the iCal link now; /import takes .ics text as the body
-    POST   /api/calendar/refresh               {stale_minutes?} refresh every linked feed
-    GET    /api/tax-years/:year                PUT {mortgage_interest, escrow_property_tax, escrow_insurance, notes};
-                                               days rented and personal use come from occupancy
-    GET    /api/reports/summary?year=
-    GET    /api/reports/month?month=YYYY-MM    month totals vs last month/last year/12-mo avg, per category, bill checklist
-    GET    /api/reports/years                  totals per year
-    GET    /api/reports/categories?year=       category (+ subcategory) × month grid
-    GET    /api/todo                           to-do counts (flagged, unallocated, recurring alerts, missing receipts)
-    GET    /api/possible-duplicates?limit=     groups of saved entries (one property, same amount, within 3 days) with their entries
-    POST   /api/possible-duplicates/dismiss    {ids} "Not a duplicate" for one group; POST /restore {ids} undoes
-    GET    /api/recurring                      recurring bills (stored series; entries carry recurring_id) + suggestions
-                                               (unconfirmed entries that look like a bill) + alerts (missing, duplicate, changed)
-    POST   /api/recurring/series               {transaction_id, cadence?, name?, tracked?} confirm a bill (tracked=false: not a bill)
-    PATCH  /api/recurring/series/:id           {name?, cadence?, tracked?}; DELETE unlinks its entries and removes it
-    POST   /api/recurring/dismissals           {series_id, month} "fine this month"; DELETE /:id undoes
-    GET    /api/reports/tax-worksheet.pdf?year= the filled worksheet alone; download=1 saves it, else it opens
-    GET    /api/reports/tax-package.zip?year=  for the tax preparer: filled worksheet PDF, Summary.txt, CSVs, receipts
-    GET    /api/reports/tax?year=              the preparer's rental worksheet: general, income, worksheet.lines
-                                               ({line, direct, indirect}, full amounts), worksheet.other, mortgage,
-                                               checks; /api/reports/tax.csv for CSV
-    GET    /api/export/transactions.csv?year=
-    GET    /api/audit?entity=transaction&entity_id=   each entry has "undo" (what undo does) and "undone"
-    POST   /api/audit/:id/undo                reverse one change
+Paths are under \`/api\`. Query parameters and JSON body fields have the names the MCP tools' inputs have (and
+\`property_id\` for \`property\`).
+
+${endpointList()}
 
 Errors return \`{"error": "message"}\` with an HTTP status.
 

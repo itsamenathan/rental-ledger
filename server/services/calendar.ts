@@ -757,3 +757,18 @@ export function nextMonth(m: string) {
   const [y, mo] = m.split("-").map(Number);
   return mo === 12 ? `${y! + 1}-01` : `${y}-${String(mo! + 1).padStart(2, "0")}`;
 }
+
+/** Add a feed and download it right away (agents: one step). */
+export async function addFeed(db: DB, actor: Actor, raw: unknown) {
+  const feed = createFeed(db, actor, raw);
+  return { feed, sync: await refreshFeed(db, actor, feed.id) };
+}
+
+/** Download one feed (`feed_id`), or every linked feed of the scope; `stale_minutes` skips recently synced ones. */
+export async function refreshNow(
+  db: DB,
+  actor: Actor,
+  opts: { feed_id?: number; property_id?: number; stale_minutes?: number },
+) {
+  return opts.feed_id ? [await refreshFeed(db, actor, opts.feed_id)] : refreshFeeds(db, actor, opts);
+}

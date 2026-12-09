@@ -4,6 +4,7 @@
  * be undone twice.
  */
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
 import type { DB } from "../db.ts";
 import { tx } from "../db.ts";
 import {
@@ -17,6 +18,7 @@ import {
 import { currentPortfolioId } from "../portfolio.ts";
 import { audit, AppError, badRequest, notFound, requireWrite, type Actor } from "../context.ts";
 import * as ledger from "./ledger.ts";
+import { auditFilters, listAudit } from "./audit.ts";
 import { deleteOccupancy, upsertOccupancy } from "./rental.ts";
 import { deleteSeries, dismiss, undismiss, updateSeries } from "./recurring.ts";
 import { dismissPossibleDuplicates, restorePossibleDuplicates } from "./duplicate-scan.ts";
@@ -455,4 +457,37 @@ export function undoAudit(db: DB, actor: Actor, auditId: number) {
     throw e;
   }
   return { ok: true, undone: auditId, did: p.describe };
+}
+
+export const auditListInput = z.object({
+  ...auditFilters,
+  entity: z.string().optional(),
+  entity_id: z.coerce.number().int().optional(),
+  limit: z.coerce.number().int().min(1).max(1000).default(100),
+  offset: z.coerce.number().int().min(0).default(0),
+  hide_logins: z.preprocess((v) => (v === "true" ? true : v === "false" ? false : v), z.boolean()).optional(),
+});
+
+/** The audit log, each entry with what undo would do (the web app's History page). */
+export function auditList(db: DB, raw: unknown) {
+  return annotate(db, listAudit(db, auditListInput.parse(raw)));
+}
+
+export const recentChangesInput = z.object({
+  ...auditFilters,
+  limit: z.number().int().max(200).default(30),
+  transaction_id: z.number().int().optional().describe("Only changes to this entry"),
+});
+
+/** Recent changes for agents: who (email, key name) instead of ids, and what undo would do. */
+export function recentChanges(db: DB, raw: unknown) {
+  const { transaction_id, ...filters } = recentChangesInput.parse(raw);
+  return annotate(
+    db,
+    listAudit(db, { ...filters, entity: transaction_id ? "transaction" : undefined, entity_id: transaction_id }),
+  ).map(({ user_id: _u, api_key_id: _k, user_email, api_key_name, ...r }) => ({
+    ...r,
+    user: user_email,
+    api_key: api_key_name,
+  }));
 }

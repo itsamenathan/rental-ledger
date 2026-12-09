@@ -8,7 +8,14 @@ import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { categories, subcategories, transactions } from "../db/schema.ts";
 import { audit, badRequest, cents, dollars, requireAdminWrite, requireWrite, type Actor } from "../context.ts";
-import { categoriesInPortfolio, deleteCategory, getCategory, resolveCategory, txInPortfolio } from "./ledger.ts";
+import {
+  categoriesInPortfolio,
+  deleteCategory,
+  getCategory,
+  listCategories,
+  resolveCategory,
+  txInPortfolio,
+} from "./ledger.ts";
 import { RECEIPT_POLICIES, type ReceiptPolicy } from "./receipts.ts";
 
 const t = transactions;
@@ -278,4 +285,14 @@ export function categoryTree(db: DB) {
       count: usage.get(c.id) ?? 0,
       subcategories: subs.filter((s) => s.category_id === c.id).map(({ category_id: _c, ...s }) => s),
     }));
+}
+
+/** Categories with how many entries use each and their subcategories (list_categories, GET /api/categories). */
+export function categoriesWithUse(db: DB, includeArchived: boolean) {
+  const tree = new Map(categoryTree(db).map((c) => [c.category_id, c]));
+  return listCategories(db, includeArchived).map((c) => ({
+    ...c,
+    transactions: tree.get(c.id)?.count ?? 0,
+    subcategories: tree.get(c.id)?.subcategories ?? [],
+  }));
 }

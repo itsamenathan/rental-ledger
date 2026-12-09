@@ -31,8 +31,14 @@ release. Add a tool name to select part of the graph. For example, run
 - Server: `server/` is TypeScript executed directly by Node 24 (type stripping). Use `.ts` import extensions and
   erasable syntax only (no enums or parameter properties). In dev it runs inside `vp dev` through the
   `rental-dev-api` plugin in `vite.config.ts`.
-- All business logic lives in `server/services/*`. REST (`server/http/api-routes.ts`) and MCP (`server/http/mcp.ts`)
-  are thin wrappers, so add features there first and expose them in both.
+- All business logic lives in `server/services/*`. Each operation is declared once in `server/operations/<area>.ts`
+  (`defineOp`): its input schema (the service's own), how it takes a property (`one` / `scope`), read-only or
+  destructive, its REST routes, its MCP tool, and MCP's smaller answer if any. REST (`server/http/api-routes.ts`), MCP
+  (`server/http/mcp.ts`) and the API guide's tool and endpoint lists (`server/guide.ts`) are adapters that read these,
+  so a new operation is one declaration plus its service function. Deliberate differences are declared on the
+  operation, never written in an adapter: `mcp: false` (REST only), no `rest` (MCP only), `mcp.omit` (web-app-only
+  fields), `mcp.defaults`, `mcp.fields` (stricter for agents), `mcpView` (a named projection).
+  `server/operations.test.ts` checks every surface against the declarations.
 - Every write goes through a service function that calls `audit()`. Amounts are stored as signed integer cents.
 - Database: Drizzle ORM over better-sqlite3 (synchronous). Tables are defined in `server/db/schema.ts`; queries use the
   Drizzle query builder, and API responses keep snake_case field names via select aliases.
