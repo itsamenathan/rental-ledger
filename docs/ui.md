@@ -5,8 +5,18 @@ for the job, use it as it is.** When the same thing appears on two pages, make i
 `TodoRow` and `RecurringSuggestionRow` are), never two copies that drift apart. Styles live in `src/index.css`; use
 its classes and tokens rather than adding new ones for something a class already does.
 
-The "Shared UI rules" bullet in `CLAUDE.md` (MonthNav/YearSelect, Undo vs `useConfirm()`, `<details>` markers, striped
-rows) still applies. This file adds to it.
+## Shared behaviour
+
+- Months are changed only with `MonthNav` (‹ `MonthPicker` ›, then a calendar icon back to this month; links, so the
+  month is in the URL and Back steps through them; the title has a fixed width so the arrows never move) on Month,
+  Files, Calendar (`?month=`, else the last one viewed) and the Manager month page; years only with `YearSelect`.
+  Overview, Categories, Occupancy, Transactions (no `?year`) and the Manager list share one remembered year
+  (`useWorkingYear`, key `dash-year`); the tax report keeps its own on purpose. Anything that can be undone acts at once
+  and offers Undo in the toast (entry delete, bulk edit and delete, owner stays, unlink, removing a member, revoking an
+  invite: `restoreMember`/`restoreInvite`); anything else asks with `useConfirm()` (the app's dialog, `ConfirmProvider`
+  in lib.tsx; focus on Cancel when `danger`), never `window.confirm`. Folding sections use `<details>`/`<summary>`
+  (shared triangle marker, drawn in index.css; never a typed ▸/▾, which is tiny) or a `.section-toggle` button with a
+  `.fold-mark`.
 
 ## Page skeleton
 
@@ -129,7 +139,7 @@ Small building blocks are CSS classes:
 - **Empty**: one plain sentence in `<p className="muted">` that says what would appear and how to get it ("No files
   for December 2026 yet. Attach receipts to entries…"). Inside a table, use `<td colSpan={n} className="empty">`.
 - **Errors**: a failed page load is `<div className="alert error">` under the head. A failed action is an error toast.
-  Messages say what happened in plain words, using the app's terms (see "Words" in CLAUDE.md).
+  Messages say what happened in plain words, using the app's terms (see "Words" in AGENTS.md).
 
 ## Colour, type and spacing
 
