@@ -13,6 +13,7 @@ import {
 import TodoRow from "../components/TodoRow.tsx";
 import RecurringSuggestionRow from "../components/RecurringSuggestionRow.tsx";
 import RecurringAlertRow from "../components/RecurringAlertRow.tsx";
+import PossibleDuplicateRow, { type PossibleDuplicateGroup } from "../components/PossibleDuplicateRow.tsx";
 import TxEditModal from "../components/TxEditModal.tsx";
 import { CandidateList, GuestNightList } from "../components/OwnerStays.tsx";
 import type { MonthCompare, StayCandidate } from "../owner-stays.ts";
@@ -40,6 +41,8 @@ export interface TodoSummary {
     owner_stays: StayCandidate[];
     guest_nights: MonthCompare[];
   }[];
+  /** groups of saved entries that may be one entered twice; the entries come from `possible-duplicates` */
+  possible_duplicates: number;
   state_tax: number;
   state_tax_items: {
     property_id: number;
@@ -58,6 +61,8 @@ export interface TodoSummary {
 
 /** Rows shown per group before "Show all". */
 const SHOWN = 10;
+/** Possible-duplicate groups are two or more entries each, so fewer show at first. */
+const SHOWN_DUPLICATES = 5;
 /** "Mark all flagged OK" appears from this many flagged entries. */
 const MARK_ALL_FROM = 3;
 
@@ -76,6 +81,7 @@ export default function Todo() {
   const unallocated = useApi<TxList>(`transactions?kind=expense&allocation=none&sort=date_asc&limit=500&${pq}`);
   const rec = useApi<Recurring>(`recurring?${pq}`);
   const summary = useApi<TodoSummary>(`todo?${pq}`);
+  const dups = useApi<{ total: number; groups: PossibleDuplicateGroup[] }>(`possible-duplicates?limit=200&${pq}`);
   const [editing, setEditing] = useState<number | null>(null);
 
   // Name each item's property only when the page covers several.
@@ -97,6 +103,7 @@ export default function Todo() {
   const guestNights = occ.flatMap((o) =>
     o.guest_nights.map((m) => ({ ...m, property_id: o.property_id, property: propName(o.property_id) })),
   );
+  const dupGroups = dups.data?.groups ?? [];
   const managerMonths = summary.data?.manager_months ?? [];
   const stateTax = summary.data?.state_tax_items ?? [];
   const alerts = rec.data?.alerts ?? [];
@@ -120,6 +127,7 @@ export default function Todo() {
     void unallocated.reload();
     void rec.reload();
     void summary.reload();
+    void dups.reload();
     window.dispatchEvent(new Event("todo:changed"));
   };
   /** Run a change, then say so, with Undo in the toast when it can be undone. */
@@ -231,6 +239,24 @@ export default function Todo() {
         </Group>
       )}
 
+      {dupGroups.length > 0 && (
+        <Group
+          title="Possible duplicates"
+          count={summary.data?.possible_duplicates ?? dupGroups.length}
+          shown={SHOWN_DUPLICATES}
+        >
+          {dupGroups.map((g) => (
+            <PossibleDuplicateRow
+              key={g.ids.join("-")}
+              group={g}
+              property={propName(g.property_id)}
+              act={act}
+              onOpen={setEditing}
+            />
+          ))}
+        </Group>
+      )}
+
       {bills.length > 0 && (
         <Group title="Recurring bills" count={bills.filter((a) => a.level === "warning").length}>
           {bills.map((a) => (
@@ -339,10 +365,13 @@ function Group({
   title,
   count,
   action,
+  shown: shownFirst = SHOWN,
   children,
 }: {
   title: string;
   count?: number;
+  /** rows shown before "Show all" */
+  shown?: number;
   /** a button for the whole group, next to the title */
   action?: ReactNode;
   children: ReactNode;
@@ -350,7 +379,7 @@ function Group({
   const [open, setOpen] = useState(false);
   // Counts direct children: CandidateList / GuestNightList are one child each (short lists, never cut).
   const rows = Children.toArray(children);
-  const shown = open ? rows : rows.slice(0, SHOWN);
+  const shown = open ? rows : rows.slice(0, shownFirst);
   return (
     <section className="card">
       <div className="section-head">
@@ -360,7 +389,7 @@ function Group({
         {action}
       </div>
       <ul className="todo-list">{shown}</ul>
-      {rows.length > SHOWN && (
+      {rows.length > shownFirst && (
         <button className="link small todo-more" onClick={() => setOpen((v) => !v)}>
           {open ? "Show fewer" : `Show all ${rows.length}`}
         </button>

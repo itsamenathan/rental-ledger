@@ -156,6 +156,7 @@ export default function Overview() {
             todoCount(todo.data.flagged, "flagged entry", "flagged entries"),
             todoCount(todo.data.unallocated, "expense needs direct/indirect", "expenses need direct/indirect"),
             todoCount(todo.data.recurring, "recurring bill to check", "recurring bills to check"),
+            todoCount(todo.data.possible_duplicates, "possible duplicate", "possible duplicates"),
           ]}
         />
       )}

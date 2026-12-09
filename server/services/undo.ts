@@ -19,6 +19,7 @@ import { audit, AppError, badRequest, notFound, requireWrite, type Actor } from 
 import * as ledger from "./ledger.ts";
 import { deleteOccupancy, upsertOccupancy } from "./rental.ts";
 import { deleteSeries, dismiss, undismiss, updateSeries } from "./recurring.ts";
+import { dismissPossibleDuplicates, restorePossibleDuplicates } from "./duplicate-scan.ts";
 import { dismissRepeat, repeatDismissalExists, undismissRepeat } from "./invoice-repeats.ts";
 import { addReceiptExclusion, listReceiptExclusions, removeReceiptExclusion } from "./receipts.ts";
 import { setSubcategoryReceiptRule } from "./categories.ts";
@@ -342,6 +343,17 @@ function plan(r: Row): Plan | null {
             run: (db, a) => dismissRepeat(db, a, { property_id: c.property_id, phrase: c.phrase, note: c.note ?? "" }),
           }
         : null;
+    case "possible_duplicate_dismissal:create":
+    case "possible_duplicate_dismissal:delete": {
+      if (!Array.isArray(c.ids)) return null;
+      const ids = c.ids as number[];
+      return r.action === "create"
+        ? {
+            describe: "Show it as a possible duplicate again",
+            run: (db, a) => restorePossibleDuplicates(db, a, { ids }),
+          }
+        : { describe: "Mark it as not a duplicate again", run: (db, a) => dismissPossibleDuplicates(db, a, { ids }) };
+    }
     case "owner_stay_dismissal:create":
       return id ? { describe: "Suggest it again", run: (db, a) => undismissCandidate(db, a, id) } : null;
     case "owner_stay_dismissal:delete":

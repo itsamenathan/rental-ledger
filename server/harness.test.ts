@@ -50,6 +50,12 @@ describe("test harness data", () => {
     expect(typed.map((r) => [r.date, r.amount, r.category])).toEqual([["2026-10-29", -400, "Supplies"]]);
   });
 
+  it("has a pair of entries for the To do page's possible duplicates (not a recurring bill)", () => {
+    const { rows } = generate(today);
+    const pair = rows.filter((r) => r.amount === -67.84);
+    expect(pair.map((r) => r.date)).toEqual(["2026-10-08", "2026-10-09"]);
+  });
+
   it("includes receipt-rule scenarios", () => {
     const { rows, subcategoryRules } = generate(today);
     for (const r of subcategoryRules)

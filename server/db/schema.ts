@@ -641,6 +641,30 @@ export const recurringDismissals = sqliteTable(
 );
 
 /**
+ * Pairs of entries someone said are not duplicates of each other ("Not a duplicate" on the To do page). One row per
+ * pair that matched the possible-duplicate rule when dismissed, lower id first. A pair stops mattering by itself when
+ * an edit means it no longer matches; a dismissal never changes the entries.
+ */
+export const possibleDuplicateDismissals = sqliteTable(
+  "possible_duplicate_dismissals",
+  {
+    id: integer("id").primaryKey(),
+    portfolioId: integer("portfolio_id")
+      .notNull()
+      .references(() => portfolios.id),
+    lowId: integer("low_id")
+      .notNull()
+      .references(() => transactions.id, { onDelete: "cascade" }),
+    highId: integer("high_id")
+      .notNull()
+      .references(() => transactions.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+    createdBy: integer("created_by").references(() => users.id),
+  },
+  (t) => [uniqueIndex("possible_duplicate_dismissals_pair").on(t.lowId, t.highId)],
+);
+
+/**
  * Vendors that never need a receipt (e.g. Airbnb, Stripe), whatever the category or subcategory. Matched
  * case-insensitively against a transaction's vendor. Subcategories have their own rule on `subcategories`.
  */

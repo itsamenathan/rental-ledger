@@ -835,6 +835,7 @@ const VERB: Record<string, string> = {
 const NOUN: Record<string, string> = {
   transaction: "transaction",
   recurring_dismissal: "recurring-bill mark",
+  possible_duplicate_dismissal: "“not a duplicate” mark",
   invoice_repeat_dismissal: "“this recurs” invoice phrase",
   preparer_package: "preparer package",
   api_key: "API key",

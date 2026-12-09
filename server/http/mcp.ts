@@ -13,6 +13,7 @@ import * as reports from "../services/reports.ts";
 import * as recurring from "../services/recurring.ts";
 import * as cats from "../services/categories.ts";
 import * as receipts from "../services/receipts.ts";
+import * as duplicateScan from "../services/duplicate-scan.ts";
 import { todoSummary } from "../services/todo.ts";
 import { annotate, undoAudit } from "../services/undo.ts";
 import { withSpan } from "../telemetry.ts";
@@ -69,7 +70,9 @@ Picking a property:
   tax report, calendar, occupancy edits, tax-year inputs and manager paperwork are always per property.
 Guidance for agents:
 - Before adding a single entry, call find_possible_duplicates (same property and amount within 3 days) and show
-  any matches to the user. Before importing, call bulk_add_transactions with dry_run=true and inspect
+  any matches to the user. list_possible_duplicates shows saved entries that already look like each other (the To do
+  page's list): show them, delete one only when the user says it's a repeat, dismiss_possible_duplicates when it isn't.
+  Before importing, call bulk_add_transactions with dry_run=true and inspect
   duplicates/errors.
 - For a bank/card/provider CSV, use inspect_csv (suggests a column mapping, or a saved profile) then
   preview_csv_import, which flags rows already in the ledger (duplicate) or probably there (possible: same amount
@@ -207,6 +210,7 @@ export function buildMcpServer(actor: Actor) {
               alerts: _a,
               manager_months: _m,
               occupancy_items: _o,
+              possible_duplicate_groups: _d,
               ...counts
             } = todoSummary(db, { propertyId: p.id });
             return { property_id: p.id, property: p.name, ...counts };
@@ -965,10 +969,38 @@ export function buildMcpServer(actor: Actor) {
   );
 
   server.registerTool(
+    "list_possible_duplicates",
+    {
+      description:
+        "Saved entries that may be the same one entered twice: groups of entries of one property with exactly the same signed amount dated within 3 days of each other (chains count as one group), newest group first, each with its entries. This is the To do page's \"Possible duplicates\" list, the same rule as find_possible_duplicates; a match is a suspicion, never proof. Read-only. Recurring bills' own duplicate alerts (get_todo alerts) are not repeated here. Show the entries to the user; delete one with delete_transaction only when they say it is a repeat, or call dismiss_possible_duplicates when they say they are separate.",
+      inputSchema: {
+        property: scope,
+        limit: z.number().int().min(1).max(200).optional().describe("Most groups to return (default 20)"),
+      },
+      annotations: ro,
+    },
+    wrap(({ property, limit }) =>
+      duplicateScan.listPossibleDuplicates(db, { propertyId: ledger.resolvePropertyScope(db, property), limit }),
+    ),
+  );
+
+  server.registerTool(
+    "dismiss_possible_duplicates",
+    {
+      description:
+        'Mark one group from list_possible_duplicates as "Not a duplicate": its entries stay as they are and the group leaves the To do list for good (until an edit or a new entry makes a different group). Ask the user first. Pass the group\'s entry ids.',
+      inputSchema: {
+        ids: z.array(z.number().int()).min(2).describe("The entry ids of one group, from list_possible_duplicates"),
+      },
+    },
+    wrap((args) => duplicateScan.dismissPossibleDuplicates(db, actor, args)),
+  );
+
+  server.registerTool(
     "get_todo",
     {
       description:
-        "The user's to-do list: counts of flagged entries, expenses with no direct/indirect set, recurring-bill alerts (missing, duplicate, changed), expenses in receipts_year (last year until the end of April) that should have a receipt and don't (per category receipt rules and never-ask names; list them with search_transactions needs_receipt=true), plus the recurring alerts themselves, and occupancy_items: likely owner stays to confirm (add_owner_stay or dismiss_owner_stay_candidate, after asking the user) and ended months where the booking calendar's guest nights differ from the saved occupancy (apply_calendar_to_occupancy, or keep_occupancy_numbers when the user says the saved numbers are right), and recurring_suggestions: entries that look like a recurring bill nobody has confirmed (ask the user, then track_recurring with its transaction_id). Use search_transactions (needs_review=true, allocation=none) for the entries.",
+        "The user's to-do list: counts of flagged entries, expenses with no direct/indirect set, recurring-bill alerts (missing, duplicate, changed), possible_duplicates (groups of saved entries with the same amount a few days apart: list_possible_duplicates), expenses in receipts_year (last year until the end of April) that should have a receipt and don't (per category receipt rules and never-ask names; list them with search_transactions needs_receipt=true), plus the recurring alerts themselves, and occupancy_items: likely owner stays to confirm (add_owner_stay or dismiss_owner_stay_candidate, after asking the user) and ended months where the booking calendar's guest nights differ from the saved occupancy (apply_calendar_to_occupancy, or keep_occupancy_numbers when the user says the saved numbers are right), and recurring_suggestions: entries that look like a recurring bill nobody has confirmed (ask the user, then track_recurring with its transaction_id). Use search_transactions (needs_review=true, allocation=none) for the entries.",
       inputSchema: { property: scope },
       annotations: ro,
     },
