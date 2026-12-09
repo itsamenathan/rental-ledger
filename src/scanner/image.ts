@@ -305,43 +305,138 @@ export function rotate90(img: Rgba, ccw = false): Rgba {
 // ---------- the "scan look" ----------
 
 /**
- * The paper's brightness at every pixel, without the ink: at ¼ size, a max filter wipes out text, then a blur
- * smooths it. Dividing by it evens out shadows and yellowed paper.
+ * The paper's brightness at every pixel, without the ink, so dividing by it evens out shadows and yellowed paper.
+ *
+ * Two scales. Coarse (¼ size, a wide max filter, then a blur) is safe under big dark print such as a logo, but it can't
+ * follow a shadow's edge (a hand or the phone), so a hard shadow stayed as a grey smear. Fine (½ size, a closing: max
+ * then min, which wipes out strokes narrower than the window but keeps a shadow's edge where it is) follows shadows
+ * and creases, but inside a solid block of ink (a logo) it reads the ink as paper. They're told apart by depth against
+ * the paper nearby (`near`, a much wider max). In phone photos of receipts and a letter, hand and phone shadows left
+ * 0.5–0.7 of the light (paler at soft edges); a logo's printed fill read ~0.2 with lighter patches. So where fine/near is at least SHADOW_MIN the fine estimate is used, below INK_MAX the coarse
+ * one (as before), and a smooth mix between.
  */
+const INK_MAX = 0.38;
+const SHADOW_MIN = 0.5;
 function background(y: Plane): Plane {
   const f = 4;
   const small = downsample(y, f);
   const side = Math.max(small.width, small.height);
-  const bg = boxBlur(maxFilter(small, Math.max(3, Math.round(side / 90))), Math.max(4, Math.round(side / 60)));
+  const coarse = boxBlur(maxFilter(small, Math.max(3, Math.round(side / 90))), Math.max(4, Math.round(side / 60)));
+  const wide = Math.max(8, Math.round(side / 12));
+  const near = boxBlur(maxFilter(coarse, wide), wide);
+  const half = downsample(y, 2);
+  const r = Math.max(2, Math.round(Math.max(half.width, half.height) / 300));
+  const fine = boxBlur(minFilter(maxFilter(half, r), r), 1);
   const out = plane(y.width, y.height);
   for (let yy = 0; yy < y.height; yy++)
-    for (let xx = 0; xx < y.width; xx++)
-      out.data[yy * y.width + xx] = Math.max(1, sampleAt(bg, (xx + 0.5) / f - 0.5, (yy + 0.5) / f - 0.5));
+    for (let xx = 0; xx < y.width; xx++) {
+      const sx = (xx + 0.5) / f - 0.5;
+      const sy = (yy + 0.5) / f - 0.5;
+      const c = sampleAt(coarse, sx, sy);
+      const n = sampleAt(fine, (xx + 0.5) / 2 - 0.5, (yy + 0.5) / 2 - 0.5);
+      const t = Math.min(1, Math.max(0, (n / sampleAt(near, sx, sy) - INK_MAX) / (SHADOW_MIN - INK_MAX)));
+      const w = t * t * (3 - 2 * t);
+      out.data[yy * y.width + xx] = Math.max(1, Math.min(c, w * n + (1 - w) * c));
+    }
   return out;
 }
 
 /**
+ * The value below which a fraction `q` of the `values` at or above `from` lie, read from a histogram over [0, 1.2] (no
+ * full sort of a 3 MP page).
+ */
+function histPercentile(values: Float32Array, q: number, from = 0) {
+  const bins = 1200;
+  const counts = new Uint32Array(bins);
+  for (let i = 0; i < values.length; i++) counts[Math.min(bins - 1, Math.max(0, (values[i]! * 1000) | 0))]!++;
+  const first = Math.max(0, Math.round(from * 1000));
+  let total = 0;
+  for (let b = first; b < bins; b++) total += counts[b]!;
+  let seen = 0;
+  for (let b = first; b < bins; b++) {
+    seen += counts[b]!;
+    if (seen > q * total) return (b + 0.5) / 1000;
+  }
+  return 1;
+}
+
+/** Brightness relative to the paper (1 = paper); the background plane is dropped on return (phones run out of memory). */
+function relativeToPaper(img: Rgba): Plane {
+  const y = luma(img);
+  const bg = background(y);
+  for (let i = 0; i < y.data.length; i++) y.data[i] = Math.min(1.2, y.data[i]! / bg.data[i]!);
+  return y;
+}
+
+/** A [1 2 1] blur each way: takes the edge off pixel noise while a 1 px stroke keeps half its depth. */
+function soften(p: Plane): Plane {
+  const { width: w, height: h } = p;
+  const tmp = plane(w, h);
+  const out = plane(w, h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0, r = y * w; x < w; x++)
+      tmp.data[r + x] =
+        (p.data[r + Math.max(0, x - 1)]! + 2 * p.data[r + x]! + p.data[r + Math.min(w - 1, x + 1)]!) / 4;
+  for (let y = 0; y < h; y++) {
+    const up = Math.max(0, y - 1) * w;
+    const down = Math.min(h - 1, y + 1) * w;
+    for (let x = 0, r = y * w; x < w; x++)
+      out.data[r + x] = (tmp.data[up + x]! + 2 * tmp.data[r + x]! + tmp.data[down + x]!) / 4;
+  }
+  return out;
+}
+
+/**
+ * Enhanced: grayscale on even white, with faint print made darker and kept as gray, never thresholded. Thermal
+ * receipts photographed from a phone's video stream are soft, so their thin (often horizontal) strokes only dip a
+ * little below the paper; a curve that brightens the upper middle (the old smoothstep) wiped them out.
+ *
+ * `v` is each pixel's brightness relative to the paper (1 = paper). A light 3×3 blur ([1 2 1]) cuts the camera's
+ * noise without losing 1–2 px strokes, and a mild unsharp mask gives blurred strokes back some contrast. The white point sits just
+ * under the page's own paper level (measured: the background estimate is a max, so real paper reads a little below
+ * 1), so paper grain turns white but anything darker than it shows. The black point is the darkest ink on the page,
+ * then a power curve keeps faint strokes clearly gray.
+ */
+function enhance(img: Rgba): Float32Array {
+  const smooth = soften(relativeToPaper(img));
+  const wide = boxBlur(smooth, 3);
+  const s = smooth.data;
+  for (let i = 0; i < s.length; i++) s[i] = s[i]! + 0.6 * (s[i]! - wide.data[i]!);
+  // Paper: the median of the bright pixels (so big dark areas don't count), its grain the spread just below that.
+  const paper = histPercentile(s, 0.5, 0.7);
+  const grain = Math.max(0.005, paper - histPercentile(s, 0.25, 0.7));
+  const white = Math.min(0.97, paper - 2 * grain);
+  const ink = Math.min(white - 0.25, Math.max(0, histPercentile(s, 0.005)));
+  for (let i = 0; i < s.length; i++) {
+    const t = Math.min(1, Math.max(0, (s[i]! - ink) / (white - ink)));
+    s[i] = 255 * t ** 2.2;
+  }
+  return s;
+}
+
+/** Where B&W splits Enhanced's grays: faint strokes Enhanced shows as mid-gray (~150) still count as ink. */
+const BW_CUT = 170;
+
+/**
  * The page with a filter applied:
- * - enhanced: grayscale on even white (shadows and paper tint removed); faint print made darker.
- * - bw: black and white, the classic scan; smallest files.
+ * - enhanced: grayscale on even white (shadows and paper tint removed); faint print made darker (`enhance`).
+ * - bw: black and white, the classic scan; smallest files. Enhanced cut in two, so faint print turns black too.
  * - color: colours kept, background evened out to white.
  */
 export function applyFilter(img: Rgba, filter: Filter): Rgba {
-  const y = luma(img);
-  const bg = background(y);
   const out = rgba(img.width, img.height);
   const d = out.data;
-  for (let i = 0, j = 0; i < y.data.length; i++, j += 4) {
-    const b = bg.data[i]!;
-    if (filter === "color") {
-      for (let c = 0; c < 3; c++) d[j + c] = Math.min(255, (img.data[j + c]! * 255) / b);
-    } else {
-      const v = Math.min(1, y.data[i]! / b);
-      // Stretch: paper (≥0.9) → white, faint thermal print pulled darker.
-      const t = Math.min(1, Math.max(0, (v - 0.25) / 0.65));
-      const g = filter === "bw" ? (v < 0.75 ? 0 : 255) : 255 * t * t * (3 - 2 * t);
-      d[j] = d[j + 1] = d[j + 2] = g;
+  if (filter !== "color") {
+    const g = enhance(img);
+    for (let i = 0, j = 0; i < g.length; i++, j += 4) {
+      d[j] = d[j + 1] = d[j + 2] = filter === "bw" ? (g[i]! < BW_CUT ? 0 : 255) : g[i]!;
+      d[j + 3] = 255;
     }
+    return out;
+  }
+  const bg = background(luma(img));
+  for (let i = 0, j = 0; i < bg.data.length; i++, j += 4) {
+    for (let c = 0; c < 3; c++) d[j + c] = Math.min(255, (img.data[j + c]! * 255) / bg.data[i]!);
     d[j + 3] = 255;
   }
   return out;
