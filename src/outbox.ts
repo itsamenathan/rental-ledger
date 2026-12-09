@@ -333,7 +333,8 @@ async function send(e: OutboxEntry) {
     if (!e.payload) throw new ApiError(400, "Nothing to send");
     const saved = await api<Transaction>("transactions", {
       method: "POST",
-      json: e.payload,
+      // Saved offline, so the form never warned about a possible duplicate: the server flags it for review instead.
+      json: { ...e.payload, flag_if_duplicate: true },
       signal: timeout(SAVE_TIMEOUT_MS),
       portfolio,
     });

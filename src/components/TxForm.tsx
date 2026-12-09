@@ -26,6 +26,8 @@ import {
 } from "../outbox.ts";
 import { useReceiptUploads } from "../receipt-uploads.ts";
 import ReceiptPicker from "./ReceiptPicker.tsx";
+import { DuplicateNotice } from "./PossibleDuplicates.tsx";
+import { usePossibleDuplicates } from "../possible-duplicates.ts";
 import type { ScanResult } from "../scanner/Scanner.tsx";
 import { readReceipt } from "../scanner/receipt-total.ts";
 
@@ -78,6 +80,12 @@ interface Props {
   onDelete?: () => void;
   /** Shown at the end of the form, above Delete / Save (e.g. the edit dialog's Stripe payout breakdown) */
   extra?: ReactNode;
+  /**
+   * A new entry warns about possible duplicates (same property and amount, a few days apart) when this is given: it
+   * opens one of them without closing the form, so what was typed stays. Change `duplicatesRev` to ask again.
+   */
+  onOpenEntry?: (id: number) => void;
+  duplicatesRev?: number;
 }
 
 /** Fields the form edits, as sent to the server (also what an offline edit compares against). */
@@ -152,7 +160,17 @@ function changedFields(before: Seed, payload: Record<string, unknown>) {
   return patch;
 }
 
-export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueued, onDelete, extra }: Props) {
+export default function TxForm({
+  existing,
+  queued,
+  prefill = {},
+  onSaved,
+  onQueued,
+  onDelete,
+  extra,
+  onOpenEntry,
+  duplicatesRev,
+}: Props) {
   const { overview, user } = useSession();
   const confirm = useConfirm();
   const sugg = useApi<Suggestions>("suggestions");
@@ -229,6 +247,18 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
   // Bumped when the form is cleared for another entry, so a slow OCR result can't land in the next one.
   const scanSeq = useRef(0);
   const dateTouched = useRef(!!prefill.date); // a date given by the caller (e.g. a bill) is kept
+  // A new entry: other entries of this property with this exact signed amount a few days either side (warn only).
+  const typedAmount = Number(amount.replace(/[$,\s]/g, ""));
+  const lookalikes = usePossibleDuplicates(
+    !seed && onOpenEntry && typedAmount > 0
+      ? {
+          propertyId,
+          date,
+          amount: (kind === "expense" ? -1 : 1) * (refund ? -1 : 1) * typedAmount,
+          rev: duplicatesRev,
+        }
+      : null,
+  );
 
   /**
    * A new entry's scanned receipt: read its text on this device and fill the amount (and date) if they're still
@@ -796,6 +826,7 @@ export default function TxForm({ existing, queued, prefill = {}, onSaved, onQueu
         </details>
       </div>
 
+      {lookalikes && onOpenEntry && <DuplicateNotice found={lookalikes} onOpen={onOpenEntry} />}
       {extra}
       <div className="form-actions ef-foot">
         {error && <div className="alert error">{error}</div>}

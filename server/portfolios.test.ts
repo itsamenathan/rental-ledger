@@ -615,6 +615,47 @@ describe("portfolio isolation", () => {
     expect(changedB(before)).toEqual([]);
   }, 30_000);
 
+  it("never matches B's entries when looking for possible duplicates, over REST or MCP", async () => {
+    const before = snapshotB();
+    // A's own entry (Alpha, 2026-03-14, -1234.56) is found, so the lookup works at all.
+    const own = await call(
+      "GET",
+      `/api/transactions/similar?property_id=${A.property}&date=2026-03-14&amount=-1234.56`,
+    );
+    expect(own.status).toBe(200);
+    expect(JSON.parse(own.text).total).toBe(1);
+    // B's property is another portfolio's: refused. B's date and amount in A's property match nothing.
+    const other = await call(
+      "GET",
+      `/api/transactions/similar?property_id=${B.property}&date=2026-03-14&amount=-${B_AMOUNT}`,
+    );
+    expect(other.status).toBe(400);
+    expect(leaks(other.text)).toBe(false);
+    const mine = await call(
+      "GET",
+      `/api/transactions/similar?property_id=${A.property}&date=2026-03-14&amount=-${B_AMOUNT}`,
+    );
+    expect(JSON.parse(mine.text)).toMatchObject({ total: 0, items: [] });
+    for (const property of [B.property, A.property]) {
+      const text = await mcp("tools/call", {
+        name: "find_possible_duplicates",
+        arguments: { property, date: "2026-03-14", amount: -Number(B_AMOUNT) },
+      });
+      expect(leaks(text.replace(/-?4321\.09/g, ""))).toBe(false);
+      expect(text).not.toContain("Canary");
+    }
+    // The offline-replay marker never reaches B's rows from A.
+    const replay = await call("POST", "/api/transactions", {
+      property_id: B.property,
+      date: "2026-03-14",
+      amount: -Number(B_AMOUNT),
+      category: "Supplies",
+      flag_if_duplicate: true,
+    });
+    expect(replay.status).toBeGreaterThanOrEqual(400);
+    expect(changedB(before)).toEqual([]);
+  });
+
   it("refuses B's ids sent in a request body, and changes nothing of B", async () => {
     const before = snapshotB();
     const entry = { date: "2026-05-01", amount: -5, property_id: A.property, category: "Cleaning" };

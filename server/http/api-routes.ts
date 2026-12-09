@@ -153,6 +153,8 @@ api.post("/transactions/bulk-delete", async (c) => {
   const { ids } = z.object({ ids: z.array(z.number().int()).min(1).max(5000) }).parse(await body(c));
   return c.json(ledger.bulkDelete(getDb(), actorOf(c), ids));
 });
+// Before `/:id`, which would take "similar" for an id. The entry form asks this while an entry is being typed.
+api.get("/transactions/similar", (c) => c.json(ledger.similarTransactions(getDb(), c.req.query())));
 api.get("/transactions/:id", (c) => {
   const db = getDb();
   const t = ledger.getTransaction(db, id(c));

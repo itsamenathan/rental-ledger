@@ -26,7 +26,7 @@ Streamable HTTP MCP endpoint: \`POST /mcp\` with the same Bearer key. Example cl
       }
     }
 
-Tools: get_overview, list_categories, search_transactions, get_transaction, add_expense, add_transaction,
+Tools: get_overview, list_categories, search_transactions, get_transaction, find_possible_duplicates, add_expense, add_transaction,
 bulk_add_transactions, update_transaction, bulk_update_transactions, delete_transaction, flag_for_review,
 attach_receipt, list_files, link_attachment, unlink_attachment, update_attachment, get_summary, get_tax_report, list_occupancy, set_occupancy, set_tax_year_inputs,
 list_owner_stays, add_owner_stay, update_owner_stay, delete_owner_stay, list_owner_stay_candidates,
@@ -84,6 +84,8 @@ manager paperwork belong to one property. Users, API keys, categories, receipt r
     POST   /api/transactions/bulk-update       {ids:[...], patch:{...}} or {changes:[{id, patch}]}; all or nothing
                                         (400 details.failures = [{id, error}]); returns before:[...] to undo
     POST   /api/transactions/bulk-delete       {ids:[...]}
+    GET    /api/transactions/similar?property_id=&date=&amount=   possible duplicates (same property and signed
+                                        amount, ±3 days) of an entry you are about to add; read-only
     GET    /api/transactions/:id               includes attachments
     PATCH  /api/transactions/:id
     DELETE /api/transactions/:id               soft delete; POST /api/transactions/:id/restore to undo

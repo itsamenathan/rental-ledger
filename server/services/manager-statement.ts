@@ -16,7 +16,14 @@ import { audit, badRequest, cents, requireWrite, type Actor } from "../context.t
 import { parseCsv } from "./csv.ts";
 import { notFeeImport } from "./fee-sources.ts";
 import { dismissedPhrases, findInvoiceRepeats } from "./invoice-repeats.ts";
-import { createTransaction, listCategories, resolvePropertyId, updateTransaction, type Category } from "./ledger.ts";
+import {
+  createTransaction,
+  listCategories,
+  possibleDuplicateRows,
+  resolvePropertyId,
+  updateTransaction,
+  type Category,
+} from "./ledger.ts";
 
 // ======================= small helpers =======================
 
@@ -564,6 +571,8 @@ interface LedgerRow {
   reference: string;
 }
 
+type PossibleDuplicates = ReturnType<typeof possibleDuplicateRows>;
+
 export interface IncomeRowView extends Reservation {
   /** matched: the payout is in the ledger (one deposit, or a VRBO deposit + balance). differs: a deposit around the
    * stay is close but not equal. missing: nothing found (Airbnb). batched: a VRBO / direct-booking payout not tied to
@@ -572,6 +581,9 @@ export interface IncomeRowView extends Reservation {
   transaction_id?: number;
   transaction_date?: string;
   transactions?: { id: number; date: string; amount: number }[];
+  /** Missing only: entries of the property that look like the one that would be added (same amount, within 3 days),
+   * leaving out the deposits and invoice lines any saved statement or invoice already claims. */
+  possible_duplicates?: PossibleDuplicates;
   /** Ledger amount minus statement payout, for "differs". */
   difference?: number;
   /** The reservation id is already noted on the ledger row(s). */
@@ -593,6 +605,8 @@ export interface LineView extends InvoiceLine {
   ledger_category?: string;
   /** Date the new row will get. */
   date: string;
+  /** Not in the ledger yet: entries that look like the one that would be added (see `IncomeRowView`). */
+  possible_duplicates?: PossibleDuplicates;
 }
 
 export interface Check {
@@ -922,6 +936,10 @@ function analyze(db: DB, input: PreviewInput, ctx?: ManagerContext): Analysis {
   /** Warning text -> the text its "explained" key is hashed from, when the wording changed after people explained it. */
   const keyTextOf = new Map<string, string>();
 
+  // Entries this review has spoken for (deposits matched to a stay, ledger rows matched to an invoice line, in any saved
+  // statement): never offered as the possible duplicate of a row it proposes to add.
+  const claimed = new Set<number>(context.claims.used);
+
   // ---------- income ----------
   const income: IncomeRowView[] = [];
   let unlisted: Analysis["unlisted"] = [];
@@ -949,6 +967,9 @@ function analyze(db: DB, input: PreviewInput, ctx?: ManagerContext): Analysis {
         differs.set(r.reservation_id, [hit]);
       }
     }
+    for (const rows of [...claims.matched.values(), ...differs.values()]) for (const h of rows) claimed.add(h.id);
+    // A deposit already noted as another reservation's belongs to that stay.
+    for (const p of claims.pool) if (otherTag(p)) claimed.add(p.id);
     const view = (rows: LedgerRow[]) => rows.map((h) => ({ id: h.id, date: h.date, amount: h.amountCents / 100 }));
     for (const r of rs) {
       const hits = claims.matched.get(r.reservation_id);
@@ -1061,6 +1082,7 @@ function analyze(db: DB, input: PreviewInput, ctx?: ManagerContext): Analysis {
         }
       });
     }
+    for (const id of used) claimed.add(id);
     const catById = new Map(allCats.map((c) => [c.id, c]));
     flat.forEach((f, n) => {
       const hit = matchOf.get(n);
@@ -1128,6 +1150,15 @@ function analyze(db: DB, input: PreviewInput, ctx?: ManagerContext): Analysis {
           text: `Invoice ${inv.number} was paid ${shortDate(inv.paid)} ${inv.paid.slice(0, 4)}; its lines are dated ${shortDate(date)} (end of the service month), like your earlier months`,
         });
   }
+
+  // What would be added might already be there under another name: same amount, within 3 days of the date it gets.
+  const lookalikes = (date: string, amountCents: number) => {
+    const found = possibleDuplicateRows(db, { propertyId, date, amountCents, excludeIds: [...claimed] }, 3);
+    return found.total ? found : undefined;
+  };
+  for (const i of income)
+    if (i.status === "missing") i.possible_duplicates = lookalikes(i.suggested_date!, cents(i.payout));
+  for (const l of lines) if (l.status !== "exists") l.possible_duplicates = lookalikes(l.date, -cents(l.amount));
 
   // ---------- statement vs invoice ----------
   if (statement && invoices.length) {

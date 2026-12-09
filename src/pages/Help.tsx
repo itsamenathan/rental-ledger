@@ -77,6 +77,13 @@ const HELP_SECTIONS: Section[] = [
             totals; the tax report lists these entries.
           </li>
           <li>
+            <strong>Possible duplicate</strong>: while you add an entry, a yellow note appears above Save when another
+            entry in the same property has exactly this amount (income and expense are different amounts) within 3 days
+            either side of the date, whatever its vendor or category. Tap a match to open it; what you typed stays. It
+            only warns, so Save works as usual. Saved without a connection, the check can't run, so the entry is flagged
+            for review once it syncs if it looks like one you already have.
+          </li>
+          <li>
             Deleting acts at once and offers <strong>Undo</strong> in the message at the bottom. Every change is in{" "}
             <Link to="/settings/audit">Change history</Link>.
           </li>
@@ -241,7 +248,9 @@ const HELP_SECTIONS: Section[] = [
           <li>
             <strong>Invoice lines</strong> missing from the ledger can be added in one step, with the subcategory your
             earlier entries used. Tick what to add in the Payouts and Invoice lists; the "Add" bar sits right under them
-            and follows you down the page.
+            and follows you down the page. If a line or payout you're about to add looks like an entry you already have
+            (same amount within 3 days, and not already matched to something on the statement or invoice), a yellow{" "}
+            <strong>Possible duplicate</strong> note under it names that entry so you can check first.
           </li>
           <li>
             <strong>Warnings</strong> point out differences (a payout that doesn't match, a charge billed again). "Mark

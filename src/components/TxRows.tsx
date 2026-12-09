@@ -208,6 +208,7 @@ export function TxRow({
         </label>
       )}
       <button
+        type="button" // a row can sit inside a form (the duplicate warning in the entry form): tapping it must not submit it
         className="row-btn"
         {...press.handlers}
         onClick={() => {

@@ -418,3 +418,56 @@ describe("reconcile + apply", () => {
     ).toThrow();
   });
 });
+
+describe("possible duplicates of what would be added", () => {
+  it("warns about an entry typed by hand that looks like an invoice line, and only for lines that would be added", () => {
+    const { db, actor } = setup({ history: true });
+    // The invoice's $30 Minut line (Services), typed by hand as a Supplies purchase three days before the line's date.
+    const typed = ledger.createTransaction(db, null, { date: "2026-10-28", amount: -30, category: "Supplies" });
+    const p = ms.previewManagerMonth(db, { statement_csv: STATEMENT, invoice_text: INVOICE_TEXT });
+    const minut = p.lines.find((l) => l.item === "Minut")!;
+    expect(minut.status).toBe("missing");
+    expect(minut.possible_duplicates).toMatchObject({ total: 1, days: 3, items: [{ id: typed.id }] });
+    // Nothing else is $30 near the end of the month.
+    expect(p.lines.filter((l) => l.possible_duplicates).map((l) => l.item)).toEqual(["Minut"]);
+    expect(p.income.some((i) => i.possible_duplicates)).toBe(false);
+
+    // Creating it doesn't flag or refuse anything: the warning was only in the preview.
+    const res = ms.applyManagerMonth(db, actor, {
+      statement_csv: STATEMENT,
+      invoice_text: INVOICE_TEXT,
+      create_lines: [minut.index],
+    });
+    const made = ledger.getTransaction(db, res.created_expenses[0]!);
+    expect(made.needs_review).toBe(false);
+    // Once it exists, the line is "exists" and no longer warns.
+    const after = ms.previewManagerMonth(db, { statement_csv: STATEMENT, invoice_text: INVOICE_TEXT });
+    expect(after.lines.find((l) => l.item === "Minut")).toMatchObject({ status: "exists" });
+    expect(after.lines.find((l) => l.item === "Minut")!.possible_duplicates).toBeUndefined();
+  });
+
+  it("doesn't call the entry already matched to an equal line a duplicate of the other one", () => {
+    const { db } = setup({ history: true });
+    // Propane ($50, Supplies) is matched to this entry; the dump run ($50, Maintenance) is still missing.
+    ledger.createTransaction(db, null, { date: "2026-10-31", amount: -50, category: "Supplies" });
+    const p = ms.previewManagerMonth(db, { statement_csv: STATEMENT, invoice_text: INVOICE_TEXT });
+    const fifty = p.lines.filter((l) => l.amount === 50);
+    expect(fifty.map((l) => l.status).sort()).toEqual(["exists", "missing"]);
+    expect(fifty.every((l) => !l.possible_duplicates)).toBe(true);
+  });
+
+  it("leaves out a deposit already noted as another stay's", () => {
+    const { db } = setup({ history: true });
+    // Equal in size to this month's missing Airbnb payout (R2, $400) and near its date, but tagged to reservation R9.
+    ledger.createTransaction(db, null, {
+      date: "2026-10-12",
+      amount: 400,
+      category: "Rental Income",
+      description: "Reservation R9 (check-in 2026-09-28)",
+    });
+    const p = ms.previewManagerMonth(db, { statement_csv: STATEMENT, invoice_text: INVOICE_TEXT });
+    const r2 = p.income.find((i) => i.reservation_id === "R2")!;
+    expect(r2.status).toBe("missing");
+    expect(r2.possible_duplicates).toBeUndefined();
+  });
+});

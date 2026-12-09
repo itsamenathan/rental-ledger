@@ -14,6 +14,8 @@ export default function AddEntry() {
   const scoped = useScopedPath();
   const [added, setAdded] = useState<Transaction[]>([]);
   const [editing, setEditing] = useState<number | null>(null);
+  // Bumped when an entry opened from the duplicate warning changes, so the warning asks again.
+  const [duplicatesRev, setDuplicatesRev] = useState(0);
   const toast = useToast();
   const navigate = useNavigate();
   // Links like /add?category_id=3&amount=69.95&date=2026-08-01 (from a missing recurring bill) pre-fill the form.
@@ -78,6 +80,8 @@ export default function AddEntry() {
             if (!another) void navigate(scoped(back?.startsWith("/") ? back : "/transactions"));
           }}
           onQueued={(text) => toast({ text, kind: "ok" })}
+          onOpenEntry={setEditing}
+          duplicatesRev={duplicatesRev}
         />
       </div>
       {addedRows.length > 0 && (
@@ -96,7 +100,10 @@ export default function AddEntry() {
           id={editing}
           initial={added.find((t) => t.id === editing)}
           onClose={() => setEditing(null)}
-          onChanged={() => void list.reload()}
+          onChanged={() => {
+            void list.reload();
+            setDuplicatesRev((n) => n + 1);
+          }}
         />
       )}
     </div>

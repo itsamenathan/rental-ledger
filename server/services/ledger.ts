@@ -12,6 +12,7 @@ import {
   lte,
   ne,
   not,
+  notInArray,
   or,
   sql,
   type SQL,
@@ -31,6 +32,7 @@ import {
   transactions,
   users,
 } from "../db/schema.ts";
+import { POSSIBLE_DUPLICATE_DAYS } from "./duplicate-window.ts";
 import { isFeeSource, notFeeImport } from "./fee-sources.ts";
 import {
   AppError,
@@ -952,6 +954,103 @@ function uploadsOf(raw: unknown): number[] {
   return ids == null ? [] : uploadIds.parse(ids);
 }
 
+const shiftDate = (iso: string, days: number) =>
+  new Date(Date.parse(iso + "T00:00:00Z") + days * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * Possible duplicates of an entry about to be added (the glossary's definition): live entries of the same property
+ * with exactly this signed amount, dated within `POSSIBLE_DUPLICATE_DAYS` either side. Payout fee rows never count.
+ * `excludeIds` are entries already spoken for (the Manager review's matches). Nearest date first.
+ */
+export function possibleDuplicates(
+  db: DB,
+  q: { propertyId: number; date: string; amountCents: number; excludeIds?: number[] },
+): number[] {
+  if (!q.amountCents) return [];
+  const rows = db
+    .select({ id: t.id, date: t.date })
+    .from(t)
+    .where(
+      and(
+        isNull(t.deletedAt),
+        txInPortfolio(db),
+        eq(t.propertyId, q.propertyId),
+        eq(t.amountCents, q.amountCents),
+        gte(t.date, shiftDate(q.date, -POSSIBLE_DUPLICATE_DAYS)),
+        lte(t.date, shiftDate(q.date, POSSIBLE_DUPLICATE_DAYS)),
+        notFeeImport,
+        q.excludeIds?.length ? notInArray(t.id, q.excludeIds) : undefined,
+      ),
+    )
+    .all();
+  const gap = (d: string) => Math.abs(Date.parse(d + "T00:00:00Z") - Date.parse(q.date + "T00:00:00Z"));
+  return rows.sort((a, b) => gap(a.date) - gap(b.date) || a.id - b.id).map((r) => r.id);
+}
+
+const similarQuery = z.object({
+  property_id: z.coerce.number().int().optional(),
+  property: z.string().optional().describe("Property name, when property_id isn't given"),
+  date: isoDate,
+  amount: z.coerce.number().describe("Signed: expenses negative, income positive (a refund is the other way round)"),
+  exclude: z
+    .preprocess(
+      (v) => (typeof v === "string" ? v.split(",").filter(Boolean) : v),
+      z.array(z.coerce.number().int().positive()).max(500),
+    )
+    .optional()
+    .describe("Entry ids to leave out"),
+});
+
+/**
+ * The entry form's lookup (and the MCP tool's): the possible duplicates of an entry with this property, date and
+ * signed amount, as the list's rows (nearest date first, at most 20; `total` counts them all). Reads only.
+ */
+export function similarTransactions(db: DB, raw: unknown) {
+  const q = similarQuery.parse(raw);
+  return possibleDuplicateRows(db, {
+    propertyId: resolvePropertyId(db, q.property_id ?? q.property),
+    date: q.date,
+    amountCents: cents(q.amount),
+    excludeIds: q.exclude,
+  });
+}
+
+/** `possibleDuplicates` as the list's rows, nearest date first: `limit` of them, and `total` counts every match. */
+export function possibleDuplicateRows(
+  db: DB,
+  q: { propertyId: number; date: string; amountCents: number; excludeIds?: number[] },
+  limit = 20,
+) {
+  const ids = possibleDuplicates(db, q);
+  const shown = ids.slice(0, limit);
+  const byId = new Map(
+    (shown.length ? listTransactions(db, { ids: shown, limit: shown.length }).items : []).map((i) => [i.id, i]),
+  );
+  return {
+    days: POSSIBLE_DUPLICATE_DAYS,
+    total: ids.length,
+    items: shown.flatMap((id) => byId.get(id) ?? []),
+  };
+}
+
+/** "Possible duplicate of Mar 3 · Home Depot · $48.12" for the entry an offline replay was flagged for. */
+function duplicateNote(db: DB, ids: number[]) {
+  const shown = ids.slice(0, 3).map((id) => {
+    const e = getTransaction(db, id);
+    const day = new Date(e.date + "T00:00:00Z").toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    });
+    const vendor = e.vendor.trim();
+    const name = vendor ? [vendor, e.subcategory.trim()].filter(Boolean).join(" · ") : e.category;
+    const amount = `$${Math.abs(e.amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return `${day} · ${name} · ${amount}`;
+  });
+  const more = ids.length > shown.length ? ` and ${ids.length - shown.length} more` : "";
+  return `Possible duplicate of ${shown.join("; ")}${more}. Saved while offline, so it wasn't checked when you added it.`;
+}
+
 export function createTransaction(db: DB, actor: Actor | null, raw: unknown, opts: CreateOptions = {}): Transaction {
   if (actor) requireWrite(actor);
   // A retried save (offline outbox, lost response) returns the entry the first attempt created. Checked before
@@ -974,7 +1073,18 @@ export function createTransaction(db: DB, actor: Actor | null, raw: unknown, opt
   }
   const uploads = uploadsOf(raw);
   if (uploads.length && !actor) throw badRequest("upload_ids need a signed-in user");
+  // An entry saved offline was never shown the form's warning (REST only, read from the raw body like `client_id`):
+  // the replay flags it for review when it looks like one already in the ledger. A retry returned above, unflagged.
+  const unchecked = (raw as { flag_if_duplicate?: unknown } | null)?.flag_if_duplicate === true;
   return tx(db, () => {
+    const dupes = unchecked
+      ? possibleDuplicates(db, { propertyId: row.propertyId, date: row.date, amountCents: row.amountCents })
+      : [];
+    if (dupes.length) {
+      const note = duplicateNote(db, dupes);
+      row.needsReview = true;
+      row.reviewNote = row.reviewNote.trim() ? `${row.reviewNote.trim()} ${note}` : note;
+    }
     const id = insertRow(db, actor, row, opts.source ?? actor?.via ?? "cli");
     if (uploads.length) claimUploads(db, actor!, id, uploads);
     const created = getTransaction(db, id);
