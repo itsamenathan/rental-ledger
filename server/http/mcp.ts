@@ -135,41 +135,39 @@ const receiptFields = {
     .optional()
     .describe("Dollar threshold for 'threshold'; null = app default ($75)"),
 };
+// Tool inputs reuse the services' zod fields so the schema agents see matches what the service enforces. MCP leaves
+// out property_id / category_id (agents pass a name or id in property / category) and overrides a description only
+// where an agent needs more than the service's.
+const txFields = z.object(ledger.txFields).omit({ property_id: true, category_id: true }).shape;
 const txShape = {
-  date: z.string().describe("YYYY-MM-DD"),
-  amount: z.number().describe("Signed dollars: income positive, expenses NEGATIVE"),
-  category: z.string().describe("Category name (see list_categories)"),
+  ...txFields,
   property: one,
-  subcategory: z.string().optional(),
-  vendor: z.string().optional().describe("Payee for expenses, payer for income (e.g. Airbnb, VRBO)"),
-  allocation: z.enum(["direct", "indirect"]).nullable().optional().describe("Defaults from the category"),
-  possible_depreciation: z
-    .boolean()
-    .optional()
-    .describe(
-      "Flag an expense for the preparer to decide whether to depreciate it instead of expensing it. The totals don't change.",
-    ),
-  depreciation_note: z.string().optional().describe("Why it's flagged, for the preparer"),
-  description: z.string().optional(),
-  account: z.string().optional(),
-  reference: z.string().optional().describe("Bank description / transaction id"),
-  external_id: z.string().optional().describe("Stable unique id from the source; prevents double import"),
-  client_id: z
-    .string()
-    .optional()
-    .describe("Idempotency key: retrying with the same client_id returns the entry already saved"),
-  needs_review: z.boolean().optional(),
-  review_note: z.string().optional(),
-  recurring_id: z
-    .number()
-    .int()
-    .nullable()
-    .optional()
-    .describe(
-      "The recurring bill (get_recurring series id) this is a payment of; left out, it joins the one it matches. null takes it out of its bill (update_transaction)",
-    ),
-  refund: z.boolean().optional().describe("true if the sign intentionally differs from the category kind"),
+  amount: txFields.amount.describe("Signed dollars: income positive, expenses NEGATIVE"),
+  category: ref.describe("Category name or id (see list_categories)"),
+  vendor: txFields.vendor.describe("Payee for expenses, payer for income (e.g. Airbnb, VRBO)"),
+  recurring_id: txFields.recurring_id.describe(
+    "The recurring bill (get_recurring series id) this is a payment of; left out, it joins the one it matches",
+  ),
 };
+// Patch tools take the service's patch fields, which leave out the create defaults: zod 4 fills `.default()` values
+// even in `.optional()` fields, so reusing the create fields would reset every field the agent didn't send. (Its one
+// default, refund: false, only feeds the sign check and is never saved.)
+const txPatchFields = ledger.transactionPatch.omit({ property_id: true, category_id: true }).shape;
+const txPatchShape = {
+  ...txPatchFields,
+  property: one,
+  amount: txShape.amount.optional(),
+  category: txShape.category.optional(),
+  recurring_id: txPatchFields.recurring_id.describe(
+    "The recurring bill (get_recurring series id) this is a payment of; null takes it out of its bill",
+  ),
+  refund: txPatchFields.refund.describe(txFields.refund.description ?? ""),
+  expected_updated_at: txPatchFields.expected_updated_at.describe(
+    "updated_at from when you read it; refused if the entry changed since",
+  ),
+};
+const occupancyFields = rental.occupancyInput.omit({ property_id: true }).shape;
+const ownerStayFields = ownerStays.ownerStayInput.omit({ property_id: true }).shape;
 
 export function buildMcpServer(actor: Actor) {
   const server = new McpServer({ name: "rental-ledger", version: "1.0.0" }, { instructions: INSTRUCTIONS });
@@ -365,15 +363,7 @@ export function buildMcpServer(actor: Actor) {
         "Change fields on a transaction. Only the given fields change. Setting needs_review=false clears the review note.",
       inputSchema: {
         id: z.number().int(),
-        ...Object.fromEntries(
-          Object.entries(txShape)
-            .filter(([k]) => k !== "external_id" && k !== "client_id")
-            .map(([k, v]) => [k, (v as z.ZodType).optional()]),
-        ),
-        expected_updated_at: z
-          .string()
-          .optional()
-          .describe("updated_at from when you read it; refused if the entry changed since"),
+        ...txPatchShape,
       },
     },
     wrap(({ id, ...patch }) => ledger.updateTransaction(db, actor, id as number, patch)),
@@ -386,15 +376,15 @@ export function buildMcpServer(actor: Actor) {
         "Apply the same change to many transactions (e.g. recategorize). All or nothing: if any entry can't take the change, nothing is saved and the error lists each one.",
       inputSchema: {
         ids: z.array(z.number().int()).min(1),
-        property: z.union([z.number().int(), z.string()]).optional().describe("Move them to this property"),
-        category: z.string().optional(),
-        subcategory: z.string().optional(),
-        vendor: z.string().optional(),
-        allocation: z.enum(["direct", "indirect"]).nullable().optional(),
-        possible_depreciation: z.boolean().optional().describe("Flag for the preparer, or false to clear"),
-        account: z.string().optional(),
-        needs_review: z.boolean().optional(),
-        review_note: z.string().optional(),
+        property: txPatchShape.property.describe("Move them to this property"),
+        category: txPatchShape.category,
+        subcategory: txPatchShape.subcategory,
+        vendor: txPatchShape.vendor,
+        allocation: txPatchShape.allocation,
+        possible_depreciation: txPatchShape.possible_depreciation.describe("Flag for the preparer, or false to clear"),
+        account: txPatchShape.account,
+        needs_review: txPatchShape.needs_review,
+        review_note: txPatchShape.review_note,
       },
     },
     // `before` is the app's Undo; an agent undoes with another bulk update, so keep the answer small
@@ -632,15 +622,7 @@ export function buildMcpServer(actor: Actor) {
     "set_occupancy",
     {
       description: "Create or replace a month's occupancy (nights booked, owner/personal nights, check-ins).",
-      inputSchema: {
-        month: z.string().describe("YYYY-MM"),
-        property: one,
-        nights_available: z.number().int().optional(),
-        nights_booked: z.number().int(),
-        owner_nights: z.number().int().default(0),
-        check_ins: z.number().int().default(0),
-        notes: z.string().optional(),
-      },
+      inputSchema: { ...occupancyFields, property: one, month: occupancyFields.month.describe("YYYY-MM") },
     },
     wrap((args) => rental.upsertOccupancy(db, actor, args)),
   );
@@ -666,13 +648,7 @@ export function buildMcpServer(actor: Actor) {
         "Record a personal-use stay by date. Its nights become that month's owner (personal) nights, split by each " +
         "night's date across months and years. Rejects overlaps with another stay; returns warnings when it " +
         "overlaps guest reservations on the calendar.",
-      inputSchema: {
-        property: one,
-        start_date: z.string().describe("First night, YYYY-MM-DD"),
-        end_date: z.string().describe("Checkout day, YYYY-MM-DD (not counted)"),
-        kind: z.enum(ownerStays.OWNER_STAY_KINDS).optional(),
-        note: z.string().optional(),
-      },
+      inputSchema: { ...ownerStayFields, property: one },
     },
     wrap((args) => ownerStays.addOwnerStay(db, actor, args)),
   );
@@ -681,13 +657,7 @@ export function buildMcpServer(actor: Actor) {
     "update_owner_stay",
     {
       description: "Change an owner stay's dates, kind or note.",
-      inputSchema: {
-        id: z.number().int(),
-        start_date: z.string().optional(),
-        end_date: z.string().optional(),
-        kind: z.enum(ownerStays.OWNER_STAY_KINDS).nullable().optional(),
-        note: z.string().optional(),
-      },
+      inputSchema: { id: z.number().int(), ...ownerStays.ownerStayPatch.shape },
     },
     wrap(({ id, ...patch }) => ownerStays.updateOwnerStay(db, actor, id, patch)),
   );

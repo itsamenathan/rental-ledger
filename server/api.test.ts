@@ -394,6 +394,75 @@ describe("mcp", () => {
     ).json();
     expect(denied.result.isError).toBe(true);
   });
+
+  it("the API guide mentions every MCP tool", async () => {
+    const { API_GUIDE } = await import("./guide.ts");
+    const list: any = await (await rpc("tools/list", {})).json();
+    const names: string[] = list.result.tools.map((t: any) => t.name);
+    expect(names.length).toBeGreaterThan(50);
+    expect(names.filter((n) => !new RegExp(`\\b${n}\\b`).test(API_GUIDE))).toEqual([]);
+  });
+
+  it("update_transaction changes only the fields it's given", async () => {
+    const call = async (name: string, args: unknown) => {
+      const res: any = await (await rpc("tools/call", { name, arguments: args })).json();
+      expect(res.result.isError).toBeFalsy();
+      return JSON.parse(res.result.content[0].text);
+    };
+    const tx = await call("add_expense", {
+      date: "2026-05-02",
+      amount: 40,
+      category: "Cleaning",
+      vendor: "Sparkle Co",
+      subcategory: "Turnover",
+      description: "May turnover",
+      account: "Amex",
+      reference: "SPARKLE 0502",
+      allocation: "indirect",
+      possible_depreciation: true,
+      depreciation_note: "new vacuum included",
+      needs_review: true,
+      review_note: "check rate",
+    });
+    const after = await call("update_transaction", { id: tx.id, amount: -45 });
+    const { amount: _a, updated_at: _u, updated_by: _b, ...rest } = tx;
+    expect(after).toMatchObject({ ...rest, amount: -45 });
+    expect(rest).toMatchObject({ vendor: "Sparkle Co", allocation: "indirect", possible_depreciation: true });
+  });
+
+  it("advertises the same input rules the services enforce", async () => {
+    const list: any = await (await rpc("tools/list", {})).json();
+    const tools: any[] = list.result.tools;
+    const input = (name: string) => tools.find((t) => t.name === name).inputSchema;
+    const date = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" };
+
+    const occ = input("set_occupancy");
+    expect(occ.required ?? []).not.toContain("nights_booked");
+    expect(occ.properties.month.pattern).toBe("^\\d{4}-(0[1-9]|1[0-2])$");
+    expect(occ.properties.nights_booked).toMatchObject({ minimum: 0, maximum: 31 });
+
+    expect(input("add_owner_stay").properties.start_date).toMatchObject(date);
+    expect(input("add_owner_stay").properties.end_date).toMatchObject(date);
+    expect(input("update_owner_stay").properties.start_date).toMatchObject(date);
+
+    for (const name of ["add_transaction", "add_expense"]) {
+      const tx = input(name);
+      expect(tx.properties.date).toMatchObject(date);
+      expect(tx.properties.client_id.anyOf ?? [tx.properties.client_id]).toContainEqual(
+        expect.objectContaining({ type: "string", minLength: 8 }),
+      );
+      expect(tx.properties.subcategory).toMatchObject({ type: "string", maxLength: 100 });
+      expect(tx.required.sort()).toEqual(["amount", "category", "date"]);
+      expect(tx.properties).not.toHaveProperty("property_id");
+      expect(tx.properties).not.toHaveProperty("category_id");
+    }
+    const bulk = input("bulk_add_transactions").properties.transactions.items;
+    expect(bulk.properties.date).toMatchObject(date);
+    const upd = input("update_transaction");
+    expect(upd.required).toEqual(["id"]);
+    expect(upd.properties.date).toMatchObject(date);
+    expect(upd.properties.subcategory).toMatchObject({ type: "string", maxLength: 100 });
+  });
 });
 
 function textPdf(lines: string[]) {
