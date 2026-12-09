@@ -438,7 +438,8 @@ export function resolveCategory(db: DB, ref: number | string): Category {
 
 // ======================= transactions =======================
 
-const txFields = {
+/** Transaction input fields, shared with the MCP tool schemas. */
+export const txFields = {
   property: z
     .union([z.number().int(), z.string()])
     .optional()

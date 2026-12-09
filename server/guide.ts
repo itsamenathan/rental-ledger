@@ -26,16 +26,35 @@ Streamable HTTP MCP endpoint: \`POST /mcp\` with the same Bearer key. Example cl
       }
     }
 
-Tools: get_overview, list_categories, search_transactions, get_transaction, find_possible_duplicates, add_expense, add_transaction,
-bulk_add_transactions, update_transaction, bulk_update_transactions, delete_transaction, flag_for_review,
-attach_receipt, list_files, link_attachment, unlink_attachment, update_attachment, get_summary, get_tax_report, list_occupancy, set_occupancy, set_tax_year_inputs,
-list_owner_stays, add_owner_stay, update_owner_stay, delete_owner_stay, list_owner_stay_candidates,
-dismiss_owner_stay_candidate, compare_occupancy_calendar, apply_calendar_to_occupancy,
-get_calendar, list_calendar_feeds, add_calendar_feed, refresh_calendar_feeds,
-add_category, update_category, delete_category, add_subcategory, rename_subcategory,
-remove_subcategory, set_subcategory_receipt_rule, list_receipt_exclusions, add_receipt_exclusion, remove_receipt_exclusion,
-get_state_tax, mark_state_tax_paid, link_state_tax_expense, clear_state_tax_paid, set_state_tax_location_id,
-month_summary, category_by_month, year_totals, get_todo, list_possible_duplicates, dismiss_possible_duplicates, get_recurring, track_recurring, update_recurring, delete_recurring, dismiss_recurring, recent_changes, undo_change.
+Tools, by area (each tool's own description has the details):
+
+- **Entries:** get_overview, list_categories, search_transactions, get_transaction, find_possible_duplicates,
+  add_expense, add_transaction, bulk_add_transactions, update_transaction, bulk_update_transactions,
+  delete_transaction, flag_for_review, list_possible_duplicates, dismiss_possible_duplicates.
+- **Importing a CSV export:** inspect_csv (columns and a suggested mapping), preview_csv_import (check each row
+  against the ledger without writing), then bulk_add_transactions; list_import_profiles and save_import_profile keep
+  a mapping per bank or provider layout.
+- **Payout fees:** preview_stripe_fees and import_stripe_fees (Stripe payments export), preview_airbnb_fees and
+  import_airbnb_fees (Airbnb earnings export) add each payout's fees and the matching add-back to its deposit.
+- **Receipts and files:** attach_receipt, list_files, link_attachment, unlink_attachment, update_attachment,
+  list_receipt_exclusions, add_receipt_exclusion, remove_receipt_exclusion.
+- **Categories:** add_category, update_category, delete_category, add_subcategory, rename_subcategory,
+  remove_subcategory, set_subcategory_receipt_rule.
+- **Occupancy and stays:** list_occupancy, set_occupancy, list_owner_stays, add_owner_stay, update_owner_stay,
+  delete_owner_stay, list_owner_stay_candidates, dismiss_owner_stay_candidate, compare_occupancy_calendar,
+  apply_calendar_to_occupancy, keep_occupancy_numbers (keep the saved guest nights when the calendar differs).
+- **Booking calendar:** get_calendar, list_calendar_feeds, add_calendar_feed, refresh_calendar_feeds,
+  import_reservation_history (past stays from a reservations export CSV), clear_reservation_history.
+- **Manager paperwork:** list_manager_months, save_manager_document (owner-statement CSV or invoice),
+  preview_manager_month (reconcile a month without writing), apply_manager_month, explain_manager_check;
+  list_invoice_repeat_dismissals, dismiss_invoice_repeat and remove_invoice_repeat_dismissal manage invoice phrases
+  that legitimately recur.
+- **Reports and tax:** get_summary, get_tax_report, set_tax_year_inputs, month_summary, category_by_month,
+  year_totals, get_state_tax, mark_state_tax_paid, link_state_tax_expense, clear_state_tax_paid,
+  set_state_tax_location_id.
+- **To do and recurring bills:** get_todo, get_recurring, track_recurring, update_recurring, delete_recurring,
+  dismiss_recurring.
+- **History:** recent_changes, undo_change.
 
 ## Data model
 
