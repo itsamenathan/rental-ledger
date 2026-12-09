@@ -7,6 +7,8 @@
  *   scripts/harness reset   wipe ./data and seed it again (stop the dev server first)
  *   scripts/harness dev     start `vp dev` on this worktree's own port
  *   scripts/harness preview build, then run the production server on that port (needed for the service worker)
+ *   scripts/harness stop    stop this worktree's servers
+ *   scripts/harness shot    screenshot pages (server/harness-shot.ts)
  *   scripts/harness info    print logins, API key and URL (data/harness.json)
  *
  * Reset only ever deletes a data folder that the harness created (it holds harness.json) or one that doesn't
@@ -826,7 +828,10 @@ async function assertServerStopped(port: number) {
     () => true,
     () => false,
   );
-  if (up) throw new Error(`The dev server is running on port ${port}. Stop it, reset, then start it again.`);
+  if (up)
+    throw new Error(
+      `The dev server is running on port ${port}. Stop it (scripts/harness stop), reset, then start it again.`,
+    );
 }
 
 async function reset() {

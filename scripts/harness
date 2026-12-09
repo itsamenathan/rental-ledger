@@ -4,6 +4,8 @@
 #   scripts/harness reset   wipe ./data and seed it again (stop the dev server first)
 #   scripts/harness dev     run `vp dev` on this worktree's own port, listening on all interfaces (+ https via tailscale)
 #   scripts/harness preview build and run the production server on that port (service worker / offline mode)
+#   scripts/harness stop    stop the servers this worktree has running, however they were started
+#   scripts/harness shot <path>…  screenshot pages (desktop + phone, light + dark) into data/shots/
 #   scripts/harness info    print data/harness.json (logins, API keys, URL)
 #   scripts/harness https [off]  serve the dev/preview server over https on your tailnet (tailscale serve); off removes it
 set -euo pipefail
@@ -52,7 +54,35 @@ with_https() {
   child=$!
   trap 'kill -- "-$child" 2>/dev/null' INT TERM HUP
   wait "$child" || true
-  wait "$child" 2>/dev/null
+  local status=0
+  wait "$child" 2>/dev/null || status=$?
+  if [ "$status" = 143 ]; then status=0; fi # SIGTERM: stopped on purpose (`stop`)
+  return "$status"
+}
+
+# Whatever this worktree has listening, matched by working directory rather than command line (`pkill -f` also matches
+# the shell that runs it and every other worktree's server).
+server_pids() {
+  local root pid
+  root="$(pwd -P)"
+  for pid in $(ss -ltnpH | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u); do
+    if [ "$(readlink "/proc/$pid/cwd" 2>/dev/null)" = "$root" ]; then echo "$pid"; fi
+  done
+}
+stop_servers() {
+  command -v ss >/dev/null || { echo "stop needs ss (iproute2)" >&2; return 127; }
+  local pids
+  pids="$(server_pids)"
+  [ -n "$pids" ] || { echo "No server running in this worktree."; return 0; }
+  # shellcheck disable=SC2086 # one argument per pid
+  kill $pids
+  for _ in $(seq 50); do
+    pids="$(server_pids)"
+    [ -n "$pids" ] || { echo "Stopped."; return 0; }
+    sleep 0.1
+  done
+  echo "Still running: $pids" >&2
+  return 1
 }
 
 case "${1:-}" in
@@ -82,11 +112,20 @@ case "${1:-}" in
       https_on "$(seed port)"
     fi
     ;;
+  stop)
+    stop_servers
+    ;;
+  shot)
+    shift
+    # A no-op once the browser matching the installed playwright-core is there.
+    with_node node_modules/.bin/playwright-core install chromium-headless-shell
+    with_node node server/harness-shot.ts "$@"
+    ;;
   info)
     cat data/harness.json
     ;;
   *)
-    sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
     exit 1
     ;;
 esac
