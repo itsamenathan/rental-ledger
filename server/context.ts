@@ -74,13 +74,15 @@ type PairArgs<P> = P extends `${infer E}:${infer A}`
  * Record a write. The pair must be declared by a `…Audits` object (`services/reversal.ts`), which also says whether
  * and how it can be undone.
  */
-export function audit(db: DB, actor: Actor | null, ...write: PairArgs<AuditPair>): void {
+/** Write an audit entry; returns its id. */
+export function audit(db: DB, actor: Actor | null, ...write: PairArgs<AuditPair>): number {
   const [action, entity, entityId, changes] = write;
   log.info(
     { audit: { action, entity, entity_id: entityId }, user_id: actor?.user.id, via: actor?.via ?? "cli" },
     `${action} ${entity}`,
   );
-  db.insert(auditLog)
+  return db
+    .insert(auditLog)
     .values({
       portfolioId: LOGIN_ENTITIES.has(entity) ? null : currentPortfolioIdOrNull(db),
       userId: actor?.user.id ?? null,
@@ -91,7 +93,8 @@ export function audit(db: DB, actor: Actor | null, ...write: PairArgs<AuditPair>
       entityId,
       changes: changes === undefined ? null : changes,
     })
-    .run();
+    .returning({ id: auditLog.id })
+    .get().id;
 }
 
 /** Field-level diff for audit entries. */
