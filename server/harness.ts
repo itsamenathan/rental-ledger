@@ -1178,6 +1178,9 @@ async function reset() {
     charge(90, recent, 512.4, 20.28, "po_harness_missing", "Paid", { amount: 60, date: shiftIso(recent, 3) }),
   );
   stripeLines.push(charge(91, shiftIso(recent, 1), 512.4, 0, "", "Failed"));
+  // Cancelled the day it was charged: refunded in full, so no deposit ever comes.
+  const cancelled = shiftIso(recent, 3);
+  stripeLines.push(charge(93, cancelled, 340, 13.56, "po_harness_cancelled", "Paid", { amount: 340, date: cancelled }));
   stripeLines.push(charge(92, shiftIso(todayIso, -1), 288.1, 11.54, ""));
   const stripeCsv =
     [
