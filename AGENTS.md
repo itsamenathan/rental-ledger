@@ -58,7 +58,10 @@ release. Add a tool name to select part of the graph. For example, run
   An operation that takes a PATCH body declares its input with `patchOf(schema)` (`server/operations/define.ts`) for
   the same reason.
 - Logging: use `log` from `server/telemetry.ts` (pino), not `console.*` (the CLI's human output is the exception).
-  Tracing is automatic for API/MCP requests and SQL; wrap other slow work in `withSpan(name, attrs, fn)`.
+  Tracing is automatic for API/MCP requests, each operation (`op <name>`, from the adapters) and SQL (counted on the
+  enclosing span; only slow statements get a span). A service that runs several independent parts (To do's checks, a
+  month per manager document) wraps each in `withSpan(name, attrs, fn)`, as does slow work outside a request.
+  Conventions and attributes: `docs/observability.md`.
 - Fetch user-supplied URLs (calendar feeds) only through `safeDownload` in `server/services/safe-download.ts`: it
   refuses private/loopback addresses at connect time and on every redirect (`CALENDAR_ALLOW_PRIVATE_NETWORK` opts out).
 - Never write to Grist; `server/grist-import.ts` must stay GET-only.

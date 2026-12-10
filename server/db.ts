@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { instrumentSqlite, log } from "./telemetry.ts";
+import { instrumentSqlite, log, withSpan } from "./telemetry.ts";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { accessSync, constants, mkdirSync } from "node:fs";
@@ -37,15 +37,19 @@ export function openDb(path: string): DB {
   sqlite.pragma("busy_timeout = 5000");
   sqlite.pragma("synchronous = NORMAL");
   const db = drizzle(sqlite, { schema });
-  runMigrations(db, path);
+  withSpan("startup.migrate", { "db.system.name": "sqlite" }, (span) => {
+    const applied = runMigrations(db, path);
+    span.setAttribute("app.migrations.applied", applied);
+  });
   return db;
 }
 
 /**
  * Apply any pending migrations. Runs on every startup (server, dev server, CLI), so a new deployment
  * upgrades its database before serving requests. A failing migration throws and the process does not start.
+ * Returns how many were applied (span `startup.migrate`).
  */
-function runMigrations(db: DB, path: string) {
+function runMigrations(db: DB, path: string): number {
   const applied = () => {
     const exists = db.$client
       .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '__drizzle_migrations'")
@@ -79,6 +83,7 @@ function runMigrations(db: DB, path: string) {
   if (after > before && path !== ":memory:") {
     log.info({ db: path, applied: after - before, total: after }, "database migrations applied");
   }
+  return after - before;
 }
 
 /**

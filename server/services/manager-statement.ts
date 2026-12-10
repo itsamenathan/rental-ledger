@@ -24,6 +24,7 @@ import {
   type Category,
 } from "./ledger.ts";
 import type { Audits } from "./reversal.ts";
+import { withSpan } from "../telemetry.ts";
 
 // ======================= small helpers =======================
 
@@ -864,7 +865,12 @@ export interface ManagerContext {
   claims: Claims;
 }
 
+/** Builds the context once per property (span `manager.context`). */
 export function managerContext(db: DB, propertyId: number, extra?: ParsedStatement): ManagerContext {
+  return withSpan("manager.context", { "app.property.id": propertyId }, () => parseContext(db, propertyId, extra));
+}
+
+function parseContext(db: DB, propertyId: number, extra?: ParsedStatement): ManagerContext {
   const { statements, invoices } = parseSaved(db, propertyId);
   const byId = new Map<string, Reservation>();
   for (const r of savedReservations(db, propertyId, statements)) {
@@ -1299,8 +1305,14 @@ function view(db: DB, a: Analysis) {
   };
 }
 
+/** One month's review is its own span (`manager.month`): To do and the year view review every saved month. */
 export function previewManagerMonth(db: DB, raw: unknown, ctx?: ManagerContext) {
-  return view(db, analyze(db, previewInput.parse(raw), ctx));
+  const input = previewInput.parse(raw);
+  return withSpan(
+    "manager.month",
+    { "app.property.id": input.property_id, ...(input.month ? { "app.month": input.month } : {}) },
+    () => view(db, analyze(db, input, ctx)),
+  );
 }
 
 /** One row per month of the year: which documents are saved and what still needs doing. */

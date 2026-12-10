@@ -7,7 +7,7 @@ import { getDb } from "../db.ts";
 import { AppError, badRequest } from "../context.ts";
 import { Download, type Operation, type RestBinding, type UploadedFile } from "../operations/define.ts";
 import { operations } from "../operations/index.ts";
-import { execute, fromStrings } from "../operations/run.ts";
+import { execute, fromStrings, traced } from "../operations/run.ts";
 import { actorOf, requireAuth, type Env } from "./middleware.ts";
 
 export const api = new Hono<Env>();
@@ -68,15 +68,17 @@ async function restInput(c: Context, op: Operation, b: RestBinding): Promise<{ o
 }
 
 function mount(op: Operation, b: RestBinding) {
-  api.on(b.method, b.path, async (c) => {
-    const actor = actorOf(c);
-    if (op.browserOnly && actor.apiKeyId) throw new AppError(403, "Manage people from a browser session");
-    b.before?.(actor);
-    const { op: target, raw } = await restInput(c, op, b);
-    const result = await execute(target, { db: getDb(), actor }, raw);
-    if (result instanceof Download) return c.body(result.body as never, 200, result.headers);
-    return c.json(result as object, b.status ?? 200, b.headers);
-  });
+  api.on(b.method, b.path, (c) =>
+    traced(op, async () => {
+      const actor = actorOf(c);
+      if (op.browserOnly && actor.apiKeyId) throw new AppError(403, "Manage people from a browser session");
+      b.before?.(actor);
+      const { op: target, raw } = await restInput(c, op, b);
+      const result = await execute(target, { db: getDb(), actor }, raw);
+      if (result instanceof Download) return c.body(result.body as never, 200, result.headers);
+      return c.json(result as object, b.status ?? 200, b.headers);
+    }),
+  );
 }
 
 for (const op of operations) for (const b of op.rest) mount(op, b);

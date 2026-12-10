@@ -198,7 +198,9 @@ export async function api<T = unknown>(
   const data = text ? safeJson(text) : null;
   if (!res.ok) {
     const body = data as { error?: string; details?: unknown } | null;
-    const msg = body?.error ?? `${res.status} ${res.statusText}`;
+    // A server fault names its trace (the `traceresponse` header's trace id, shortened) to look up in the traces.
+    const ref = res.status >= 500 ? res.headers.get("traceresponse")?.split("-")[1]?.slice(0, 8) : undefined;
+    const msg = (body?.error ?? `${res.status} ${res.statusText}`) + (ref ? ` (ref ${ref})` : "");
     if (res.status === 401 && !path.includes("/auth/")) window.dispatchEvent(new Event("auth:expired"));
     // Removed from this portfolio (or it was archived) while the page was open.
     if (res.status === 403 && (body?.details as { code?: string } | undefined)?.code === "no_access")

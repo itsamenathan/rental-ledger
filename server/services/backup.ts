@@ -22,7 +22,7 @@ import {
   requireInstanceAdminWrite,
   type Actor,
 } from "../context.ts";
-import { log } from "../telemetry.ts";
+import { log, withSpan } from "../telemetry.ts";
 import { allStorageKeys } from "./storage.ts";
 import { readZip, zipStream, type ZipEntry, type ZipSource } from "./zip.ts";
 import type { Audits } from "./reversal.ts";
@@ -326,13 +326,16 @@ export async function restoreBackup(db: DB, actor: Actor | null, data: Buffer, s
       rmSync(p, { recursive: true, force: true });
 
     // Unpack one entry at a time: memory holds the upload plus a single file.
-    await writeFile(staged, await backup.db.read());
-    const counts = checkDatabase(staged);
-    for (const u of backup.uploads) {
-      const p = join(stagedUploads, u.key);
-      await mkdir(dirname(p), { recursive: true });
-      await writeFile(p, await u.entry.read());
-    }
+    const counts = await withSpan("backup.restore.unpack", { "app.files": backup.uploads.length }, async () => {
+      await writeFile(staged, await backup.db.read());
+      const checked = checkDatabase(staged);
+      for (const u of backup.uploads) {
+        const p = join(stagedUploads, u.key);
+        await mkdir(dirname(p), { recursive: true });
+        await writeFile(p, await u.entry.read());
+      }
+      return checked;
+    });
 
     return await exclusive(async () => {
       // From here nothing else runs: logins read now are the final ones, and the safety copy is complete.
@@ -348,7 +351,7 @@ export async function restoreBackup(db: DB, actor: Actor | null, data: Buffer, s
       const backupsDir = join(config.dataDir, "backups");
       mkdirSync(backupsDir, { recursive: true });
       const savedAs = join(backupsDir, `pre-restore-${new Date().toISOString().replace(/[:.]/g, "-")}.zip`);
-      await writeBackup(live, actor, savedAs, { gated: false });
+      await withSpan("backup.restore.safety_copy", {}, () => writeBackup(live, actor, savedAs, { gated: false }));
 
       // Swap. Closing checkpoints the WAL; rename then atomically replaces the file. If that fails, reopen the original.
       live.$client.close();

@@ -42,7 +42,7 @@ export function startScheduler(minutes = config.calendarRefreshMinutes) {
         .where(eq(portfolios.archived, false))
         .all())
         results.push(
-          ...(await withSpan("calendar.scheduled_refresh", { portfolio_id: id }, () =>
+          ...(await withSpan("scheduler.calendar_refresh", { "app.portfolio.id": id }, () =>
             inPortfolio(id, () => refreshFeeds(db, null, { stale_minutes: minutes })),
           )),
         );
