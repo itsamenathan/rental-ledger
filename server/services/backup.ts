@@ -25,6 +25,7 @@ import {
 import { log } from "../telemetry.ts";
 import { allStorageKeys } from "./storage.ts";
 import { readZip, zipStream, type ZipEntry, type ZipSource } from "./zip.ts";
+import type { Audits } from "./reversal.ts";
 
 const README = `Rental Ledger backup
 
@@ -386,3 +387,9 @@ export async function restoreBackup(db: DB, actor: Actor | null, data: Buffer, s
     restoring = false;
   }
 }
+
+/** Nothing to undo. */
+export const backupAudits = {
+  "backup:export": null,
+  "backup:restore": null,
+} satisfies Audits;

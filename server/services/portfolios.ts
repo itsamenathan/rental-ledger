@@ -35,6 +35,7 @@ import { seedDefaults } from "../seed.ts";
 import { createUser, hashPassword } from "./auth.ts";
 import { releaseFile } from "./storage.ts";
 import { RESERVED_PORTFOLIO_SLUGS, slugProblem, uniqueSlug } from "../slugs.ts";
+import type { Audits } from "./reversal.ts";
 
 /** A free web address for a new portfolio with this name (server/slugs.ts). */
 export const newSlug = (db: DB, name: string) =>
@@ -693,3 +694,15 @@ export async function updateMember(db: DB, actor: Actor, id: number, raw: unknow
   });
   return listMembers(db, actor).find((m) => m.id === id) ?? { id };
 }
+
+/** Portfolios, their people and changes to a login. None are undone from the history. */
+export const portfolioAudits = {
+  "portfolio:create": null,
+  "portfolio:update": null,
+  "portfolio:view": null,
+  "membership:create": null,
+  "membership:update": null,
+  "membership:delete": null,
+  "user:update": null,
+  "user:delete": null,
+} satisfies Audits;

@@ -4,7 +4,7 @@ import { categories, occupancy as occupancyTable, ownerStays, properties, transa
 import { listOwnerStays, occupancyRows, type OccupancyRow } from "./owner-stays.ts";
 import { compareOccupancyCalendar } from "./occupancy-calendar.ts";
 import { needsReceipt } from "./receipts.ts";
-import { categoriesInPortfolio, getProperty, resolvePropertyId, txInPortfolio, type Property } from "./ledger.ts";
+import { categoriesInPortfolio, getProperty, txInPortfolio, type Property } from "./ledger.ts";
 import { currentPortfolioId, propertyScope } from "../portfolio.ts";
 import { getTaxYear, type TaxYear } from "./rental.ts";
 import {
@@ -528,8 +528,8 @@ function worksheetGeneral(p: Property, rentalDays: number, personalDays: number)
     .map(([label, value]) => ({ label, value: String(value) }));
 }
 
-export function taxReport(db: DB, year: number, propertyRef?: number | string) {
-  const propertyId = resolvePropertyId(db, propertyRef);
+/** One property's tax year. `getProperty` checks the id against the current portfolio (404 otherwise). */
+export function taxReport(db: DB, year: number, propertyId: number) {
   const property = getProperty(db, propertyId);
   const inputs = getTaxYear(db, propertyId, year);
   const from = `${year}-01-01`;

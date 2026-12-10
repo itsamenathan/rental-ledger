@@ -20,6 +20,7 @@ import { parseCsv } from "./csv.ts";
 import { POSSIBLE_DUPLICATE_DAYS } from "./duplicate-window.ts";
 import { notFeeImport } from "./fee-sources.ts";
 import * as ledger from "./ledger.ts";
+import type { Audits } from "./reversal.ts";
 
 // ======================= mapping =======================
 
@@ -545,6 +546,10 @@ export const previewInput = z.object({
     .max(14)
     .default(POSSIBLE_DUPLICATE_DAYS)
     .describe("Possible-match window, ± days"),
+  only_attention: z
+    .boolean()
+    .default(false)
+    .describe("Leave out plain new rows that already have a category (to keep a long file short)"),
 });
 
 export interface ExistingMatch {
@@ -739,7 +744,10 @@ export function previewImport(db: DB, raw: unknown) {
   const count = (s: PreviewRow["status"]) => rows.filter((r) => r.status === s).length;
   const counts = (r: PreviewRow) => r.status !== "error" && r.status !== "skipped";
   return {
-    rows,
+    // the summary still counts every row
+    rows: input.only_attention
+      ? rows.filter((x) => x.status !== "new" || x.category_id == null || x.warnings.length)
+      : rows,
     summary: {
       total: rows.length,
       new: count("new"),
@@ -916,3 +924,10 @@ export function commitImport(db: DB, actor: Actor, raw: unknown) {
     : undefined;
   return { ...r, audit_id: entry?.id ?? null };
 }
+
+/** Saved import settings aren't undone from the history. */
+export const csvImportAudits = {
+  "import_profile:create": null,
+  "import_profile:update": null,
+  "import_profile:delete": null,
+} satisfies Audits;

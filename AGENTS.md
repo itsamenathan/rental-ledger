@@ -31,9 +31,19 @@ release. Add a tool name to select part of the graph. For example, run
 - Server: `server/` is TypeScript executed directly by Node 24 (type stripping). Use `.ts` import extensions and
   erasable syntax only (no enums or parameter properties). In dev it runs inside `vp dev` through the
   `rental-dev-api` plugin in `vite.config.ts`.
-- All business logic lives in `server/services/*`. REST (`server/http/api-routes.ts`) and MCP (`server/http/mcp.ts`)
-  are thin wrappers, so add features there first and expose them in both.
+- All business logic lives in `server/services/*`. Each operation is declared once in `server/operations/<area>.ts`
+  (`defineOp`): its input schema (the service's own), how it takes a property (`one` / `scope`), read-only or
+  destructive, its REST routes, its MCP tool, and MCP's smaller answer if any. REST (`server/http/api-routes.ts`), MCP
+  (`server/http/mcp.ts`) and the API guide's tool and endpoint lists (`server/guide.ts`) are adapters that read these,
+  so a new operation is one declaration plus its service function. Deliberate differences are declared on the
+  operation, never written in an adapter: `mcp: false` (REST only), no `rest` (MCP only), `mcp.omit` (web-app-only
+  fields), `mcp.defaults`, `mcp.fields` (stricter for agents), `mcpView` (a named projection).
+  `server/operations.test.ts` checks every surface against the declarations.
 - Every write goes through a service function that calls `audit()`. Amounts are stored as signed integer cents.
+- Undo: `audit()` only takes an `entity:action` declared once, in the `…Audits` object of the module that owns it: a
+  handler that reverses the row, or `null` (`server/services/reversal.ts`; a new object also goes in
+  `audit-registry.ts`). Handlers keep reading older payloads. `server/undo.test.ts` sweeps every pair: add a new one
+  there.
 - Database: Drizzle ORM over better-sqlite3 (synchronous). Tables are defined in `server/db/schema.ts`; queries use the
   Drizzle query builder, and API responses keep snake_case field names via select aliases.
 - Schema changes: edit `server/db/schema.ts`, then `vp run db:generate --name <change>`, review the SQL in
@@ -45,6 +55,8 @@ release. Add a tool name to select part of the graph. For example, run
   migration (see `0017_portfolios.sql`).
 - Use `tx(db, fn)` from `server/db.ts` for multi-statement writes; nested calls join the outer transaction.
 - PATCH bodies go through `parsePatch` in `ledger.ts`: zod 4 fills `.default()` values even inside `.partial()`.
+  An operation that takes a PATCH body declares its input with `patchOf(schema)` (`server/operations/define.ts`) for
+  the same reason.
 - Logging: use `log` from `server/telemetry.ts` (pino), not `console.*` (the CLI's human output is the exception).
   Tracing is automatic for API/MCP requests and SQL; wrap other slow work in `withSpan(name, attrs, fn)`.
 - Fetch user-supplied URLs (calendar feeds) only through `safeDownload` in `server/services/safe-download.ts`: it
@@ -74,10 +86,14 @@ release. Add a tool name to select part of the graph. For example, run
   canary values: add ids for a new `:id` route there. `requireAdmin` means portfolio admin, `requireInstanceAdmin` the
   server's.
 - Properties are separate books within a portfolio. Transactions, occupancy, calendars, tax years and manager
-  paperwork belong to one property. Services take an optional `propertyId` (undefined = every property of the
-  portfolio); REST/MCP resolve it with `resolvePropertyId` (writes and per-property reads) or `resolvePropertyScope`
-  (reads that may add up, `property=all`). A missing property only falls back to the sole active one; with several
-  it's a 400, never a guess.
+  paperwork belong to one property. A caller's property (name, id or "all") is resolved once, by the operation runner
+  (`resolveInput` in `server/operations/run.ts`), from the operation's `property: "one" | "scope"`; services take
+  only ids: `property_id: number` for one property (checked first with `ownPropertyId`, so another portfolio's id is
+  a 404 whoever passed it), `number | undefined` for reads that may add up (undefined = every property of the
+  portfolio, filtered with `propertyScope`). An operation's property never reaches a service as a name. A property
+  that is data rather than the operation's (an entry's own `property`, like its `category`: add/update transaction and
+  bulk rows) and the imports (CSV, Stripe, Airbnb, Grist) still resolve a name or id where they read it. A missing property only falls back to the sole
+  active one; with several it's a 400, never a guess.
 - Client URLs: every API URL goes through `apiUrl()` (which `api()` uses) to add `?portfolio=<slug>`: wrap any `/api/…`
   href and server-sent `url`/`preview_url` in it. Build links with `useScopedPath()` (another property's page, e.g. a To
   do row's: `usePropertyPath()(propertyId, to)`, never the id in the URL) and send `useProperty().qs` on API calls; the

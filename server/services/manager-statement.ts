@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { auditLog, categories, managerAcknowledgements, managerDocuments, transactions } from "../db/schema.ts";
-import { propertyScope } from "../portfolio.ts";
+import { propertyScope, ownPropertyId } from "../portfolio.ts";
 import { audit, badRequest, cents, requireWrite, type Actor } from "../context.ts";
 import { parseCsv } from "./csv.ts";
 import { notFeeImport } from "./fee-sources.ts";
@@ -20,10 +20,10 @@ import {
   createTransaction,
   listCategories,
   possibleDuplicateRows,
-  resolvePropertyId,
   updateTransaction,
   type Category,
 } from "./ledger.ts";
+import type { Audits } from "./reversal.ts";
 
 // ======================= small helpers =======================
 
@@ -467,8 +467,7 @@ export function savedReservations(
 
 const ref = z.union([z.number().int(), z.string()]);
 const baseInput = z.object({
-  property: ref.optional().describe("Property id or name; defaults to the only property"),
-  property_id: z.number().int().optional(),
+  property_id: z.number().int(),
   month: z
     .string()
     .regex(MONTH, "Use YYYY-MM")
@@ -878,7 +877,7 @@ export function managerContext(db: DB, propertyId: number, extra?: ParsedStateme
 }
 
 function analyze(db: DB, input: PreviewInput, ctx?: ManagerContext): Analysis {
-  const propertyId = resolvePropertyId(db, input.property_id ?? input.property);
+  const propertyId = ownPropertyId(db, input.property_id);
   const direct =
     input.statement_csv != null || input.statement != null || input.invoice_text != null || input.invoice != null;
   let statement: ParsedStatement | null = input.statement
@@ -1305,8 +1304,8 @@ export function previewManagerMonth(db: DB, raw: unknown, ctx?: ManagerContext) 
 }
 
 /** One row per month of the year: which documents are saved and what still needs doing. */
-export function managerYear(db: DB, raw: { year: number; property?: number | string }) {
-  const propertyId = resolvePropertyId(db, raw.property);
+export function managerYear(db: DB, raw: { year: number; property_id: number }) {
+  const propertyId = ownPropertyId(db, raw.property_id);
   const docs = listDocuments(db, propertyId, { year: raw.year });
   const ctx = managerContext(db, propertyId);
   const months = [];
@@ -1500,8 +1499,7 @@ export function applyManagerMonth(db: DB, actor: Actor, raw: unknown) {
 // ======================= explained checks =======================
 
 export const acknowledgeInput = z.object({
-  property: ref.optional(),
-  property_id: z.number().int().optional(),
+  property_id: z.number().int(),
   month: z.string().regex(MONTH, "Use YYYY-MM"),
   key: z.string().min(1).max(100).describe("The check's key from the month review"),
   note: z.string().trim().max(1000).default("").describe("Why it's fine, e.g. what the manager said"),
@@ -1511,7 +1509,7 @@ export const acknowledgeInput = z.object({
 export function acknowledgeCheck(db: DB, actor: Actor, raw: unknown) {
   requireWrite(actor);
   const i = acknowledgeInput.parse(raw);
-  const propertyId = resolvePropertyId(db, i.property_id ?? i.property);
+  const propertyId = ownPropertyId(db, i.property_id);
   db.insert(managerAcknowledgements)
     .values({ propertyId, month: i.month, checkKey: i.key, note: i.note, createdBy: actor.user.id })
     .onConflictDoUpdate({
@@ -1526,7 +1524,7 @@ export function acknowledgeCheck(db: DB, actor: Actor, raw: unknown) {
 export function unacknowledgeCheck(db: DB, actor: Actor, raw: unknown) {
   requireWrite(actor);
   const i = acknowledgeInput.omit({ note: true }).parse(raw);
-  const propertyId = resolvePropertyId(db, i.property_id ?? i.property);
+  const propertyId = ownPropertyId(db, i.property_id);
   db.delete(managerAcknowledgements)
     .where(
       and(
@@ -1580,3 +1578,10 @@ export function managerAttention(db: DB, opts: { propertyId?: number } = {}) {
   }
   return out;
 }
+
+/** Applying a statement and explaining its warnings aren't undone from the history. */
+export const managerStatementAudits = {
+  "manager_statement:import": null,
+  "manager_check:acknowledge": null,
+  "manager_check:unacknowledge": null,
+} satisfies Audits;

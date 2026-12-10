@@ -18,6 +18,7 @@ import { stateTaxSummaryLines } from "./state-tax.ts";
 import { worksheetPdf } from "./worksheet-pdf.ts";
 import { gatedZipStream, type ZipSource } from "./zip.ts";
 import { localToday } from "../dates.ts";
+import type { Audits } from "./reversal.ts";
 
 const usd = (n: number) =>
   (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -127,13 +128,13 @@ function summaryText(r: ReturnType<typeof taxReport>, receipts: number, stateTax
 
 /** Build the preparer package for a year. Any signed-in user can download it. */
 /** The filled worksheet on its own, as in the preparer zip. */
-export async function preparerWorksheet(db: DB, year: number, propertyRef?: number | string) {
-  const data = await worksheetPdf(taxReport(db, year, propertyRef));
+export async function preparerWorksheet(db: DB, year: number, propertyId: number) {
+  const data = await worksheetPdf(taxReport(db, year, propertyId));
   return { filename: worksheetFile(year), data };
 }
 
-export async function preparerPackage(db: DB, actor: Actor | null, year: number, propertyRef?: number | string) {
-  const r = taxReport(db, year, propertyRef);
+export async function preparerPackage(db: DB, actor: Actor | null, year: number, propertyId: number) {
+  const r = taxReport(db, year, propertyId);
   const t = transactions;
   const items = listAllTransactions(db, { year, property_id: r.property.id, sort: "date_asc" });
 
@@ -190,3 +191,8 @@ export async function preparerPackage(db: DB, actor: Actor | null, year: number,
     receipts: receipts.length,
   };
 }
+
+/** A download: nothing to undo. */
+export const preparerAudits = {
+  "preparer_package:export": null,
+} satisfies Audits;

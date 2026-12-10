@@ -27,6 +27,7 @@ import { audit, badRequest, cents, requireWrite, type Actor } from "../context.t
 import { setSubcategoryReceiptRule } from "./categories.ts";
 import * as ledger from "./ledger.ts";
 import { FEE_SOURCES, notFeeImport, type FeeSource } from "./fee-sources.ts";
+import type { Audits } from "./reversal.ts";
 
 export const DEFAULT_FEE_CATEGORY = "Commissions";
 /** How far a deposit may be dated from its payout (hand-entered dates can be weeks off). */
@@ -329,3 +330,9 @@ export function commitPayoutFees(
     };
   });
 }
+
+/** The import's summary entry. Its rows are removed by undoing the `bulk_create` it writes alongside. */
+export const payoutFeeAudits = {
+  "transaction:stripe_import": null,
+  "transaction:airbnb_import": null,
+} satisfies Audits;

@@ -935,7 +935,7 @@ async function reset() {
       db,
       admin,
       [{ filename: `Owner statement ${s.month}.csv`, contentType: "text/csv", data: new TextEncoder().encode(s.csv) }],
-      { property: property.id, month: s.month },
+      { property_id: property.id, month: s.month },
     );
   // The sample has no manager invoices: mark "No invoice saved" as explained so these months stay off the To do list.
   const managerStatement = await import("./services/manager-statement.ts");
@@ -948,10 +948,10 @@ async function reset() {
           key: c.key,
           note: "Invoices aren't part of the sample data",
         });
-  stateTax.setLocationId(db, admin, { property: property.id, location_id: data.stateTax.location_id });
-  const paidQ = stateTax.stateTaxQuarter(db, { property: property.id, ...data.stateTax.paid, today: todayIso });
+  stateTax.setLocationId(db, admin, { property_id: property.id, location_id: data.stateTax.location_id });
+  const paidQ = stateTax.stateTaxQuarter(db, { property_id: property.id, ...data.stateTax.paid, today: todayIso });
   stateTax.markStateTaxPaid(db, admin, {
-    property: property.id,
+    property_id: property.id,
     ...data.stateTax.paid,
     paid_date: `${paidQ.due_date.slice(0, 8)}16`,
     // fictional: the state works out the real tax from the gross
@@ -977,7 +977,7 @@ async function reset() {
       db,
       admin,
       [{ filename: `Invoice ${inv.number}.txt`, contentType: "text/plain", data: new TextEncoder().encode(inv.text) }],
-      { property: property.id, month: inv.month },
+      { property_id: property.id, month: inv.month },
     );
     const last = k === data.managerInvoices.length - 1;
     const review = managerStatement.previewManagerMonth(db, { property_id: property.id, month: inv.month });

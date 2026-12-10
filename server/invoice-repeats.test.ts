@@ -13,7 +13,10 @@ const ms = await import("./services/manager-statement.ts");
 const docs = await import("./services/manager-documents.ts");
 const rep = await import("./services/invoice-repeats.ts");
 const { todoSummary } = await import("./services/todo.ts");
-const { undoAudit } = await import("./services/undo.ts");
+const { dismissInvoiceRepeat } = await import("./operations/manager.ts");
+const { resolveInput } = await import("./operations/run.ts");
+/** seedDefaults' property */
+const HOME = 1;
 
 // An anonymized copy of a real invoice printed from the browser (names and numbers invented).
 const SEPTEMBER = `10/12/26, 9:14 AM Invoice #2061 - Example Rentals
@@ -104,11 +107,12 @@ function setup() {
       db,
       actor,
       [{ filename: `${month}.txt`, contentType: "text/plain", data: new TextEncoder().encode(text) }],
-      { month, property },
+      { month, property_id: property ?? HOME },
     );
     expect(r!.status).toBe("saved");
   };
-  const review = (month: string, property?: number) => ms.previewManagerMonth(db, { month, property_id: property });
+  const review = (month: string, property?: number) =>
+    ms.previewManagerMonth(db, { month, property_id: property ?? HOME });
   const repeats = (month: string, property?: number) =>
     review(month, property)
       .checks.filter((c) => c.phrase)
@@ -257,12 +261,14 @@ describe("cross-month repeats", () => {
     ]);
     // The same invoice passed in directly (MCP / API) isn't compared with its saved self.
     const direct = ms.previewManagerMonth(db, {
+      property_id: HOME,
       month: "2026-09",
       invoice_text: invoice("2061", "October 6, 2026", ["Repairs 1 $80.00 $80.00\nReplaced porch light"]),
     });
     expect(direct.checks.filter((c) => c.phrase)).toEqual([]);
     // ...even when the typed-in text has no invoice number to match on
     const unnumbered = ms.previewManagerMonth(db, {
+      property_id: HOME,
       month: "2026-09",
       invoice_text: [
         "ITEM QUANTITY PRICE TOTAL",
@@ -277,6 +283,7 @@ describe("cross-month repeats", () => {
   it("still keeps equal-amount lines in one month apart", () => {
     const { db } = setup();
     const p = ms.previewManagerMonth(db, {
+      property_id: HOME,
       month: "2026-09",
       invoice_text: invoice("1", "October 6, 2026", ["Propane Tank 1 $50.00 $50.00", "Dump run 1 $50.00 $50.00"]),
     });
@@ -306,7 +313,7 @@ describe("explained, 'this recurs' and the To do count", () => {
     expect(flagged.every((c) => c.level === "warn" && c.key)).toBe(true);
 
     // "This recurs" for light bulbs
-    const d = rep.dismissRepeat(db, actor, { phrase: "Light bulbs" });
+    const d = rep.dismissRepeat(db, actor, { property_id: HOME, phrase: "Light bulbs" });
     expect(d.phrase).toBe("light bulbs");
     expect(sepTodo()).toBe(before - 1);
     const after = review("2026-09");
@@ -317,7 +324,12 @@ describe("explained, 'this recurs' and the To do count", () => {
     expect(after.repeat_dismissals).toEqual([{ id: d.id, phrase: "light bulbs" }]);
 
     // "Explained" for the door latch, through the existing acknowledgement
-    ms.acknowledgeCheck(db, actor, { month: "2026-09", key: flagged[2]!.key!, note: "Second latch broke" });
+    ms.acknowledgeCheck(db, actor, {
+      property_id: HOME,
+      month: "2026-09",
+      key: flagged[2]!.key!,
+      note: "Second latch broke",
+    });
     expect(sepTodo()).toBe(before - 2);
     expect(review("2026-09").checks.find((c) => c.phrase === "installed washing machine door latch")).toMatchObject({
       level: "info",
@@ -327,7 +339,7 @@ describe("explained, 'this recurs' and the To do count", () => {
     // Flag again, then undo that through the audit log
     rep.undismissRepeat(db, actor, d.id);
     expect(sepTodo()).toBe(before - 1);
-    expect(rep.listRepeatDismissals(db)).toEqual([]);
+    expect(rep.listRepeatDismissals(db, { property_id: HOME })).toEqual([]);
   });
 
   it("lists a month whose only open item is a repeat on To do, until it's marked recurring", async () => {
@@ -339,11 +351,11 @@ describe("explained, 'this recurs' and the To do count", () => {
       await save(m, invoice(n, issued, ["Repairs 1 $80.00 $80.00\nFixed porch gate"]));
       ledger.createTransaction(db, null, { date: `${m}-30`, amount: -80, category: "Repairs" });
       for (const c of review(m).checks.filter((x) => x.key && /No owner statement/.test(x.text)))
-        ms.acknowledgeCheck(db, actor, { month: m, key: c.key! });
+        ms.acknowledgeCheck(db, actor, { property_id: HOME, month: m, key: c.key! });
     }
     const before = todoSummary(db);
     expect(before.manager_months).toEqual([{ property_id: 1, month: "2026-09", to_add: 0, to_check: 1 }]);
-    rep.dismissRepeat(db, actor, { phrase: "Fixed porch gate" });
+    rep.dismissRepeat(db, actor, { property_id: HOME, phrase: "Fixed porch gate" });
     expect(todoSummary(db).manager_months).toEqual([]);
     expect(todoSummary(db).total).toBe(before.total - 1);
   });
@@ -359,23 +371,11 @@ describe("explained, 'this recurs' and the To do count", () => {
     rep.dismissRepeat(db, actor, { property_id: harbor.id, phrase: "light bulbs", note: "We buy these monthly" });
     expect(repeats("2026-09", harbor.id).some((t) => t.startsWith("Light bulbs"))).toBe(false);
     expect(repeats("2026-09", cabin.id).some((t) => t.startsWith("Light bulbs"))).toBe(true);
-    expect(rep.listRepeatDismissals(db, { property: cabin.id })).toEqual([]);
-    expect(rep.listRepeatDismissals(db, { property: harbor.id })).toMatchObject([
+    expect(rep.listRepeatDismissals(db, { property_id: cabin.id })).toEqual([]);
+    expect(rep.listRepeatDismissals(db, { property_id: harbor.id })).toMatchObject([
       { phrase: "light bulbs", note: "We buy these monthly", property_id: harbor.id },
     ]);
-    expect(() => rep.dismissRepeat(db, actor, { phrase: "light bulbs" })).toThrow(); // two properties: no guessing
-  });
-
-  it("can undo a 'this recurs' from the audit log", async () => {
-    const { db, actor, save, repeats } = setup();
-    await save("2026-08", AUGUST);
-    await save("2026-09", SEPTEMBER);
-    rep.dismissRepeat(db, actor, { phrase: "light bulbs" });
-    const { auditLog } = await import("./db/schema.ts");
-    const { desc } = await import("drizzle-orm");
-    const entry = db.select().from(auditLog).orderBy(desc(auditLog.id)).get()!;
-    expect(entry.entity).toBe("invoice_repeat_dismissal");
-    undoAudit(db, actor, entry.id);
-    expect(repeats("2026-09").some((t) => t.startsWith("Light bulbs"))).toBe(true);
+    // two properties: no guessing which one
+    expect(() => resolveInput(dismissInvoiceRepeat, db, { phrase: "light bulbs" })).toThrow(/Several properties/);
   });
 });

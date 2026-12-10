@@ -6,12 +6,11 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { managerDocuments } from "../db/schema.ts";
-import { propertyScope } from "../portfolio.ts";
+import { ownPropertyId, propertyScope } from "../portfolio.ts";
 import { audit, badRequest, notFound, requireWrite, type Actor } from "../context.ts";
 import { log } from "../telemetry.ts";
 import { attachStored } from "./attachments.ts";
 import { extractPdfText } from "./invoice-pdf.ts";
-import { resolvePropertyId } from "./ledger.ts";
 import {
   applyManagerMonth,
   invoiceMonth,
@@ -24,6 +23,7 @@ import {
   type SavedDoc,
 } from "./manager-statement.ts";
 import { readStored, releaseFile, sha256, storeBytes } from "./storage.ts";
+import type { Audits } from "./reversal.ts";
 
 export interface UploadFile {
   filename: string;
@@ -96,10 +96,10 @@ export async function saveDocuments(
   db: DB,
   actor: Actor,
   files: UploadFile[],
-  opts: { property?: number | string; replace?: boolean; month?: string } = {},
+  opts: { property_id: number; replace?: boolean; month?: string },
 ): Promise<SaveResult[]> {
   requireWrite(actor);
-  const propertyId = resolvePropertyId(db, opts.property);
+  const propertyId = ownPropertyId(db, opts.property_id);
   if (opts.month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(opts.month)) throw badRequest("Use YYYY-MM for month");
   const results: SaveResult[] = [];
   const prepared: Prepared[] = [];
@@ -246,14 +246,16 @@ export async function readDocument(db: DB, id: number) {
  * entries for its lines, and the statement to the management-fee entry. One transaction: the entries and their
  * attachments are saved together or not at all. The files are already stored, so attaching only adds rows.
  */
-export function applySavedMonth(db: DB, actor: Actor, raw: Record<string, unknown> & { attach?: boolean }) {
+/** A month to apply (the review's fields), on one property; `attach` keeps the saved paperwork with the entries. */
+type ApplyInput = Record<string, unknown> & { property_id: number; attach?: boolean };
+
+export function applySavedMonth(db: DB, actor: Actor, raw: ApplyInput) {
   const { attach = true, ...rest } = raw;
   return tx(db, () => {
     const result = applyManagerMonth(db, actor, rest);
     const attached = new Set<number>();
     if (attach) {
-      const propertyId = resolvePropertyId(db, (rest.property_id ?? rest.property) as number | string | undefined);
-      const docs = listDocuments(db, propertyId, { month: result.month });
+      const docs = listDocuments(db, rest.property_id, { month: result.month });
       const targets: [number, number][] = []; // [documentId, transactionId]
       for (const lt of result.line_transactions) if (lt.document_id) targets.push([lt.document_id, lt.transaction_id]);
       const statement = docs.filter((d) => d.kind === "statement").at(-1);
@@ -274,3 +276,47 @@ export function applySavedMonth(db: DB, actor: Actor, raw: Record<string, unknow
     return { ...result, attachments: attached.size };
   });
 }
+
+/**
+ * Apply a month: from the statement/invoice given, or (with only `month`) from its saved documents, which are then
+ * attached to the entries.
+ */
+export function applyMonth(db: DB, actor: Actor, raw: ApplyInput) {
+  return raw.statement_csv == null && raw.statement == null && raw.invoice_text == null && raw.invoice == null
+    ? applySavedMonth(db, actor, raw)
+    : applyManagerMonth(db, actor, raw);
+}
+
+/** Save one document given as text (CSV, or an invoice's text) or as the original file in base64 (a PDF is read). */
+export function saveDocumentFrom(
+  db: DB,
+  actor: Actor,
+  i: {
+    filename: string;
+    text?: string;
+    base64?: string;
+    month?: string;
+    replace?: boolean;
+    property_id: number;
+  },
+) {
+  if (!i.text && !i.base64) throw badRequest("Give text or base64");
+  const data = i.base64 ? new Uint8Array(Buffer.from(i.base64, "base64")) : new TextEncoder().encode(i.text!);
+  const contentType = /\.pdf$/i.test(i.filename)
+    ? "application/pdf"
+    : /\.csv$/i.test(i.filename)
+      ? "text/csv"
+      : "text/plain";
+  return saveDocuments(db, actor, [{ filename: i.filename, contentType, data }], {
+    month: i.month,
+    replace: i.replace,
+    property_id: i.property_id,
+  });
+}
+
+/** Manager paperwork isn't undone from the history. */
+export const managerDocumentAudits = {
+  "manager_document:create": null,
+  "manager_document:update": null,
+  "manager_document:delete": null,
+} satisfies Audits;

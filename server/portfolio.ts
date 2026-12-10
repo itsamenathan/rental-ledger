@@ -9,9 +9,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { and, eq, sql, type SQL } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
-import { AppError } from "./context.ts";
+import { AppError, notFound } from "./context.ts";
 import type { DB } from "./db.ts";
-import { portfolios } from "./db/schema.ts";
+import { portfolios, properties } from "./db/schema.ts";
 
 type Scope = { portfolioId: number | null; why?: string };
 
@@ -69,9 +69,25 @@ export function currentPortfolioIdOrNull(db: DB): number | null {
 /**
  * Filter on a property column (`<table>.property_id`): one property, else every property of the current portfolio.
  * Replaces `propertyId ? eq(col, propertyId) : undefined`, which would add up every portfolio. A given property is
- * checked against the portfolio too, so an id that slipped past resolvePropertyId matches nothing.
+ * checked against the portfolio too, so an id from another portfolio matches nothing.
  */
 export function propertyScope(db: DB, col: SQLiteColumn, propertyId?: number | null): SQL {
   const inPortfolio = sql`${col} IN (SELECT id FROM properties WHERE portfolio_id = ${currentPortfolioId(db)})`;
   return propertyId ? and(eq(col, propertyId), inPortfolio)! : inPortfolio;
+}
+
+/**
+ * A property id handed to a service (the operation runner resolved the caller's name or id), checked against the
+ * current portfolio: another portfolio's id is a 404 whoever passed it. A service that works on one property calls
+ * this first, so a write can't land in, and a read can't show, another portfolio's books. Ids only: names are
+ * resolved once, before the service runs (resolvePropertyId).
+ */
+export function ownPropertyId(db: DB, propertyId: number): number {
+  const row = db
+    .select({ id: properties.id })
+    .from(properties)
+    .where(and(eq(properties.id, propertyId), eq(properties.portfolioId, currentPortfolioId(db))))
+    .get();
+  if (!row) throw notFound("Property");
+  return row.id;
 }

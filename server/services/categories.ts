@@ -3,13 +3,21 @@
  * by moving its transactions elsewhere. Subcategories live as text on transactions (the Grist layout); the
  * subcategories table only remembers names so they can be offered before first use.
  */
-import { and, count, eq, sql } from "drizzle-orm";
+import { and, count, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { categories, subcategories, transactions } from "../db/schema.ts";
 import { audit, badRequest, cents, dollars, requireAdminWrite, requireWrite, type Actor } from "../context.ts";
-import { categoriesInPortfolio, deleteCategory, getCategory, resolveCategory, txInPortfolio } from "./ledger.ts";
+import {
+  categoriesInPortfolio,
+  deleteCategory,
+  getCategory,
+  listCategories,
+  resolveCategory,
+  txInPortfolio,
+} from "./ledger.ts";
 import { RECEIPT_POLICIES, type ReceiptPolicy } from "./receipts.ts";
+import type { Audits } from "./reversal.ts";
 
 const t = transactions;
 const ref = z.union([z.number().int(), z.string().min(1)]);
@@ -279,3 +287,71 @@ export function categoryTree(db: DB) {
       subcategories: subs.filter((s) => s.category_id === c.id).map(({ category_id: _c, ...s }) => s),
     }));
 }
+
+/** Categories with how many entries use each and their subcategories (list_categories, GET /api/categories). */
+export function categoriesWithUse(db: DB, includeArchived: boolean) {
+  const tree = new Map(categoryTree(db).map((c) => [c.category_id, c]));
+  return listCategories(db, includeArchived).map((c) => ({
+    ...c,
+    transactions: tree.get(c.id)?.count ?? 0,
+    subcategories: tree.get(c.id)?.subcategories ?? [],
+  }));
+}
+
+// ---------- undo (reversal.ts) ----------
+
+/** Put a renamed or removed subcategory's name back on the entries it was on, and save it again. */
+function restoreSubcategory(db: DB, actor: Actor, categoryId: number, name: string, ids: number[]) {
+  requireWrite(actor);
+  if (ids.length)
+    db.update(t)
+      .set({ subcategory: name, ...touch(actor) })
+      .where(and(inArray(t.id, ids), txInPortfolio(db)))
+      .run();
+  if (!savedRow(db, categoryId, name)) db.insert(subcategories).values({ categoryId, name }).run();
+  audit(db, actor, "update", "transaction", null, { subcategory: name, transactions: ids });
+}
+
+/** The reversal of a rename or a removal: both record the entries that had the old name. */
+function restoreOldName(categoryId: number | null, name: unknown, ids: unknown) {
+  if (typeof name !== "string" || !name || !categoryId || !Array.isArray(ids)) return null;
+  return {
+    describe: `Set ${ids.length} transaction(s) back to subcategory "${name}"`,
+    run: (db: DB, actor: Actor) => restoreSubcategory(db, actor, categoryId, name, ids as number[]),
+  };
+}
+
+export const subcategoryAudits = {
+  "subcategory:create": ({ entityId: id, changes: { name } }) =>
+    id && typeof name === "string"
+      ? {
+          describe: `Remove saved subcategory "${name}"`,
+          run: (db, a) => {
+            requireWrite(a);
+            db.delete(subcategories)
+              .where(and(eq(subcategories.categoryId, id), eq(subcategories.name, name)))
+              .run();
+            audit(db, a, "delete", "subcategory", id, { name });
+          },
+        }
+      : null,
+  "subcategory:rename": ({ entityId, changes }) => restoreOldName(entityId, changes.from, changes.transactions),
+  "subcategory:delete": ({ entityId, changes }) => restoreOldName(entityId, changes.name, changes.transactions),
+  // a receipt rule change: {name, receipt_policy: [before, after], receipt_min: [before, after]}
+  "subcategory:update": ({ entityId: id, changes }) => {
+    const { name } = changes;
+    if (!id || typeof name !== "string" || !Array.isArray(changes.receipt_policy)) return null;
+    const [policy] = changes.receipt_policy as [string | null, string | null];
+    const [min] = (changes.receipt_min ?? [null, null]) as [number | null, number | null];
+    return {
+      describe: `Put back the receipt rule on ${name}`,
+      run: (db, a) =>
+        setSubcategoryReceiptRule(db, a, {
+          category: id,
+          name,
+          receipt_policy: policy ?? "inherit",
+          receipt_min: min,
+        }),
+    };
+  },
+} satisfies Audits;

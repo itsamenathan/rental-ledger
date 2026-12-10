@@ -11,7 +11,6 @@ const { TEST_CATEGORIES } = await import("./test-categories.ts");
 const { users, possibleDuplicateDismissals } = await import("./db/schema.ts");
 const ledger = await import("./services/ledger.ts");
 const scan = await import("./services/duplicate-scan.ts");
-const { undoAudit } = await import("./services/undo.ts");
 const { recurring, trackSeries, dismiss } = await import("./services/recurring.ts");
 const { todoSummary } = await import("./services/todo.ts");
 
@@ -209,19 +208,6 @@ describe("possible duplicates scan", () => {
     expect(scan.possibleDuplicateGroups(db, {}).length).toBe(before - 1);
     scan.restorePossibleDuplicates(db, actor, { ids: big!.ids });
     expect(scan.possibleDuplicateGroups(db, {}).length).toBe(before);
-  });
-
-  it("can be undone from the change history", () => {
-    const { db, actor, add, groups } = setup();
-    const a = add("2026-06-10", -48.12);
-    const b = add("2026-06-11", -48.12);
-    scan.dismissPossibleDuplicates(db, actor, { ids: [a.id, b.id] });
-    expect(groups()).toEqual([]);
-    const entry = db.$client
-      .prepare("SELECT id FROM audit_log WHERE entity = 'possible_duplicate_dismissal' ORDER BY id DESC")
-      .get() as { id: number };
-    undoAudit(db, actor, entry.id);
-    expect(groups()).toHaveLength(1);
   });
 
   it("counts each group once in the to-do total", () => {

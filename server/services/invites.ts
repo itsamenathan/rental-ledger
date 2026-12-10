@@ -24,6 +24,7 @@ import {
 import { currentPortfolioId, inPortfolio } from "../portfolio.ts";
 import { findUserByEmail, getUser, hashPassword, sha256 } from "./auth.ts";
 import { addMember, getPortfolio } from "./portfolios.ts";
+import type { Audits } from "./reversal.ts";
 
 export const INVITE_DAYS = 7;
 
@@ -232,3 +233,10 @@ export function validInvite(db: DB, token: string) {
   return "invite" in f ? f.invite : null;
 }
 export { use as useInvite };
+
+/** Invites aren't undone from the history (the People page restores a revoked one). */
+export const inviteAudits = {
+  "invite:create": null,
+  "invite:revoke": null,
+  "invite:restore": null,
+} satisfies Audits;

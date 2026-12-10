@@ -26,13 +26,13 @@ import {
   deleteTransaction,
   getProperty,
   resolveCategory,
-  resolvePropertyId,
   type Transaction,
 } from "./ledger.ts";
-import { currentPortfolioId } from "../portfolio.ts";
+import { currentPortfolioId, ownPropertyId } from "../portfolio.ts";
 import { isAirbnb, savedReservations, savedStatements } from "./manager-statement.ts";
 import { claimUploads, uploadIds } from "./uploads.ts";
 import { localToday } from "../dates.ts";
+import type { Audits } from "./reversal.ts";
 
 /**
  * The categories a payment is recorded under, in order of preference: "Taxes" (the owner's own convention, from the
@@ -284,11 +284,8 @@ function propertyHeader(db: DB, propertyId: number) {
 }
 
 /** One quarter of one property: the gross and the reservations behind it, the due date and the payment if any. */
-export function stateTaxQuarter(
-  db: DB,
-  opts: { property?: number | string; year: number; quarter: number; today?: string },
-) {
-  const propertyId = resolvePropertyId(db, opts.property);
+export function stateTaxQuarter(db: DB, opts: { property_id: number; year: number; quarter: number; today?: string }) {
+  const propertyId = ownPropertyId(db, opts.property_id);
   const q = { year: yearSchema.parse(opts.year), quarter: quarterSchema.parse(opts.quarter) };
   const today = opts.today ?? todayIso();
   return {
@@ -299,8 +296,8 @@ export function stateTaxQuarter(
 }
 
 /** The four quarters of a year for one property. */
-export function stateTaxYear(db: DB, opts: { property?: number | string; year: number; today?: string }) {
-  const propertyId = resolvePropertyId(db, opts.property);
+export function stateTaxYear(db: DB, opts: { property_id: number; year: number; today?: string }) {
+  const propertyId = ownPropertyId(db, opts.property_id);
   const year = yearSchema.parse(opts.year);
   const today = opts.today ?? todayIso();
   const inputs = inputsFor(db, propertyId);
@@ -385,11 +382,9 @@ const isoDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD")
   .refine((s) => !Number.isNaN(Date.parse(s + "T00:00:00Z")), "Invalid date");
-const ref = z.union([z.number().int(), z.string()]);
 
 export const markPaidInput = z.object({
-  property: ref.optional(),
-  property_id: ref.optional(),
+  property_id: z.number().int(),
   year: yearSchema,
   quarter: quarterSchema,
   paid_date: isoDate.optional().describe("Date paid, YYYY-MM-DD (defaults to the linked expense's date)"),
@@ -427,8 +422,7 @@ export const markPaidInput = z.object({
 });
 
 export const clearInput = z.object({
-  property: ref.optional(),
-  property_id: ref.optional(),
+  property_id: z.number().int(),
   year: yearSchema,
   quarter: quarterSchema,
   trash_expense: z
@@ -445,7 +439,7 @@ export const clearInput = z.object({
 export function markStateTaxPaid(db: DB, actor: Actor, raw: unknown) {
   requireWrite(actor);
   const i = markPaidInput.parse(raw);
-  const propertyId = resolvePropertyId(db, i.property_id ?? i.property);
+  const propertyId = ownPropertyId(db, i.property_id);
   const q = { year: i.year, quarter: i.quarter };
   const label = quarterLabel(q);
   return tx(db, () => {
@@ -457,7 +451,7 @@ export function markStateTaxPaid(db: DB, actor: Actor, raw: unknown) {
           : existing.paid_date === i.paid_date &&
             i.amount_paid != null &&
             Math.round(existing.amount_paid * 100) === cents(i.amount_paid);
-      if (same) return stateTaxQuarter(db, { property: propertyId, ...q });
+      if (same) return stateTaxQuarter(db, { property_id: propertyId, ...q });
       throw new AppError(409, `${label} is already marked paid. Clear it first to record a different payment.`, {
         current: existing,
       });
@@ -528,7 +522,7 @@ export function markStateTaxPaid(db: DB, actor: Actor, raw: unknown) {
       transaction_id: transactionId,
       linked_existing: !!linked,
     });
-    return stateTaxQuarter(db, { property: propertyId, ...q });
+    return stateTaxQuarter(db, { property_id: propertyId, ...q });
   });
 }
 
@@ -564,7 +558,7 @@ function linkableExpense(db: DB, propertyId: number, id: number) {
 export function clearStateTaxPaid(db: DB, actor: Actor, raw: unknown) {
   requireWrite(actor);
   const i = clearInput.parse(raw);
-  const propertyId = resolvePropertyId(db, i.property_id ?? i.property);
+  const propertyId = ownPropertyId(db, i.property_id);
   const q = { year: i.year, quarter: i.quarter };
   return tx(db, () => {
     const f = findFiling(db, propertyId, q);
@@ -588,7 +582,7 @@ export function clearStateTaxPaid(db: DB, actor: Actor, raw: unknown) {
       /** the expense that recorded the payment: still in the ledger unless trashed */
       transaction_id: f.transaction_id,
       expense_trashed: trashed != null,
-      quarter: stateTaxQuarter(db, { property: propertyId, ...q }),
+      quarter: stateTaxQuarter(db, { property_id: propertyId, ...q }),
     };
   });
 }
@@ -596,10 +590,8 @@ export function clearStateTaxPaid(db: DB, actor: Actor, raw: unknown) {
 /** Set the Location ID shown on the quarter report (and that turns on To do reminders). */
 export function setLocationId(db: DB, actor: Actor, raw: unknown) {
   requireWrite(actor);
-  const i = z
-    .object({ property: ref.optional(), property_id: ref.optional(), location_id: z.string().trim().max(50) })
-    .parse(raw);
-  const propertyId = resolvePropertyId(db, i.property_id ?? i.property);
+  const i = z.object({ property_id: z.number().int(), location_id: z.string().trim().max(50) }).parse(raw);
+  const propertyId = ownPropertyId(db, i.property_id);
   const before = getProperty(db, propertyId).state_tax_location_id;
   db.update(properties).set({ stateTaxLocationId: i.location_id }).where(eq(properties.id, propertyId)).run();
   audit(db, actor, "update", "property", propertyId, { state_tax_location_id: [before, i.location_id] });
@@ -702,7 +694,7 @@ export function stateTaxAttention(db: DB, opts: { propertyId?: number; today?: s
 
 /** One line per quarter of the year, for Summary.txt. */
 export function stateTaxSummaryLines(db: DB, propertyId: number, year: number, today = todayIso()) {
-  const y = stateTaxYear(db, { property: propertyId, year, today });
+  const y = stateTaxYear(db, { property_id: propertyId, year, today });
   const any = y.quarters.some((q) => q.filing || q.gross || q.reservations.length);
   if (!any && !y.reminders) return [];
   const L = [
@@ -723,3 +715,16 @@ export function stateTaxSummaryLines(db: DB, propertyId: number, year: number, t
   L.push("  The payments are in the ledger as expenses (Taxes, direct).", "");
   return L;
 }
+
+/** A year's four quarters, or with `quarter` just that one. */
+export function stateTax(db: DB, opts: { property_id: number; year: number; quarter?: number }) {
+  return opts.quarter
+    ? stateTaxQuarter(db, { property_id: opts.property_id, year: opts.year, quarter: opts.quarter })
+    : stateTaxYear(db, { property_id: opts.property_id, year: opts.year });
+}
+
+/** A recorded return is cleared on the Tax page, not from the history. */
+export const stateTaxAudits = {
+  "state_tax_filing:create": null,
+  "state_tax_filing:delete": null,
+} satisfies Audits;

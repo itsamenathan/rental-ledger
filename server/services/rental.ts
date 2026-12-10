@@ -2,16 +2,15 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "../db.ts";
 import { occupancy, properties, taxYears } from "../db/schema.ts";
-import { propertyScope } from "../portfolio.ts";
+import { propertyScope, ownPropertyId } from "../portfolio.ts";
 import { audit, cents, diff, dollars, notFound, requireWrite, type Actor } from "../context.ts";
-import { resolvePropertyId } from "./ledger.ts";
 import { monthHasStays, occupancyRows } from "./owner-stays.ts";
+import { putBack, type Audits } from "./reversal.ts";
 
 // ======================= occupancy =======================
 
 export const occupancyInput = z.object({
-  property: z.union([z.number().int(), z.string()]).optional(),
-  property_id: z.number().int().optional(),
+  property_id: z.number().int(),
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Use YYYY-MM"),
   nights_available: z.number().int().min(0).max(31).nullable().optional(),
   nights_booked: z.number().int().min(0).max(31).default(0).describe("Nights rented to guests at fair rental price"),
@@ -59,7 +58,7 @@ function findOccupancy(db: DB, propertyId: number, month: string) {
 export function upsertOccupancy(db: DB, actor: Actor | null, raw: unknown) {
   if (actor) requireWrite(actor);
   const o = occupancyInput.parse(raw);
-  const propertyId = resolvePropertyId(db, o.property_id ?? o.property);
+  const propertyId = ownPropertyId(db, o.property_id);
   const before = findOccupancy(db, propertyId, o.month);
   // While the month has owner stays its personal nights come from them; a typed number can't contradict them, so
   // keep the stored one (it comes back if the stays are removed).
@@ -103,8 +102,7 @@ export function daysInMonth(month: string) {
 // ======================= per-year tax inputs =======================
 
 export const taxYearInput = z.object({
-  property: z.union([z.number().int(), z.string()]).optional(),
-  property_id: z.number().int().optional(),
+  property_id: z.number().int(),
   year: z.number().int().min(2000).max(2100),
   mortgage_interest: z.number().min(0).nullable().optional().describe("Mortgage interest from Form 1098"),
   escrow_property_tax: z
@@ -127,6 +125,7 @@ export interface TaxYear {
 }
 
 export function getTaxYear(db: DB, propertyId: number, year: number): TaxYear {
+  ownPropertyId(db, propertyId);
   const r = db
     .select()
     .from(taxYears)
@@ -145,7 +144,7 @@ export function getTaxYear(db: DB, propertyId: number, year: number): TaxYear {
 export function setTaxYear(db: DB, actor: Actor | null, raw: unknown) {
   if (actor) requireWrite(actor);
   const i = taxYearInput.parse(raw);
-  const propertyId = resolvePropertyId(db, i.property_id ?? i.property);
+  const propertyId = ownPropertyId(db, i.property_id);
   const before = getTaxYear(db, propertyId, i.year);
   const next = <K extends keyof TaxYear & keyof typeof i>(k: K) =>
     (i[k] !== undefined ? i[k] : before[k]) as TaxYear[K];
@@ -164,3 +163,49 @@ export function setTaxYear(db: DB, actor: Actor | null, raw: unknown) {
   audit(db, actor, "update", "tax_year", propertyId * 10000 + i.year, diff(before as never, after as never));
   return after;
 }
+
+// ======================= undo (reversal.ts) =======================
+
+export const RESTORABLE_OCCUPANCY_FIELDS = [
+  "nights_available",
+  "nights_booked",
+  "owner_nights",
+  "check_ins",
+  "notes",
+] as const satisfies readonly (keyof z.output<typeof occupancyInput>)[];
+/** Which month it is, not something about it. */
+export const OCCUPANCY_FIELDS_NOT_RESTORED = ["property_id", "month"] as const satisfies readonly (keyof z.output<
+  typeof occupancyInput
+>)[];
+
+export const rentalAudits = {
+  "occupancy:create": ({ entityId: id }) =>
+    id ? { describe: "Delete that month's occupancy", run: (db, a) => deleteOccupancy(db, a, id) } : null,
+  "occupancy:update": ({ entityId: id, changes }) =>
+    id
+      ? putBack(changes, RESTORABLE_OCCUPANCY_FIELDS, "for the month", (db, a, patch) => {
+          const cur = db.select().from(occupancy).where(eq(occupancy.id, id)).get();
+          if (!cur) throw notFound("Occupancy month");
+          upsertOccupancy(db, a, {
+            property_id: cur.propertyId,
+            month: cur.month,
+            nights_available: cur.nightsAvailable,
+            nights_booked: cur.nightsBooked,
+            // the saved number, not the one derived from owner stays: it is being written back
+            owner_nights: cur.ownerNights,
+            check_ins: cur.checkIns,
+            notes: cur.notes,
+            ...patch,
+          });
+        })
+      : null,
+  // the whole row was recorded
+  "occupancy:delete": ({ changes }) =>
+    typeof changes.month === "string"
+      ? {
+          describe: `Re-create occupancy for ${changes.month}`,
+          run: (db, a) => upsertOccupancy(db, a, changes),
+        }
+      : null,
+  "tax_year:update": null,
+} satisfies Audits;

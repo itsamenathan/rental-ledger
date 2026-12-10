@@ -1,6 +1,7 @@
 import type { DB } from "./db.ts";
 import { auditLog } from "./db/schema.ts";
 import { currentPortfolioIdOrNull } from "./portfolio.ts";
+import type { AuditPair } from "./services/audit-registry.ts";
 import { log } from "./telemetry.ts";
 
 export type Role = "admin" | "member" | "viewer";
@@ -64,14 +65,17 @@ export function requireInstanceAdminWrite(actor: Actor) {
 /** Audit entities about a login or the whole server rather than one portfolio. */
 const LOGIN_ENTITIES = new Set(["user", "user_settings", "backup"]);
 
-export function audit(
-  db: DB,
-  actor: Actor | null,
-  action: string,
-  entity: string,
-  entityId: number | null,
-  changes?: unknown,
-) {
+/** The arguments for each declared pair, so action and entity are checked together. */
+type PairArgs<P> = P extends `${infer E}:${infer A}`
+  ? [action: A, entity: E, entityId: number | null, changes?: unknown]
+  : never;
+
+/**
+ * Record a write. The pair must be declared by a `…Audits` object (`services/reversal.ts`), which also says whether
+ * and how it can be undone.
+ */
+export function audit(db: DB, actor: Actor | null, ...write: PairArgs<AuditPair>): void {
+  const [action, entity, entityId, changes] = write;
   log.info(
     { audit: { action, entity, entity_id: entityId }, user_id: actor?.user.id, via: actor?.via ?? "cli" },
     `${action} ${entity}`,

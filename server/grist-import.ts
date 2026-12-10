@@ -11,6 +11,7 @@ import { audit } from "./context.ts";
 import { currentPortfolioId } from "./portfolio.ts";
 import { createCategory, createProperty, listCategories, listProperties, type Category } from "./services/ledger.ts";
 import { upsertOccupancy } from "./services/rental.ts";
+import type { Audits } from "./services/reversal.ts";
 
 interface GristOpts {
   baseUrl: string;
@@ -222,3 +223,8 @@ export async function importFromGrist(db: DB, o: GristOpts) {
 }
 
 class DryRun extends Error {}
+
+/** The Grist import's summary: nothing to undo. */
+export const gristImportAudits = {
+  "grist:import": null,
+} satisfies Audits;

@@ -17,15 +17,15 @@ import { and, asc, eq, gt, isNull, lt } from "drizzle-orm";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { calendarEvents, calendarFeeds, properties } from "../db/schema.ts";
-import { currentPortfolioId, propertyScope } from "../portfolio.ts";
+import { currentPortfolioId, propertyScope, ownPropertyId } from "../portfolio.ts";
 import { AppError, audit, badRequest, diff, notFound, requireWrite, type Actor } from "../context.ts";
 import { config } from "../config.ts";
 import { log, withSpan } from "../telemetry.ts";
 import { parseCsv } from "./csv.ts";
-import { resolvePropertyId } from "./ledger.ts";
 import { savedReservations, toIsoDate } from "./manager-statement.ts";
 import { BlockedAddressError, safeDownload } from "./safe-download.ts";
 import { localToday } from "../dates.ts";
+import type { Audits } from "./reversal.ts";
 
 export type EventKind = "reserved" | "blocked";
 export type EventSource = "feed" | "history" | "statement";
@@ -125,8 +125,7 @@ const feedUrl = z
   .transform((u) => u.replace(/^webcal:/i, "https:"));
 
 export const feedInput = z.object({
-  property: z.union([z.number().int(), z.string()]).optional(),
-  property_id: z.number().int().optional(),
+  property_id: z.number().int(),
   name: z.string().trim().min(1).max(100),
   url: feedUrl.nullable().optional().describe("iCal export link; leave empty to import .ics files by hand"),
 });
@@ -175,7 +174,7 @@ export function listFeeds(db: DB, actor: Actor | null, opts: { property_id?: num
 export function createFeed(db: DB, actor: Actor | null, raw: unknown) {
   if (actor) requireWrite(actor);
   const i = feedInput.parse(raw);
-  const propertyId = resolvePropertyId(db, i.property_id ?? i.property);
+  const propertyId = ownPropertyId(db, i.property_id);
   const row = db
     .insert(calendarFeeds)
     .values({ propertyId, name: i.name, url: i.url || null })
@@ -355,8 +354,7 @@ export async function refreshFeeds(
 // ======================= reservation history (CSV) =======================
 
 export const historyInput = z.object({
-  property: z.union([z.number().int(), z.string()]).optional().describe("Property id or name"),
-  property_id: z.number().int().optional(),
+  property_id: z.number().int(),
   csv: z.string().min(1).max(5_000_000).describe("The reservations export as CSV text (Airbnb: Reservations → Export)"),
   listing: z
     .string()
@@ -451,7 +449,7 @@ export function parseReservationsCsv(text: string): HistoryRow[] {
 export function importReservationHistory(db: DB, actor: Actor | null, raw: unknown, today = isoToday()): HistoryImport {
   const i = historyInput.parse(raw);
   if (actor && !i.dry_run) requireWrite(actor);
-  const propertyId = resolvePropertyId(db, i.property_id ?? i.property);
+  const propertyId = ownPropertyId(db, i.property_id);
   const rows = parseReservationsCsv(i.csv);
   const listings = [...new Set(rows.map((r) => r.listing).filter(Boolean))].sort();
   let listing: string | null = null;
@@ -545,8 +543,8 @@ export interface HistorySummary {
   statement_stays: number;
 }
 
-export function getHistory(db: DB, raw: { property_id?: number | string }): HistorySummary {
-  const propertyId = resolvePropertyId(db, raw.property_id);
+export function getHistory(db: DB, raw: { property_id: number }): HistorySummary {
+  const propertyId = ownPropertyId(db, raw.property_id);
   const rows = db
     .select({ start: calendarEvents.startDate })
     .from(calendarEvents)
@@ -563,9 +561,9 @@ export function getHistory(db: DB, raw: { property_id?: number | string }): Hist
 }
 
 /** Remove every stay imported from a reservations export for one property. */
-export function clearHistory(db: DB, actor: Actor, raw: { property_id?: number | string }) {
+export function clearHistory(db: DB, actor: Actor, raw: { property_id: number }) {
   requireWrite(actor);
-  const propertyId = resolvePropertyId(db, raw.property_id);
+  const propertyId = ownPropertyId(db, raw.property_id);
   return tx(db, () => {
     const removed = db
       .delete(calendarEvents)
@@ -737,9 +735,9 @@ export function calendarMonths(db: DB, propertyId: number, fromMonth: string, to
 export function getCalendar(
   db: DB,
   actor: Actor | null,
-  opts: { from_month: string; to_month?: string; property_id?: number },
+  opts: { from_month: string; to_month?: string; property_id: number },
 ) {
-  const propertyId = resolvePropertyId(db, opts.property_id);
+  const propertyId = ownPropertyId(db, opts.property_id);
   const { from, to, events, nights, months } = calendarMonths(db, propertyId, opts.from_month, opts.to_month);
   return {
     property_id: propertyId,
@@ -757,3 +755,28 @@ export function nextMonth(m: string) {
   const [y, mo] = m.split("-").map(Number);
   return mo === 12 ? `${y! + 1}-01` : `${y}-${String(mo! + 1).padStart(2, "0")}`;
 }
+
+/** Add a feed and download it right away (agents: one step). */
+export async function addFeed(db: DB, actor: Actor, raw: unknown) {
+  const feed = createFeed(db, actor, raw);
+  return { feed, sync: await refreshFeed(db, actor, feed.id) };
+}
+
+/** Download one feed (`feed_id`), or every linked feed of the scope; `stale_minutes` skips recently synced ones. */
+export async function refreshNow(
+  db: DB,
+  actor: Actor,
+  opts: { feed_id?: number; property_id?: number; stale_minutes?: number },
+) {
+  return opts.feed_id ? [await refreshFeed(db, actor, opts.feed_id)] : refreshFeeds(db, actor, opts);
+}
+
+/** Calendars and imported reservations aren't undone from the history. */
+export const calendarAudits = {
+  "calendar_feed:create": null,
+  "calendar_feed:update": null,
+  "calendar_feed:delete": null,
+  "calendar_feed:sync": null,
+  "calendar_history:import": null,
+  "calendar_history:delete": null,
+} satisfies Audits;
