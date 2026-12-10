@@ -230,14 +230,17 @@ const CASES: Record<string, (w: World) => Case> = {
     describe: () => "Delete the category (only if unused)",
   }),
   "property:update": (w) => {
-    const { name } = props.getProperty(w.db, w.pid);
+    const { name, slug } = props.getProperty(w.db, w.pid);
     return {
       write: () => {
-        props.updateProperty(w.db, w.actor, w.pid, { name: "Beach House", city: "Bend" });
-        return { entityId: w.pid, changes: { name: [name, "Beach House"], city: ["", "Bend"] } };
+        props.updateProperty(w.db, w.actor, w.pid, { name: "Beach House", city: "Bend", slug: "beach-house" });
+        return {
+          entityId: w.pid,
+          changes: { name: [name, "Beach House"], slug: [slug, "beach-house"], city: ["", "Bend"] },
+        };
       },
       state: () => props.getProperty(w.db, w.pid),
-      describe: () => "Put back name, city on the property",
+      describe: () => "Put back name, slug, city on the property",
     };
   },
 
@@ -248,7 +251,13 @@ const CASES: Record<string, (w: World) => Case> = {
         cats.renameSubcategory(w.db, w.actor, { category: "Utilities", from: "Gas", to: "Propane" });
         return {
           entityId: w.category("Utilities").id,
-          changes: { category: "Utilities", from: "Gas", to: "Propane", transactions: ids },
+          changes: {
+            category: "Utilities",
+            from: "Gas",
+            to: "Propane",
+            transactions: ids,
+            saved: { from: null, to: null },
+          },
         };
       },
       state: () => subcategories(w),
@@ -262,7 +271,7 @@ const CASES: Record<string, (w: World) => Case> = {
         cats.removeSubcategory(w.db, w.actor, { category: "Utilities", name: "Gas" });
         return {
           entityId: w.category("Utilities").id,
-          changes: { category: "Utilities", name: "Gas", moved_to: null, transactions: ids },
+          changes: { category: "Utilities", name: "Gas", moved_to: null, transactions: ids, saved: null },
         };
       },
       state: () => subcategories(w),
@@ -623,7 +632,7 @@ describe("restorable fields", () => {
   it.each([
     ["entry", transactionPatch, ledger.RESTORABLE_ENTRY_FIELDS, ledger.ENTRY_FIELDS_NOT_RESTORED],
     ["category", cats.categoryInput, cats.RESTORABLE_CATEGORY_FIELDS, []],
-    ["property", props.propertyInput, props.RESTORABLE_PROPERTY_FIELDS, props.PROPERTY_FIELDS_NOT_RESTORED],
+    ["property", props.propertyInput, props.RESTORABLE_PROPERTY_FIELDS, []],
     ["occupancy", rental.occupancyInput, rental.RESTORABLE_OCCUPANCY_FIELDS, rental.OCCUPANCY_FIELDS_NOT_RESTORED],
     ["recurring bill", recurring.seriesPatch, recurring.RESTORABLE_SERIES_FIELDS, []],
   ] as const)("account for every writable %s field", (_name, input, restored, leftOut) => {
@@ -669,5 +678,152 @@ describe("undo", () => {
     expect(offered("transaction", "update", null, { category: ["A", "B"], transactions: [1] })).toBeNull();
     // a pair this version no longer writes
     expect(offered("widget", "polish", 1, null)).toBeNull();
+  });
+});
+
+describe("undoing a subcategory rename or removal puts the saved subcategories back (#90)", () => {
+  // Everything the Categories page shows for Utilities' subcategories: names, how many entries, receipt rules.
+  const shown = ({ db, category }: World) =>
+    cats
+      .listSubcategories(db)
+      .filter((s) => s.category_id === category("Utilities").id)
+      .map(({ name, count, receipt_policy, receipt_min }) => ({ name, count, receipt_policy, receipt_min }));
+  const rule = (w: World, name: string, receipt_policy: string, receipt_min?: number) =>
+    cats.setSubcategoryReceiptRule(w.db, w.actor, { category: "Utilities", name, receipt_policy, receipt_min });
+  const use = (w: World, subcategory: string, n = 1) =>
+    Array.from({ length: n }, () => w.add(-10, { category: "Utilities", subcategory }).id);
+  const undoLast = (w: World, pair: string) => undoAudit(w.db, w.actor, w.last(pair).id);
+  const receiptNeeded = (w: World, id: number) =>
+    ledger.listTransactions(w.db, {}).items.find((t) => t.id === id)!.needs_receipt;
+
+  it("renaming onto a name only used on entries: both rules as they were", () => {
+    const w = world();
+    use(w, "Electric", 2);
+    const power = use(w, "Power")[0]!;
+    rule(w, "Electric", "never");
+    const before = shown(w);
+    const powerNeeded = receiptNeeded(w, power);
+    cats.renameSubcategory(w.db, w.actor, { category: "Utilities", from: "Electric", to: "Power" });
+    undoLast(w, "subcategory:rename");
+    expect(shown(w)).toEqual(before);
+    expect(receiptNeeded(w, power)).toBe(powerNeeded);
+  });
+
+  it("renaming onto another saved name with its own rule: both rules as they were", () => {
+    const w = world();
+    use(w, "Gas", 2);
+    use(w, "Propane");
+    rule(w, "Gas", "never");
+    rule(w, "Propane", "threshold", 40);
+    const before = shown(w);
+    cats.renameSubcategory(w.db, w.actor, { category: "Utilities", from: "Gas", to: "Propane" });
+    undoLast(w, "subcategory:rename");
+    expect(shown(w)).toEqual(before);
+  });
+
+  it("renaming to a new name: the new name isn't left saved", () => {
+    const w = world();
+    use(w, "Gas", 2);
+    rule(w, "Gas", "threshold", 25);
+    const before = shown(w);
+    cats.renameSubcategory(w.db, w.actor, { category: "Utilities", from: "Gas", to: "Natural gas" });
+    undoLast(w, "subcategory:rename");
+    expect(shown(w)).toEqual(before);
+  });
+
+  it("renaming to a new name that an entry has used since: it stays, with the category's rule", () => {
+    const w = world();
+    use(w, "Gas");
+    rule(w, "Gas", "never");
+    cats.renameSubcategory(w.db, w.actor, { category: "Utilities", from: "Gas", to: "Natural gas" });
+    const rename = w.last("subcategory:rename").id;
+    use(w, "Natural gas");
+    undoAudit(w.db, w.actor, rename);
+    expect(shown(w)).toEqual([
+      { name: "Gas", count: 1, receipt_policy: "never", receipt_min: null },
+      { name: "Natural gas", count: 1, receipt_policy: null, receipt_min: null },
+    ]);
+  });
+
+  it("changing only the spelling: the rule as it was", () => {
+    const w = world();
+    use(w, "gas", 2);
+    rule(w, "gas", "never");
+    const before = shown(w);
+    cats.renameSubcategory(w.db, w.actor, { category: "Utilities", from: "gas", to: "Gas" });
+    undoLast(w, "subcategory:rename");
+    expect(shown(w)).toEqual(before);
+  });
+
+  it("removing a subcategory with a receipt rule: it comes back with the rule", () => {
+    const w = world();
+    use(w, "Gas", 2);
+    use(w, "Propane");
+    rule(w, "Gas", "threshold", 30);
+    const before = shown(w);
+    cats.removeSubcategory(w.db, w.actor, { category: "Utilities", name: "Gas", move_to: "Propane" });
+    undoLast(w, "subcategory:delete");
+    expect(shown(w)).toEqual(before);
+  });
+
+  it("an entry from before the saved rows were recorded still undoes as it did", () => {
+    const w = world();
+    const ids = use(w, "Gas", 2);
+    rule(w, "Gas", "never");
+    cats.renameSubcategory(w.db, w.actor, { category: "Utilities", from: "Gas", to: "Propane" });
+    const entry = w.last("subcategory:rename");
+    w.db
+      .update(schema.auditLog)
+      .set({ changes: { category: "Utilities", from: "Gas", to: "Propane", transactions: ids } })
+      .where(eq(schema.auditLog.id, entry.id))
+      .run();
+    undoAudit(w.db, w.actor, entry.id);
+    // entries back on Gas, saved again without its rule; Propane keeps the moved row (the old behaviour)
+    expect(shown(w)).toEqual([
+      { name: "Gas", count: 2, receipt_policy: null, receipt_min: null },
+      { name: "Propane", count: 0, receipt_policy: "never", receipt_min: null },
+    ]);
+
+    cats.removeSubcategory(w.db, w.actor, { category: "Utilities", name: "Gas" });
+    const removal = w.last("subcategory:delete");
+    w.db
+      .update(schema.auditLog)
+      .set({ changes: { category: "Utilities", name: "Gas", moved_to: null, transactions: ids } })
+      .where(eq(schema.auditLog.id, removal.id))
+      .run();
+    undoAudit(w.db, w.actor, removal.id);
+    expect(shown(w)[0]).toEqual({ name: "Gas", count: 2, receipt_policy: null, receipt_min: null });
+  });
+});
+
+describe("undoing a property change puts its web address back (#90)", () => {
+  it("with its name", () => {
+    const w = world();
+    const before = props.getProperty(w.db, w.pid);
+    props.updateProperty(w.db, w.actor, w.pid, { name: "Beach House", slug: "beach-house" });
+    undoAudit(w.db, w.actor, w.last("property:update").id);
+    expect(props.getProperty(w.db, w.pid)).toEqual(before);
+  });
+
+  it("when it was the only change", () => {
+    const w = world();
+    const before = props.getProperty(w.db, w.pid);
+    props.updateProperty(w.db, w.actor, w.pid, { slug: "beach-house" });
+    const entry = w.last("property:update");
+    expect(entry.undo).toBe("Put back slug on the property");
+    undoAudit(w.db, w.actor, entry.id);
+    expect(props.getProperty(w.db, w.pid)).toEqual(before);
+  });
+
+  it("is refused, changing nothing, once another property has taken the old address", () => {
+    const w = world();
+    const { slug } = props.getProperty(w.db, w.pid);
+    props.updateProperty(w.db, w.actor, w.pid, { name: "Beach House", slug: "beach-house" });
+    const entry = w.last("property:update");
+    props.createProperty(w.db, w.actor, { name: "Other", slug });
+    const after = props.getProperty(w.db, w.pid);
+    expect(() => undoAudit(w.db, w.actor, entry.id)).toThrow(/Another property already uses that web address/);
+    expect(props.getProperty(w.db, w.pid)).toEqual(after);
+    expect(annotate(w.db, listAudit(w.db, { limit: 50 })).find((r) => r.id === entry.id)!.undone).toBe(false);
   });
 });

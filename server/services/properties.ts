@@ -225,11 +225,8 @@ export const RESTORABLE_PROPERTY_FIELDS = [
   "notes",
   "archived",
   "state_tax_location_id",
+  "slug",
 ] as const satisfies readonly (keyof z.output<typeof propertyInput>)[];
-/** The web address isn't put back (#90). */
-export const PROPERTY_FIELDS_NOT_RESTORED = ["slug"] as const satisfies readonly (keyof z.output<
-  typeof propertyInput
->)[];
 
 export const propertyAudits = {
   "property:create": null,
