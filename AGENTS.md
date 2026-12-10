@@ -156,6 +156,8 @@ entry, a pair of equal entries a day apart ("Possible duplicates"), plus last mo
 - Logins: `admin@example.com`, `member@example.com`, `viewer@example.com`, password `password`. A second portfolio,
   "Jordan's rentals" (Lakeside Duplex, six months of entries), belongs to `jordan@example.com`; `member@` is in both
   (the portfolio switcher shows), and `admin@` runs the server (Settings → Server, and a read-only look into Jordan's).
+- `scripts/harness curl <path>` calls the running server signed in as `admin@`; `--as write` or `--as read` sends that
+  API key instead, and extra arguments go to curl.
 - `scripts/harness info` prints the URL, a write and a read API key (`Authorization: Bearer …`), an admin session
   cookie for curl, `data/sample-bank-export.csv` for trying CSV import, `data/sample-brokerage-export.csv` (a
   Fidelity-style cash account: Airbnb deposits among money market reinvestment/dividend pairs) for trying skip rules,

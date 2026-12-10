@@ -7,6 +7,7 @@
 #   scripts/harness stop    stop the servers this worktree has running, however they were started
 #   scripts/harness shot <path>…  screenshot pages (desktop + phone, light + dark) into data/shots/
 #   scripts/harness info    print data/harness.json (logins, API keys, URL)
+#   scripts/harness curl [--as admin|write|read] <path> [curl args…]  call the running server, signed in
 #   scripts/harness https [off]  serve the dev/preview server over https on your tailnet (tailscale serve); off removes it
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -124,8 +125,31 @@ case "${1:-}" in
   info)
     cat data/harness.json
     ;;
+  curl)
+    shift
+    as=admin
+    if [ "${1:-}" = "--as" ]; then
+      as="${2:-}"
+      shift "$(($# > 1 ? 2 : 1))"
+    fi
+    path="${1:-}"
+    if [[ "$path" != /* || ! "$as" =~ ^(admin|write|read)$ ]]; then
+      echo "Usage: scripts/harness curl [--as admin|write|read] /path [curl args…]" >&2
+      exit 1
+    fi
+    shift
+    [ -f data/harness.json ] || { echo "No data/harness.json: run scripts/harness setup." >&2; exit 1; }
+    # The server's URL, then the header that signs in: admin@'s session cookie, or one of the API keys.
+    signin="$(with_node node -e '
+      const h = require("./data/harness.json");
+      const as = process.argv[1];
+      console.log(h.url);
+      console.log(as === "admin" ? `Cookie: ${h.admin_session_cookie}` : `Authorization: Bearer ${h.api_keys[as]}`);
+    ' "$as")"
+    exec curl -sS -H "${signin#*$'\n'}" "${signin%%$'\n'*}$path" "$@"
+    ;;
   *)
-    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
     exit 1
     ;;
 esac
