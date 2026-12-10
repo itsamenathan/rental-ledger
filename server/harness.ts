@@ -7,6 +7,7 @@
  *   scripts/harness reset   wipe ./data and seed it again (stop the dev server first)
  *   scripts/harness dev     start `vp dev` on this worktree's own port
  *   scripts/harness preview build, then run the production server on that port (needed for the service worker)
+ *       (dev and preview take --background: return once the server answers)
  *   scripts/harness stop    stop this worktree's servers
  *   scripts/harness shot    screenshot pages (server/harness-shot.ts)
  *   scripts/harness info    print logins, API key and URL (data/harness.json)

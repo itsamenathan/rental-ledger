@@ -163,7 +163,7 @@ Copy from it when building a screen, look at it after changing a shared style, a
 
 ## Before you call it done
 
-1. With `scripts/harness dev` running, `scripts/harness shot <path>` and look at all four pictures (**1280px and 390px
+1. With a server running (`scripts/harness dev --background`), `scripts/harness shot <path>` and look at all four pictures (**1280px and 390px
    wide**, **light and dark**; `--click <selector>` for a dialog). Compare with a neighbouring page: is the head the
    same shape, and do the same actions look the same?
 2. Grep for a similar control elsewhere (`rg 'Not a bill'`, `rg 'className="btn small'`) and match it.
