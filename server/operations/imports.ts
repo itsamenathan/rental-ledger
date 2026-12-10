@@ -130,7 +130,7 @@ export const previewStripeFees = defineOp({
   name: "preview_stripe_fees",
   area: "fees",
   description:
-    "Read a Stripe payments export (Payments → Export, all columns) WITHOUT writing: charges grouped by payout, each matched to its Rental Income deposit (exact net amount). Status per payout: ready (fee entries can be added), imported, unmatched (no deposit found), pending (not paid out yet). Also totals per year (what guests paid, fees, deposited) and warnings. A payout whose deposit is smaller than charges minus fees by refunds made around then still matches (its notes say so: that refund is already counted, never enter it again). Refunds nothing accounts for, and disputes, are warned about: enter one only if the money left the bank as its own withdrawal.",
+    "Read a Stripe payments export (Payments → Export, all columns) WITHOUT writing: charges grouped by payout, each matched to its Rental Income deposit (the net amount: charges minus fees). Status per payout: ready (fee entries can be added), imported, unmatched (no deposit found), pending (not paid out yet). Also totals per year (what guests paid, fees, deposited) and warnings. A payout with no deposit of that amount can still match one smaller by refunds made around then (its notes say so: that refund is already counted, never enter it again). Refunds nothing accounts for, and disputes, are warned about: enter one only if the money left the bank as its own withdrawal.",
   input: feePreviewInput.extend(csvText),
   readOnly: true,
   rest: { method: "POST", path: "/import/stripe/preview", doc: "{text, property?} Stripe payments export" },

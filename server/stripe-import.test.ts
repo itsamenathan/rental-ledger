@@ -166,6 +166,7 @@ describe("Stripe payments export", () => {
     ].join("\n");
     const p = stripe.previewStripe(db, { text });
     expect(p.warnings.join("\n")).toMatch(/\$200\.00 of the 2026-07-01 charge .* refunded on 2026-08-01/);
+    expect(p.warnings.join("\n")).toMatch(/already in the ledger, don't add it again/);
     expect(p.warnings.join("\n")).toMatch(/disputed \(\$800\.00\)/);
   });
 
@@ -258,6 +259,77 @@ describe("Stripe payments export", () => {
     expect(stripe.previewStripe(db, { text }).warnings).toEqual([
       expect.stringMatching(/\$200\.00 of the 2026-07-01 charge.*-\$200\.00 entry on 2026-07-02.*counted twice/),
     ]);
+  });
+
+  const refunded = (
+    id: string,
+    date: string,
+    transfer: string,
+    amount: string,
+    refundedOn: string,
+    gross = "1000.00",
+  ) => row(id, date, gross, "30.00", transfer, { refunded: amount, refundedOn });
+
+  it("only matches a smaller deposit dated just after the payout", () => {
+    const { db, add } = setup();
+    add("2026-06-10", 770); // weeks before the charge: some other income
+    add("2026-07-25", 770); // weeks after it
+    const text = [HEAD, refunded("ch_0080", "2026-07-01", "po_R", "200.00", "2026-07-02")].join("\n");
+    expect(stripe.previewStripe(db, { text }).payouts[0]!.status).toBe("unmatched");
+  });
+
+  it("explains a smaller deposit by the payout's own refund before a nearer one by another's", () => {
+    const { db, add } = setup();
+    add("2026-07-04", 870);
+    const own = add("2026-07-09", 770);
+    const text = [
+      HEAD,
+      refunded("ch_0081", "2026-07-01", "po_R", "200.00", "2026-07-02"),
+      refunded("ch_0082", "2026-06-01", "po_OLD", "100.00", "2026-06-29"),
+    ].join("\n");
+    const p = stripe.previewStripe(db, { text });
+    expect(p.payouts.find((x) => x.payout_id === "po_R")!.deposit?.id).toBe(own.id);
+  });
+
+  it("reads imported payouts' refunds the way they were matched", () => {
+    const { db, actor, add } = setup();
+    add("2026-07-04", 870); // po_1, less an older charge's refund (too old for po_2)
+    add("2026-07-18", 870); // po_2, less its own
+    const text = [
+      HEAD,
+      refunded("ch_0083", "2026-07-15", "po_2", "100.00", "2026-07-05"),
+      refunded("ch_0084", "2026-05-01", "po_old", "100.00", "2026-06-05"),
+      row("ch_0088", "2026-07-01", "1000.00", "30.00", "po_1"),
+    ].join("\n");
+    const before = stripe.previewStripe(db, { text });
+    expect(before.warnings).toEqual([]);
+    stripe.commitStripe(db, actor, { text, payouts: ["po_1", "po_2"] });
+    const after = stripe.previewStripe(db, { text });
+    expect(after.warnings).toEqual([]);
+    expect(after.payouts.map((x) => x.refunded)).toEqual(before.payouts.map((x) => x.refunded));
+  });
+
+  it("says one entry for two refunds counts them twice when a deposit already does", () => {
+    const { db, add } = setup();
+    add("2026-07-02", -120, "Rental Income", { refund: true });
+    const text = [
+      HEAD,
+      refunded("ch_0085", "2026-07-01", "po_R", "50.00", "2026-07-02"),
+      refunded("ch_0086", "2026-07-01", "po_R", "70.00", "2026-07-02", "0.00"),
+    ].join("\n");
+    // 1000 − 30 − 30 − 120
+    add("2026-07-05", 820);
+    expect(stripe.previewStripe(db, { text }).warnings).toEqual([expect.stringMatching(/\$120\.00.*counted twice/)]);
+  });
+
+  it("hides an entered refund when the export has no refund date", () => {
+    const { db, add } = setup();
+    const text = [HEAD, refunded("ch_0087", "2026-07-01", "po_R", "200.00", "2026-07-02")]
+      .join("\n")
+      .replace("2026-07-02 00:00:00", "");
+    expect(stripe.previewStripe(db, { text }).warnings).toHaveLength(1);
+    add("2026-07-09", -200, "Rental Income", { refund: true });
+    expect(stripe.previewStripe(db, { text }).warnings).toEqual([]);
   });
 
   it("refuses an income category for the fees and a file that isn't a Stripe export", () => {

@@ -178,7 +178,10 @@ export function previewStripe(db: DB, raw: unknown) {
   const refunds = new Map<PayoutRefund, StripeCharge>(
     parsed.charges
       .filter((c) => c.currency === "usd" && c.refunded > 0)
-      .map((c) => [{ amount: c.refunded, date: c.refunded_date, payout_id: c.payout_id, guest: c.guest }, c]),
+      .map((c) => [
+        { amount: c.refunded, date: c.refunded_date, charged: c.date, payout_id: c.payout_id, guest: c.guest },
+        c,
+      ]),
   );
   const checked = matchPayouts(db, STRIPE, propertyId, payouts, [...refunds.keys()]);
   const refundOf = (r: PayoutRefund) => {
@@ -187,11 +190,11 @@ export function previewStripe(db: DB, raw: unknown) {
   };
   for (const r of checked.open)
     warnings.push(
-      `${refundOf(r)}. Check your bank: if the money left as its own withdrawal, enter it as negative Rental Income. If a deposit just arrived smaller, that already counts it, so enter nothing.`,
+      `${refundOf(r)}. Check your bank: if the money left as its own withdrawal, enter it as negative Rental Income. If a deposit just arrived smaller, that already counts it, so enter nothing. If it's already in the ledger, don't add it again.`,
     );
-  for (const { refund, entry } of checked.doubled)
+  for (const { refunds: both, entry } of checked.doubled)
     warnings.push(
-      `${refundOf(refund)} and came out of its payout's deposit, but there's also a -${usd(entry.amount)} entry on ${entry.date}. If that's the same refund it's counted twice: delete the entry.`,
+      `${both.map(refundOf).join(" and ")}. A smaller deposit already counts that, but there's also a -${usd(entry.amount)} entry on ${entry.date}. If it's the same money it's counted twice: delete the entry.`,
     );
   payouts.sort((a, b) => b.date.localeCompare(a.date));
 

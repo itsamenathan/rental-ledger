@@ -6,7 +6,7 @@
   are never changed, because manager reconciliation, the bank-CSV duplicate check and state tax match deposits by
   exact amount. Each payout (Stripe `Transfer` po_…, dated by its last charge; Airbnb `Reference code` M-…, dated by
   the payout row, with the reservation/adjustment rows under it) that matches an unclaimed income row (no live fee rows linked to it yet) with
-  exactly its net amount (±35 days) gets two rows on the deposit's date: the fees as an expense (default Commissions, subcategory
+  exactly its net amount (±35 days; or, for Stripe, one smaller by refunds, below) gets two rows on the deposit's date: the fees as an expense (default Commissions, subcategory
   "Stripe"/"Airbnb") and the same amount back as income ("Stripe fees"/"Airbnb fees"), `source` = "stripe"/"airbnb"
   (`FEE_SOURCES` in `fee-sources.ts`, mirrored in month-view.ts), external ids `<source>:<payout>:fee`/`:gross`, and
   `linked_to` = the deposit. `transactions.linked_to` is a general "belongs with" link: lists and the single-entry
@@ -17,8 +17,8 @@
   that entry. Anything that matches entries by amount filters them out with `notFeeImport` (manager `ledgerRows`, bank
   CSV `findMatches`, recurring, and the fee imports' own deposit matching). Stripe's export doesn't say
   which payout a refund came out of, so none is ever added: payouts with no exact deposit are then tried against
-  smaller ones, short by refunds made from 35 days before the payout's date to 7 after (exact matches go first, each
-  refund is used once). Their fee rows' descriptions end "(after a refund)", which the lists read to not call the total
+  smaller ones dated 0–14 days after the payout, short by refunds made from 35 days before its date to 7 after (exact
+  matches go first, then each payout's own charges' refunds before another's; each refund is used once). Their fee rows' descriptions end "(after a refund)", which the lists read to not call the total
   what the guest paid, and "Deposited" per year counts the matched deposit. A refund neither a deposit nor a negative
   income entry of its amount (or of that day's refunds together) accounts for is a warning, as is one both do (counted
   twice); disputes are always warnings. Stripe's `Fee` already includes `Application Fee` (the booking
