@@ -28,7 +28,7 @@ release. Add a tool name to select part of the graph. For example, run
 
 # Project notes
 
-- Server: `server/` is TypeScript executed directly by Node 24 (type stripping). Use `.ts` import extensions and
+- Server: `server/` is TypeScript executed directly by Node 26 (type stripping). Use `.ts` import extensions and
   erasable syntax only (no enums or parameter properties). In dev it runs inside `vp dev` through the
   `rental-dev-api` plugin in `vite.config.ts`.
 - All business logic lives in `server/services/*`. Each operation is declared once in `server/operations/<area>.ts`
@@ -172,7 +172,7 @@ entry, a pair of equal entries a day apart ("Possible duplicates"), plus last mo
   unpaid (a To do "State tax" item once overdue); "No invoice saved" is marked explained. Like the real export, Harbor View's Airbnb feed only has the last
   60 days of past stays, so older Airbnb stays show only as VRBO blocks until that CSV is imported.
 - Reset only deletes a data folder the harness created (it has `harness.json`), never a real ledger.
-- Run Node commands through `vp env exec --node 24 …` if `node -p process.features.typescript` prints `false`.
+- Run Node commands through `vp env exec --node 26 …` if `node -p process.features.typescript` prints `false`.
 - A feature isn't done until you can see it in the harness data: add what it needs to `generate()` in
   `server/harness.ts`.
 
