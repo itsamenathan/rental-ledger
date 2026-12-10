@@ -136,6 +136,14 @@ export default defineConfig({
       "react/only-export-components": ["warn", { allowConstantExport: true }],
       "vite-plus/prefer-vite-plus-imports": "error",
     },
+    overrides: [
+      // The server logs through `log` (server/telemetry.ts); only the command-line tools print for a person.
+      { files: ["server/**/*.ts"], rules: { "no-console": "error" } },
+      {
+        files: ["server/cli.ts", "server/grist-import.ts", "server/harness.ts", "server/harness-shot.ts"],
+        rules: { "no-console": "off" },
+      },
+    ],
     options: {
       typeAware: true,
       typeCheck: true,

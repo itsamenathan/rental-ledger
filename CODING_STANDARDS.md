@@ -1,0 +1,17 @@
+# Coding standards
+
+Rules judged by reading a finished change. The project notes in `AGENTS.md` apply too, and each rule lives in one of the
+two files. A rule that a linter or test can check goes there instead (`vite.config.ts`, `server/*.test.ts`).
+
+## Words
+
+- The UI says **portfolio** for several properties together ("Other portfolios", "All portfolios", "You don't have access
+  to this portfolio"). "Books" only means a property's own accounting. Error messages that reach the UI follow the same
+  rule.
+
+## Docs match the change
+
+- Comments, docs and rules, including the file and symbol names they cite, still describe the code after the change.
+- A change to how a feature works, or which file it reads, updates its section in `src/pages/Help.tsx`.
+- A changed UI pattern updates `docs/ui.md`.
+- New notes about a feature go in its `docs/features/*.md`. `AGENTS.md` holds only what applies across features.
