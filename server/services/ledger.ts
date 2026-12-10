@@ -446,11 +446,11 @@ export const txFields = {
     .describe("Property id or name; defaults to the only property"),
   property_id: z.number().int().optional(),
   date: isoDate.describe("Date paid/received, YYYY-MM-DD"),
-  amount: money.describe("Signed dollars: income positive, expenses negative"),
-  category: z.union([z.number().int(), z.string()]).optional().describe("Category name or id"),
+  amount: money.describe("Signed dollars: income positive, expenses NEGATIVE"),
+  category: z.union([z.number().int(), z.string()]).optional().describe("Category name or id (see list_categories)"),
   category_id: z.number().int().optional(),
   subcategory: z.string().trim().max(100).default(""),
-  vendor: z.string().trim().max(200).default(""),
+  vendor: z.string().trim().max(200).default("").describe("Payee for expenses, payer for income (e.g. Airbnb, VRBO)"),
   allocation: allocation.optional().describe("direct | indirect (expenses). Defaults from category"),
   possible_depreciation: z
     .boolean()
@@ -497,11 +497,16 @@ export const transactionPatch = z.object({
   property: txFields.property,
   property_id: txFields.property_id,
   date: isoDate.optional(),
-  amount: money.optional(),
+  amount: txFields.amount.optional(),
   category: txFields.category,
   category_id: txFields.category_id,
   subcategory: z.string().trim().max(100).optional(),
-  vendor: z.string().trim().max(200).optional(),
+  vendor: z
+    .string()
+    .trim()
+    .max(200)
+    .optional()
+    .describe(txFields.vendor.description ?? ""),
   allocation: allocation.optional(),
   possible_depreciation: z.boolean().optional(),
   depreciation_note: z.string().trim().max(500).optional(),
@@ -513,7 +518,10 @@ export const transactionPatch = z.object({
   recurring_id: txFields.recurring_id.describe(
     "The recurring bill this is a payment of; null takes it out of its bill",
   ),
-  refund: z.boolean().default(false),
+  refund: z
+    .boolean()
+    .default(false)
+    .describe(txFields.refund.description ?? ""),
   expected_updated_at: z
     .string()
     .optional()
@@ -988,11 +996,11 @@ export function possibleDuplicates(
   return rows.sort((a, b) => gap(a.date) - gap(b.date) || a.id - b.id).map((r) => r.id);
 }
 
-const similarQuery = z.object({
+export const similarQuery = z.object({
   property_id: z.coerce.number().int().optional(),
   property: z.string().optional().describe("Property name, when property_id isn't given"),
   date: isoDate,
-  amount: z.coerce.number().describe("Signed: expenses negative, income positive (a refund is the other way round)"),
+  amount: z.number().describe("Signed: expenses negative, income positive (a refund is the other way round)"),
   exclude: z
     .preprocess(
       (v) => (typeof v === "string" ? v.split(",").filter(Boolean) : v),

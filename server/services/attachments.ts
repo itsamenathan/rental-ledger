@@ -3,7 +3,7 @@ import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { attachments, filePreviews, transactions } from "../db/schema.ts";
 import { audit, notFound, requireWrite, type Actor } from "../context.ts";
-import { getTransaction, txInPortfolio } from "./ledger.ts";
+import { getTransaction, linksFor, txInPortfolio } from "./ledger.ts";
 import { checkUpload, cleanFilename, readPreview, readStored, releaseFile, sha256, storeBytes } from "./storage.ts";
 
 export { ALLOWED, cleanFilename } from "./storage.ts";
@@ -245,4 +245,10 @@ export function linkAttachment(db: DB, actor: Actor, id: number, raw: unknown): 
     });
   const { storage_key: _k, ...meta } = getStored(db, newId);
   return meta;
+}
+
+/** One entry with its linked entries (`links`: a deposit's fee and add-back) and its attachments. */
+export function transactionDetail(db: DB, id: number) {
+  const t = getTransaction(db, id);
+  return { ...t, links: linksFor(db, [t]).get(id) ?? [], attachments: listAttachments(db, id) };
 }

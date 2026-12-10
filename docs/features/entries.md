@@ -35,8 +35,8 @@
   (`notFeeImport`) and trashed entries left out. The entry form (new entries only, `onOpenEntry` from `AddEntry`) asks
   `GET /api/transactions/similar` (MCP `find_possible_duplicates`, read-only) as the amount, date and property are typed
   (`usePossibleDuplicates`, `DuplicateNotice`: `alert warn` + `TxRow`s) and Save is unchanged. An entry saved offline was
-  never warned, so the outbox's replay sends `flag_if_duplicate: true` (added in `send()`, read from the raw body of
-  `createTransaction` only; REST, not MCP/bulk) and the server saves it with `needs_review` and a note naming the
+  never warned, so the outbox's replay sends `flag_if_duplicate: true` (added in `send()`; a REST-only field of `add_transaction`,
+  `mcp.omit` in `server/operations/entries.ts`, not taken by bulk) and the server saves it with `needs_review` and a note naming the
   matches; an online "save anyway" is never flagged. The Manager review's preview adds `possible_duplicates` to the
   missing payouts and invoice lines it would add, leaving out every entry the review has claimed (matched deposits and
   lines in any saved statement, deposits tagged as another stay's); applying doesn't check again. Bulk add

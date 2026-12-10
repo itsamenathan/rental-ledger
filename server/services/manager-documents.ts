@@ -274,3 +274,40 @@ export function applySavedMonth(db: DB, actor: Actor, raw: Record<string, unknow
     return { ...result, attachments: attached.size };
   });
 }
+
+/**
+ * Apply a month: from the statement/invoice given, or (with only `month`) from its saved documents, which are then
+ * attached to the entries.
+ */
+export function applyMonth(db: DB, actor: Actor, raw: Record<string, unknown> & { attach?: boolean }) {
+  return raw.statement_csv == null && raw.statement == null && raw.invoice_text == null && raw.invoice == null
+    ? applySavedMonth(db, actor, raw)
+    : applyManagerMonth(db, actor, raw);
+}
+
+/** Save one document given as text (CSV, or an invoice's text) or as the original file in base64 (a PDF is read). */
+export function saveDocumentFrom(
+  db: DB,
+  actor: Actor,
+  i: {
+    filename: string;
+    text?: string;
+    base64?: string;
+    month?: string;
+    replace?: boolean;
+    property?: number | string;
+  },
+) {
+  if (!i.text && !i.base64) throw badRequest("Give text or base64");
+  const data = i.base64 ? new Uint8Array(Buffer.from(i.base64, "base64")) : new TextEncoder().encode(i.text!);
+  const contentType = /\.pdf$/i.test(i.filename)
+    ? "application/pdf"
+    : /\.csv$/i.test(i.filename)
+      ? "text/csv"
+      : "text/plain";
+  return saveDocuments(db, actor, [{ filename: i.filename, contentType, data }], {
+    month: i.month,
+    replace: i.replace,
+    property: i.property,
+  });
+}

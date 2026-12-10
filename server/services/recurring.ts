@@ -900,3 +900,9 @@ export function backfillRecurringSeries(db: DB) {
   }
   return summary;
 }
+
+/** `recurring()`, leaving out each bill's payment history unless asked for (agents keep answers small). */
+export function recurringBills(db: DB, opts: RecurringOptions & { includeHistory: boolean }) {
+  const r = recurring(db, opts);
+  return opts.includeHistory ? r : { ...r, series: r.series.map(({ history: _h, expected_months: _e, ...s }) => s) };
+}

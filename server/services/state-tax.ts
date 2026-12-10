@@ -723,3 +723,10 @@ export function stateTaxSummaryLines(db: DB, propertyId: number, year: number, t
   L.push("  The payments are in the ledger as expenses (Taxes, direct).", "");
   return L;
 }
+
+/** A year's four quarters, or with `quarter` just that one. */
+export function stateTax(db: DB, opts: { property?: number | string; year: number; quarter?: number }) {
+  return opts.quarter
+    ? stateTaxQuarter(db, { property: opts.property, year: opts.year, quarter: opts.quarter })
+    : stateTaxYear(db, { property: opts.property, year: opts.year });
+}
