@@ -4,7 +4,7 @@
  * the same database transaction as the entry: either the entry is saved with its receipts or nothing is kept. A form
  * closed without saving discards its uploads; anything left behind is pruned after `STALE_HOURS`.
  */
-import { and, eq, inArray, lt } from "drizzle-orm";
+import { and, eq, lt } from "drizzle-orm";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { pendingUploads } from "../db/schema.ts";
@@ -13,6 +13,7 @@ import { audit, badRequest, requireWrite, type Actor } from "../context.ts";
 import { attachStored } from "./attachments.ts";
 import { checkPreview, checkUpload, cleanFilename, releaseFile, savePreview, sha256, storeBytes } from "./storage.ts";
 import type { Audits } from "./reversal.ts";
+import { owned, ownedId, ownedIds } from "../ownership.ts";
 
 export const STALE_HOURS = 24;
 
@@ -33,8 +34,7 @@ const cols = {
 };
 
 /** The caller's own uploads, in the current portfolio. */
-const mine = (db: DB, actor: Actor) =>
-  and(eq(pendingUploads.createdBy, actor.user.id), eq(pendingUploads.portfolioId, currentPortfolioId(db)));
+const mine = (db: DB, actor: Actor) => and(eq(pendingUploads.createdBy, actor.user.id), owned(db, pendingUploads));
 
 export const uploadIds = z.array(z.number().int().positive()).max(50);
 
@@ -88,10 +88,12 @@ export async function discardUploads(db: DB, actor: Actor, raw: unknown) {
   const rows = db
     .select({ id: pendingUploads.id, key: pendingUploads.storageKey, filename: pendingUploads.filename })
     .from(pendingUploads)
-    .where(and(inArray(pendingUploads.id, ids), mine(db, actor)))
+    .where(and(ownedIds(db, pendingUploads, ids), mine(db, actor)))
     .all();
   for (const r of rows) {
-    db.delete(pendingUploads).where(eq(pendingUploads.id, r.id)).run();
+    db.delete(pendingUploads)
+      .where(ownedId(db, pendingUploads, r.id))
+      .run();
     audit(db, actor, "delete", "pending_upload", r.id, { filename: r.filename });
     await releaseFile(db, r.key);
   }
@@ -108,12 +110,14 @@ export function claimUploads(db: DB, actor: Actor, transactionId: number, raw: u
   const rows = db
     .select()
     .from(pendingUploads)
-    .where(and(inArray(pendingUploads.id, ids), mine(db, actor)))
+    .where(and(ownedIds(db, pendingUploads, ids), mine(db, actor)))
     .all();
   if (rows.length !== ids.length)
     throw badRequest("A receipt upload has expired or was removed. Add the receipt again, then save.");
   for (const r of rows) {
-    db.delete(pendingUploads).where(eq(pendingUploads.id, r.id)).run();
+    db.delete(pendingUploads)
+      .where(ownedId(db, pendingUploads, r.id))
+      .run();
     // A file whose bytes are already on the entry isn't added again; the stored file stays, that attachment uses it.
     attachStored(db, actor, transactionId, {
       filename: r.filename,
@@ -137,7 +141,9 @@ export async function pruneStaleUploads(db: DB, hours = STALE_HOURS) {
     .where(lt(pendingUploads.createdAt, cutoff))
     .all();
   for (const r of stale) {
-    db.delete(pendingUploads).where(eq(pendingUploads.id, r.id)).run();
+    db.delete(pendingUploads)
+      .where(ownedId(db, pendingUploads, r.id))
+      .run();
     inPortfolio(r.portfolioId, () => audit(db, null, "delete", "pending_upload", r.id, { pruned: true }));
     await releaseFile(db, r.key);
   }

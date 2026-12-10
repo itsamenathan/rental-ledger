@@ -16,13 +16,14 @@ import {
   ownerStayDismissals,
   properties,
 } from "../db/schema.ts";
-import { currentPortfolioId, propertyScope, ownPropertyId } from "../portfolio.ts";
+import { ownPropertyId } from "../portfolio.ts";
 import { audit, badRequest, notFound, requireWrite, type Actor } from "../context.ts";
 import { addDays, calendarMonths, nightsBetween, type CalendarEvent } from "./calendar.ts";
 import { listOwnerStays, nightsInYear } from "./owner-stays.ts";
 import { upsertOccupancy } from "./rental.ts";
 import { localToday } from "../dates.ts";
 import type { Audits } from "./reversal.ts";
+import { owned, ownedId } from "../ownership.ts";
 
 const isoToday = () => localToday();
 const monthRe = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -267,7 +268,10 @@ export function keepOccupancyNumbers(db: DB, actor: Actor, raw: unknown, today =
       .from(occupancyCalendarKeeps)
       .where(and(eq(occupancyCalendarKeeps.propertyId, propertyId), eq(occupancyCalendarKeeps.month, i.month)))
       .get();
-    if (before) db.delete(occupancyCalendarKeeps).where(eq(occupancyCalendarKeeps.id, before.id)).run();
+    if (before)
+      db.delete(occupancyCalendarKeeps)
+        .where(ownedId(db, occupancyCalendarKeeps, before.id))
+        .run();
     const row = db
       .insert(occupancyCalendarKeeps)
       .values({ propertyId, month: i.month, ...values, createdBy: actor.user.id })
@@ -291,10 +295,12 @@ export function unkeepOccupancyNumbers(db: DB, actor: Actor, id: number) {
     const before = db
       .select()
       .from(occupancyCalendarKeeps)
-      .where(and(eq(occupancyCalendarKeeps.id, id), propertyScope(db, occupancyCalendarKeeps.propertyId)))
+      .where(ownedId(db, occupancyCalendarKeeps, id))
       .get();
     if (!before) throw notFound("Kept month");
-    db.delete(occupancyCalendarKeeps).where(eq(occupancyCalendarKeeps.id, id)).run();
+    db.delete(occupancyCalendarKeeps)
+      .where(ownedId(db, occupancyCalendarKeeps, id))
+      .run();
     audit(db, actor, "delete", "occupancy_calendar_keep", id, {
       property_id: before.propertyId,
       month: before.month,
@@ -488,10 +494,12 @@ export function undismissCandidate(db: DB, actor: Actor, id: number) {
     const before = db
       .select()
       .from(ownerStayDismissals)
-      .where(and(eq(ownerStayDismissals.id, id), propertyScope(db, ownerStayDismissals.propertyId)))
+      .where(ownedId(db, ownerStayDismissals, id))
       .get();
     if (!before) throw notFound("Dismissed range");
-    db.delete(ownerStayDismissals).where(eq(ownerStayDismissals.id, id)).run();
+    db.delete(ownerStayDismissals)
+      .where(ownedId(db, ownerStayDismissals, id))
+      .run();
     audit(db, actor, "delete", "owner_stay_dismissal", id, {
       property_id: before.propertyId,
       start_date: before.startDate,
@@ -523,10 +531,9 @@ export function occupancyAttention(db: DB, opts: { propertyId?: number; today?: 
     .select({ id: properties.id, name: properties.name })
     .from(properties)
     .where(
-      and(
-        opts.propertyId ? eq(properties.id, opts.propertyId) : eq(properties.archived, false),
-        eq(properties.portfolioId, currentPortfolioId(db)),
-      ),
+      opts.propertyId
+        ? ownedId(db, properties, opts.propertyId)
+        : and(eq(properties.archived, false), owned(db, properties)),
     )
     .orderBy(asc(properties.name))
     .all();

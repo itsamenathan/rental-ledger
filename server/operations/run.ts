@@ -120,7 +120,8 @@ function traceProperty(db: DB, span: Span, propertyId: unknown) {
   const row = db
     .select({ name: properties.name })
     .from(properties)
-    .where(and(eq(properties.id, propertyId), pid != null ? eq(properties.portfolioId, pid) : undefined))
+    // unscoped: only names the property on the trace; resolveInput already checked it, and pid is null outside a request
+    .where(and(eq(properties.id, propertyId), pid != null ? eq(properties.portfolioId, pid) : undefined)) // unscoped: see above
     .get();
   span.setAttributes({ "app.property.id": propertyId, ...(row ? { "app.property.name": row.name } : {}) });
 }

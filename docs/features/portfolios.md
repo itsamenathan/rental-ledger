@@ -7,7 +7,9 @@
   admin only). The request's portfolio is the API key's, or `?portfolio=<slug>` (else the login's only one), set by
   `resolveActor` in `server/http/middleware.ts` and held in AsyncLocalStorage (`server/portfolio.ts`); services read it
   with `currentPortfolioId(db)`, which outside a request (CLI `--portfolio`, tests, seeding) is the only portfolio, or
-  what `inPortfolio(id, fn)` says. `actor.user.role` is the membership's role, so `requireAdmin` means portfolio admin;
+  what `inPortfolio(id, fn)` says. Which portfolio a row belongs to is one rule per table (`server/ownership.ts`:
+  its own `portfolio_id`, its property's, or its parent row's); queries filter with `owned` and look up by id with
+  `ownedId`. `actor.user.role` is the membership's role, so `requireAdmin` means portfolio admin;
   `requireInstanceAdmin` (`users.is_instance_admin`; `users.role` is unused) is for creating portfolios, changing logins
   (password, disabled, name: they reach every portfolio) and backups. The instance admin can open any portfolio
   read-only; `recordInstanceAdminView` notes it in that portfolio's audit log once a day. People join only by invite

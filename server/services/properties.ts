@@ -13,6 +13,7 @@ import { currentPortfolioId } from "../portfolio.ts";
 import { byName } from "./fields.ts";
 import { parsePatch } from "./patch.ts";
 import { putBack, type Audits } from "./reversal.ts";
+import { owned, ownedId } from "../ownership.ts";
 
 /**
  * What the tax worksheet asks about a property beyond its name and street address. All optional; stored
@@ -97,13 +98,12 @@ const propertyValues = (p: Partial<z.infer<typeof propertyInput>>, current: Part
 });
 
 /** Properties of the current portfolio. */
-const inPortfolio = (db: DB) => eq(properties.portfolioId, currentPortfolioId(db));
 
 const propertyBySlug = (db: DB, slug: string) =>
   db
     .select({ id: properties.id })
     .from(properties)
-    .where(and(eq(properties.slug, slug), inPortfolio(db)))
+    .where(and(eq(properties.slug, slug), owned(db, properties)))
     .get();
 
 /** A typed web address for property `id` (null = new): well formed, not a portfolio page, not another property's. */
@@ -118,7 +118,7 @@ export function listProperties(db: DB) {
   return db
     .select()
     .from(properties)
-    .where(inPortfolio(db))
+    .where(owned(db, properties))
     .orderBy(properties.archived, properties.name)
     .all()
     .map(toProperty);
@@ -128,7 +128,7 @@ export function getProperty(db: DB, id: number) {
   const r = db
     .select()
     .from(properties)
-    .where(and(eq(properties.id, id), inPortfolio(db)))
+    .where(ownedId(db, properties, id))
     .get();
   if (!r) throw notFound("Property");
   return toProperty(r);
@@ -141,7 +141,7 @@ export function createProperty(db: DB, actor: Actor | null, raw: unknown) {
     db
       .select({ id: properties.id })
       .from(properties)
-      .where(and(byName(properties.name, p.name), inPortfolio(db)))
+      .where(and(byName(properties.name, p.name), owned(db, properties)))
       .get()
   )
     throw badRequest("A property with that name already exists");
@@ -161,7 +161,11 @@ export function updateProperty(db: DB, actor: Actor, id: number, raw: unknown) {
   const before = getProperty(db, id);
   const p = parsePatch(propertyInput, raw);
   if (p.slug != null) checkPropertySlug(db, id, p.slug);
-  if (Object.keys(p).length) db.update(properties).set(propertyValues(p, before)).where(eq(properties.id, id)).run();
+  if (Object.keys(p).length)
+    db.update(properties)
+      .set(propertyValues(p, before))
+      .where(ownedId(db, properties, id))
+      .run();
   const after = getProperty(db, id);
   audit(db, actor, "update", "property", id, diff(before, after));
   return after;
@@ -182,7 +186,7 @@ export function resolvePropertyId(db: DB, ref: number | string | null | undefine
     const rows = db
       .select({ id: properties.id })
       .from(properties)
-      .where(and(eq(properties.archived, false), inPortfolio(db)))
+      .where(and(eq(properties.archived, false), owned(db, properties)))
       .orderBy(properties.id)
       .all();
     if (rows.length === 1) return rows[0]!.id;
@@ -194,10 +198,9 @@ export function resolvePropertyId(db: DB, ref: number | string | null | undefine
     .select({ id: properties.id })
     .from(properties)
     .where(
-      and(
-        typeof ref === "number" || /^\d+$/.test(ref) ? eq(properties.id, Number(ref)) : byName(properties.name, ref),
-        inPortfolio(db),
-      ),
+      typeof ref === "number" || /^\d+$/.test(ref)
+        ? ownedId(db, properties, Number(ref))
+        : and(byName(properties.name, ref), owned(db, properties)),
     )
     .get();
   if (!row) throw badRequest(`Unknown property: ${ref}`);

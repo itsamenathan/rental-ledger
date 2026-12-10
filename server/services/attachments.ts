@@ -6,6 +6,7 @@ import { audit, notFound, requireWrite, type Actor } from "../context.ts";
 import { getTransaction, linksFor, txInPortfolio } from "./ledger.ts";
 import { checkUpload, cleanFilename, readPreview, readStored, releaseFile, sha256, storeBytes } from "./storage.ts";
 import type { Audits } from "./reversal.ts";
+import { ownedId } from "../ownership.ts";
 
 export { ALLOWED, cleanFilename } from "./storage.ts";
 
@@ -33,7 +34,7 @@ export function listAttachments(db: DB, transactionId: number): Attachment[] {
   const entry = db
     .select({ id: transactions.id })
     .from(transactions)
-    .where(and(eq(transactions.id, transactionId), txInPortfolio(db)))
+    .where(ownedId(db, transactions, transactionId))
     .get();
   if (!entry) throw notFound(`Transaction ${transactionId}`);
   return db
@@ -55,7 +56,7 @@ function getStored(db: DB, id: number) {
     .select({ ...attachmentCols, storage_key: attachments.storageKey, sha256: attachments.sha256 })
     .from(attachments)
     .innerJoin(transactions, eq(transactions.id, attachments.transactionId))
-    .where(and(eq(attachments.id, id), txInPortfolio(db)))
+    .where(ownedId(db, attachments, id))
     .get();
   if (!row) throw notFound("Attachment");
   return row;
@@ -139,7 +140,9 @@ export function readAttachmentPreview(db: DB, id: number): Buffer {
 export async function deleteAttachment(db: DB, actor: Actor, id: number) {
   requireWrite(actor);
   const row = getStored(db, id);
-  db.delete(attachments).where(eq(attachments.id, id)).run();
+  db.delete(attachments)
+    .where(ownedId(db, attachments, id))
+    .run();
   // The stored file may be shared with other entries or manager documents; only remove it with its last reference.
   await releaseFile(db, row.storage_key);
   audit(db, actor, "delete", "attachment", id, { transaction_id: row.transaction_id, filename: row.filename });
@@ -186,7 +189,9 @@ export async function updateAttachment(db: DB, actor: Actor, id: number, raw: un
   if (already) {
     // Same bytes are already on the target entry: drop this copy (the stored file stays, the other row uses it).
     tx(db, () => {
-      db.delete(attachments).where(eq(attachments.id, id)).run();
+      db.delete(attachments)
+        .where(ownedId(db, attachments, id))
+        .run();
       audit(db, actor, "delete", "attachment", id, {
         transaction_id: row.transaction_id,
         filename: row.filename,
@@ -199,7 +204,10 @@ export async function updateAttachment(db: DB, actor: Actor, id: number, raw: un
   }
 
   tx(db, () => {
-    db.update(attachments).set({ filename, transactionId: target }).where(eq(attachments.id, id)).run();
+    db.update(attachments)
+      .set({ filename, transactionId: target })
+      .where(ownedId(db, attachments, id))
+      .run();
     audit(db, actor, "update", "attachment", id, changes);
   });
   const { storage_key: _k, ...meta } = getStored(db, id);
@@ -214,7 +222,11 @@ export function linkAttachment(db: DB, actor: Actor, id: number, raw: unknown): 
   requireWrite(actor);
   const { transaction_id: target } = z.object({ transaction_id: z.number().int().positive() }).strict().parse(raw);
   const stored = getStored(db, id);
-  const row = db.select().from(attachments).where(eq(attachments.id, stored.id)).get()!;
+  const row = db
+    .select()
+    .from(attachments)
+    .where(ownedId(db, attachments, stored.id))
+    .get()!;
   getTransaction(db, target);
   const already = db
     .select({ id: attachments.id })

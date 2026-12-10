@@ -7,11 +7,12 @@
  * A request whose caller has no portfolio never falls back to the sole one: that would show it to anyone signed in.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
-import { and, eq, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, type SQL } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
 import { AppError, notFound } from "./context.ts";
 import type { DB } from "./db.ts";
 import { portfolios, properties } from "./db/schema.ts";
+import { owned, ownedId } from "./ownership.ts";
 
 type Scope = { portfolioId: number | null; why?: string };
 
@@ -77,7 +78,7 @@ export function currentPortfolioIdOrNull(db: DB): number | null {
  * checked against the portfolio too, so an id from another portfolio matches nothing.
  */
 export function propertyScope(db: DB, col: SQLiteColumn, propertyId?: number | null): SQL {
-  const inPortfolio = sql`${col} IN (SELECT id FROM properties WHERE portfolio_id = ${currentPortfolioId(db)})`;
+  const inPortfolio = inArray(col, db.select({ id: properties.id }).from(properties).where(owned(db, properties)));
   return propertyId ? and(eq(col, propertyId), inPortfolio)! : inPortfolio;
 }
 
@@ -91,7 +92,7 @@ export function ownPropertyId(db: DB, propertyId: number): number {
   const row = db
     .select({ id: properties.id })
     .from(properties)
-    .where(and(eq(properties.id, propertyId), eq(properties.portfolioId, currentPortfolioId(db))))
+    .where(ownedId(db, properties, propertyId))
     .get();
   if (!row) throw notFound("Property");
   return row.id;

@@ -6,6 +6,7 @@ import { propertyScope, ownPropertyId } from "../portfolio.ts";
 import { audit, cents, diff, dollars, notFound, requireWrite, type Actor } from "../context.ts";
 import { monthHasStays, occupancyRows } from "./owner-stays.ts";
 import { putBack, type Audits } from "./reversal.ts";
+import { ownedId } from "../ownership.ts";
 
 // ======================= occupancy =======================
 
@@ -87,10 +88,12 @@ export function upsertOccupancy(db: DB, actor: Actor | null, raw: unknown) {
 export function deleteOccupancy(db: DB, actor: Actor, id: number) {
   requireWrite(actor);
   const before = selectOccupancy(db)
-    .where(and(eq(occupancy.id, id), propertyScope(db, occupancy.propertyId)))
+    .where(ownedId(db, occupancy, id))
     .get();
   if (!before) throw notFound("Occupancy month");
-  db.delete(occupancy).where(eq(occupancy.id, id)).run();
+  db.delete(occupancy)
+    .where(ownedId(db, occupancy, id))
+    .run();
   audit(db, actor, "delete", "occupancy", id, before);
 }
 
@@ -184,7 +187,11 @@ export const rentalAudits = {
   "occupancy:update": ({ entityId: id, changes }) =>
     id
       ? putBack(changes, RESTORABLE_OCCUPANCY_FIELDS, "for the month", (db, a, patch) => {
-          const cur = db.select().from(occupancy).where(eq(occupancy.id, id)).get();
+          const cur = db
+            .select()
+            .from(occupancy)
+            .where(ownedId(db, occupancy, id))
+            .get();
           if (!cur) throw notFound("Occupancy month");
           upsertOccupancy(db, a, {
             property_id: cur.propertyId,

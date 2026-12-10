@@ -3,17 +3,18 @@
  * (`reversal.ts`, collected in `audit-registry.ts`); this runs the reversal, then writes an "undo" entry pointing at the
  * original so it can't be undone twice.
  */
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "../db.ts";
 import { tx } from "../db.ts";
 import { auditLog, transactions } from "../db/schema.ts";
-import { currentPortfolioId } from "../portfolio.ts";
+
 import { audit, AppError, badRequest, notFound, requireWrite, type Actor } from "../context.ts";
-import { txInPortfolio } from "./ledger.ts";
+
 import { auditFilters, listAudit } from "./audit.ts";
 import { AUDITS } from "./audit-registry.ts";
 import type { Audits, Reversal } from "./reversal.ts";
+import { owned, ownedId, ownedIds } from "../ownership.ts";
 
 type Changes = Record<string, unknown>;
 
@@ -44,13 +45,7 @@ export function annotate<
     db
       .select({ target: auditLog.entityId })
       .from(auditLog)
-      .where(
-        and(
-          eq(auditLog.action, "undo"),
-          eq(auditLog.entity, "audit"),
-          eq(auditLog.portfolioId, currentPortfolioId(db)),
-        ),
-      )
+      .where(and(eq(auditLog.action, "undo"), eq(auditLog.entity, "audit"), owned(db, auditLog)))
       .all()
       .map((r) => r.target),
   );
@@ -61,7 +56,7 @@ export function annotate<
       ? db
           .select({ id: transactions.id })
           .from(transactions)
-          .where(and(txInPortfolio(db), isNull(transactions.deletedAt), inArray(transactions.id, candidates)))
+          .where(and(isNull(transactions.deletedAt), ownedIds(db, transactions, candidates)))
           .all()
           .map((row) => row.id)
       : [],
@@ -83,7 +78,7 @@ export function undoAudit(db: DB, actor: Actor, auditId: number) {
   const row = db
     .select()
     .from(auditLog)
-    .where(and(eq(auditLog.id, auditId), eq(auditLog.portfolioId, currentPortfolioId(db))))
+    .where(ownedId(db, auditLog, auditId))
     .get();
   if (!row) throw notFound("Audit entry");
   const already = db

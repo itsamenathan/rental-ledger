@@ -9,6 +9,7 @@ import { tx } from "./db.ts";
 import { categories, properties, transactions } from "./db/schema.ts";
 import { audit } from "./context.ts";
 import { currentPortfolioId } from "./portfolio.ts";
+import { ownedId } from "./ownership.ts";
 import { createCategory, listCategories, type Category } from "./services/categories.ts";
 import { createProperty, listProperties } from "./services/properties.ts";
 import { upsertOccupancy } from "./services/rental.ts";
@@ -93,7 +94,10 @@ export async function importFromGrist(db: DB, o: GristOpts) {
         .where(eq(transactions.portfolioId, portfolioId))
         .get()!.n;
       if (props.length === 1 && props[0]!.name === "My Rental" && used === 0) {
-        db.update(properties).set({ name }).where(eq(properties.id, props[0]!.id)).run();
+        db.update(properties)
+          .set({ name })
+          .where(ownedId(db, properties, props[0]!.id))
+          .run();
         property = { ...props[0]!, name };
       } else {
         property = createProperty(db, null, { name });
@@ -109,7 +113,10 @@ export async function importFromGrist(db: DB, o: GristOpts) {
         cats.set(name.toLowerCase(), createCategory(db, null, { name, kind, default_allocation: def }));
         summary.categories_created.push(name);
       } else if (existing.archived) {
-        db.update(categories).set({ archived: false }).where(eq(categories.id, existing.id)).run();
+        db.update(categories)
+          .set({ archived: false })
+          .where(ownedId(db, categories, existing.id))
+          .run();
       }
     }
     // Hide the seeded "Platform Fees" when the document uses VRBO Fees instead and it is unused.
@@ -189,7 +196,7 @@ export async function importFromGrist(db: DB, o: GristOpts) {
       } else if ((Object.keys(row) as (keyof typeof row)[]).some((k) => existing[k] !== row[k])) {
         db.update(transactions)
           .set({ ...row, updatedAt: sql`strftime('%Y-%m-%dT%H:%M:%fZ','now')` })
-          .where(eq(transactions.id, existing.id))
+          .where(ownedId(db, transactions, existing.id))
           .run();
         summary.updated++;
       } else summary.unchanged++;

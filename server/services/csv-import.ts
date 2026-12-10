@@ -24,6 +24,7 @@ import { listCategories } from "./categories.ts";
 import { resolvePropertyId } from "./properties.ts";
 import type { Audits } from "./reversal.ts";
 import { withSpan } from "../telemetry.ts";
+import { owned, ownedId } from "../ownership.ts";
 
 // ======================= mapping =======================
 
@@ -386,7 +387,6 @@ export const profileInput = z.object({
 });
 
 type ProfileRow = typeof importProfiles.$inferSelect;
-const profilesInPortfolio = (db: DB) => eq(importProfiles.portfolioId, currentPortfolioId(db));
 const toProfile = (r: ProfileRow) => ({
   id: r.id,
   name: r.name,
@@ -400,7 +400,7 @@ export function listProfiles(db: DB): ImportProfile[] {
   return db
     .select()
     .from(importProfiles)
-    .where(profilesInPortfolio(db))
+    .where(owned(db, importProfiles))
     .orderBy(importProfiles.name)
     .all()
     .map(toProfile);
@@ -410,7 +410,7 @@ function getProfile(db: DB, id: number) {
   const r = db
     .select()
     .from(importProfiles)
-    .where(and(eq(importProfiles.id, id), profilesInPortfolio(db)))
+    .where(ownedId(db, importProfiles, id))
     .get();
   if (!r) throw notFound("Import profile");
   return toProfile(r);
@@ -425,14 +425,14 @@ export function saveProfile(db: DB, actor: Actor, raw: unknown): ImportProfile {
     const existing = db
       .select({ id: importProfiles.id })
       .from(importProfiles)
-      .where(and(eq(sql`lower(${importProfiles.name})`, p.name.toLowerCase()), profilesInPortfolio(db)))
+      .where(and(eq(sql`lower(${importProfiles.name})`, p.name.toLowerCase()), owned(db, importProfiles)))
       .get();
     let id: number;
     if (existing) {
       id = existing.id;
       db.update(importProfiles)
         .set({ ...values, updatedAt: sql`strftime('%Y-%m-%dT%H:%M:%fZ','now')` })
-        .where(eq(importProfiles.id, id))
+        .where(ownedId(db, importProfiles, id))
         .run();
       audit(db, actor, "update", "import_profile", id, p);
     } else {
@@ -450,7 +450,9 @@ export function saveProfile(db: DB, actor: Actor, raw: unknown): ImportProfile {
 export function deleteProfile(db: DB, actor: Actor, id: number) {
   requireWrite(actor);
   const before = getProfile(db, id);
-  db.delete(importProfiles).where(eq(importProfiles.id, id)).run();
+  db.delete(importProfiles)
+    .where(ownedId(db, importProfiles, id))
+    .run();
   audit(db, actor, "delete", "import_profile", id, before);
   return { id, deleted: true };
 }
@@ -816,7 +818,7 @@ function findMatches(db: DB, rows: PreviewRow[], windowDays: number) {
         .select(cols)
         .from(t)
         .innerJoin(categories, eq(categories.id, t.categoryId))
-        .where(and(inArray(t.externalId, ids.slice(i, i + 500)), eq(t.portfolioId, currentPortfolioId(db))))
+        .where(and(inArray(t.externalId, ids.slice(i, i + 500)), owned(db, t)))
         .all())
         byId.set(c.external_id!, c);
     for (const r of live) {
@@ -838,7 +840,7 @@ function findMatches(db: DB, rows: PreviewRow[], windowDays: number) {
     .where(
       and(
         isNull(t.deletedAt),
-        eq(t.portfolioId, currentPortfolioId(db)),
+        owned(db, t),
         inArray(t.propertyId, props),
         // Stripe/Airbnb fee and add-back rows aren't on any bank statement; only their external id (step 1) can match.
         notFeeImport,
@@ -915,13 +917,7 @@ export function commitImport(db: DB, actor: Actor, raw: unknown) {
     ? db
         .select({ id: auditLog.id })
         .from(auditLog)
-        .where(
-          and(
-            eq(auditLog.action, "bulk_create"),
-            eq(auditLog.entity, "transaction"),
-            eq(auditLog.portfolioId, currentPortfolioId(db)),
-          ),
-        )
+        .where(and(eq(auditLog.action, "bulk_create"), eq(auditLog.entity, "transaction"), owned(db, auditLog)))
         .orderBy(desc(auditLog.id))
         .get()
     : undefined;

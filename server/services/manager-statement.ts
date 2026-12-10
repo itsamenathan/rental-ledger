@@ -20,6 +20,7 @@ import { createTransaction, possibleDuplicateRows, updateTransaction } from "./l
 import { listCategories, type Category } from "./categories.ts";
 import type { Audits } from "./reversal.ts";
 import { withSpan } from "../telemetry.ts";
+import { ownedId } from "../ownership.ts";
 
 // ======================= small helpers =======================
 
@@ -1395,7 +1396,7 @@ export function applyManagerMonth(db: DB, actor: Actor, raw: unknown) {
           const row = db
             .select({ d: transactions.description })
             .from(transactions)
-            .where(eq(transactions.id, t.id))
+            .where(ownedId(db, transactions, t.id))
             .get();
           // Only fill empty descriptions: never overwrite what someone wrote. Don't touch reference/external_id:
           // those drive duplicate detection and the Grist re-import.
@@ -1418,7 +1419,7 @@ export function applyManagerMonth(db: DB, actor: Actor, raw: unknown) {
         const row = db
           .select({ flagged: transactions.needsReview })
           .from(transactions)
-          .where(eq(transactions.id, t.id))
+          .where(ownedId(db, transactions, t.id))
           .get();
         if (!row || row.flagged || flaggedBefore(db, t.id)) continue;
         const fee = feeOnShortfall(r);
