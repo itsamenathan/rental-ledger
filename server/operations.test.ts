@@ -83,6 +83,14 @@ describe("operations", () => {
     ).toEqual([]);
   });
 
+  it("passes `property` on to an operation that resolves it itself", async () => {
+    await call("POST", "/api/properties", { name: "One" });
+    const two = (await call("POST", "/api/properties", { name: "Two" })).json.id;
+    const text = "id,Created date (UTC),Amount,Fee,Transfer\n";
+    const r = await call("POST", "/api/import/stripe/preview", { text, property: two });
+    expect(r).toMatchObject({ status: 200, json: { property_id: two } });
+  });
+
   it("MCP advertises the schema each operation validates with", () => {
     expect(tools.map((t) => t.name).sort()).toEqual(
       mcpOps()

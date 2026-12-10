@@ -80,11 +80,12 @@ export function resolveInput(op: Operation, db: DB, raw: unknown): Record<string
   const r = raw as Record<string, unknown> | null;
   const withRef =
     r && typeof r === "object" && r.property == null && r.property_id != null ? { ...r, property: r.property_id } : raw;
-  const { property, ...input } = inputSchema(op).parse(withRef) as Record<string, unknown>;
-  if (op.property) {
-    const given = property as number | string | undefined;
-    input.property_id = op.property === "one" ? resolvePropertyId(db, given) : resolvePropertyScope(db, given);
-  }
+  const parsed = inputSchema(op).parse(withRef) as Record<string, unknown>;
+  // Without `op.property`, a `property` in the schema is the service's to read (an entry's own, the imports).
+  if (!op.property) return parsed;
+  const { property, ...input } = parsed;
+  const given = property as number | string | undefined;
+  input.property_id = op.property === "one" ? resolvePropertyId(db, given) : resolvePropertyScope(db, given);
   return input;
 }
 
