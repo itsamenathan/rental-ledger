@@ -58,6 +58,9 @@ jobs:
         with:
           context: .
           platforms: linux/amd64
+          # With provenance, each push also adds untagged versions that the tagged image needs,
+          # which the cleanup job can't tell from old ones. Keep it off.
+          provenance: false
           push: ${{ github.event_name == 'push' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -66,3 +69,18 @@ jobs:
             GIT_DATE=${{ steps.git.outputs.date }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # Keeps the newest 10 package versions (one per image) and deletes the rest.
+  cleanup:
+    needs: container
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/delete-package-versions@v5.0.0
+        with:
+          package-name: ${{ github.event.repository.name }}
+          package-type: container
+          min-versions-to-keep: 10
