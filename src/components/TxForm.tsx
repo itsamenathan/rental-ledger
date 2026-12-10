@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   api,
   ApiError,
@@ -11,7 +11,6 @@ import {
 import { fmtDate, fmtDayDate, money, today } from "../format.ts";
 import { useApi, useSession, useProperty, useConfirm } from "../hooks.ts";
 import {
-  asText,
   editQueued,
   enqueue,
   enqueueUpdate,
@@ -24,6 +23,26 @@ import {
   type OutboxEntry,
   type OutboxFile,
 } from "../outbox.ts";
+import {
+  applyScan,
+  changedFields,
+  chooseAllocation,
+  nextEntry,
+  parseAmount,
+  pickCategory,
+  pickVendor,
+  setDate,
+  setSubcategory,
+  settlePayee,
+  signedAmount,
+  startDraft,
+  switchKind,
+  toSave,
+  type Draft,
+  type DraftContext,
+  type PayeeHistory,
+  type TxPrefill,
+} from "../entry-draft.ts";
 import { useReceiptUploads } from "../receipt-uploads.ts";
 import ReceiptPicker from "./ReceiptPicker.tsx";
 import { DuplicateNotice } from "./PossibleDuplicates.tsx";
@@ -38,7 +57,7 @@ type ScanRead =
   | { status: "done"; total: number | null; date: string | null; filled: boolean; dateSet: boolean };
 
 interface Suggestions {
-  vendors: { vendor: string; category: string; subcategory: string; allocation: Allocation; uses: number }[];
+  vendors: (PayeeHistory & { uses: number })[];
   subcategories: { category: string; subcategory: string; uses: number }[];
   accounts: { account: string; uses: number }[];
   category_use: { category_id: number; uses: number }[];
@@ -54,19 +73,6 @@ const NEW_BILL_CADENCES = [
 
 /** Category chips shown before "More…". */
 const CATEGORY_CHIPS = 6;
-
-export interface TxPrefill {
-  kind?: "expense" | "income";
-  amount?: number;
-  date?: string;
-  category_id?: number;
-  vendor?: string;
-  subcategory?: string;
-  allocation?: Allocation;
-  description?: string;
-  /** The recurring bill the new entry is a payment of (from a missing bill's "Add it") */
-  recurring_id?: number;
-}
 
 interface Props {
   existing?: Transaction & { attachments?: Attachment[] };
@@ -88,78 +94,7 @@ interface Props {
   duplicatesRev?: number;
 }
 
-/** Fields the form edits, as sent to the server (also what an offline edit compares against). */
-type Seed = Pick<
-  Transaction,
-  | "kind"
-  | "amount"
-  | "date"
-  | "category_id"
-  | "vendor"
-  | "subcategory"
-  | "allocation"
-  | "description"
-  | "account"
-  | "property_id"
-  | "needs_review"
-  | "review_note"
-  | "possible_depreciation"
-  | "depreciation_note"
-  | "recurring_id"
->;
-
-/** A waiting entry's saved payload, in the shape the form starts from. */
-function seedFromPayload(p: Record<string, unknown>, kindOf: (categoryId: number) => "income" | "expense"): Seed {
-  return {
-    kind: kindOf(Number(p.category_id)),
-    amount: Number(p.amount),
-    date: asText(p.date),
-    category_id: Number(p.category_id),
-    vendor: asText(p.vendor),
-    subcategory: asText(p.subcategory),
-    allocation: (p.allocation ?? null) as Allocation,
-    description: asText(p.description),
-    account: asText(p.account),
-    property_id: Number(p.property_id),
-    needs_review: !!p.needs_review,
-    review_note: asText(p.review_note),
-    possible_depreciation: !!p.possible_depreciation,
-    depreciation_note: asText(p.depreciation_note),
-    recurring_id: typeof p.recurring_id === "number" ? p.recurring_id : null,
-  };
-}
-
-const PATCH_KEYS = [
-  "property_id",
-  "date",
-  "amount",
-  "category_id",
-  "vendor",
-  "subcategory",
-  "allocation",
-  "description",
-  "account",
-  "needs_review",
-  "review_note",
-  "possible_depreciation",
-  "depreciation_note",
-  "recurring_id",
-] as const;
-
-/** Only the fields that differ from the entry as loaded, so a later "keep mine" can't undo other changes. */
-function changedFields(before: Seed, payload: Record<string, unknown>) {
-  const patch: Record<string, unknown> = {};
-  for (const k of PATCH_KEYS) {
-    if (k === "recurring_id" && !(k in payload)) continue; // sent only when picked in the form
-    const was = before[k];
-    const now = payload[k];
-    const same = k === "amount" ? Math.round(Number(was) * 100) === Math.round(Number(now) * 100) : was === now;
-    if (!same) patch[k] = now;
-  }
-  if ("amount" in patch || "category_id" in patch) patch.refund = payload.refund;
-  return patch;
-}
-
+/** The entry form: renders a draft from `src/entry-draft.ts`, which holds the rules for what it saves. */
 export default function TxForm({
   existing,
   queued,
@@ -175,59 +110,48 @@ export default function TxForm({
   const confirm = useConfirm();
   const sugg = useApi<Suggestions>("suggestions");
   const currentProperty = useProperty().single;
-  /** The direct/indirect an expense in this category starts with. */
-  const defaultAllocation = (id: number | null | undefined): Allocation => {
-    const c = overview.categories.find((x) => x.id === id);
-    return c?.kind === "expense" ? c.default_allocation : null;
-  };
-  const [seed] = useState<Seed | undefined>(() =>
-    existing
-      ? existing
-      : queued?.payload
-        ? seedFromPayload(queued.payload, (id) => overview.categories.find((c) => c.id === id)?.kind ?? "expense")
-        : undefined,
+  const ctx: DraftContext = { categories: overview.categories, vendors: sugg.data?.vendors ?? [] };
+  const [draft, setDraft] = useState<Draft>(() =>
+    startDraft(ctx, {
+      existing,
+      queued: queued?.payload ?? undefined,
+      prefill,
+      propertyId: currentProperty,
+      today: today(),
+    }),
   );
-
-  const [kind, setKind] = useState<"expense" | "income">(seed?.kind ?? prefill.kind ?? "expense");
-  const [amount, setAmount] = useState(
-    seed ? Math.abs(seed.amount).toFixed(2) : prefill.amount ? Math.abs(prefill.amount).toFixed(2) : "",
-  );
-  const [date, setDate] = useState(seed?.date ?? prefill.date ?? today());
-  const [categoryId, setCategoryId] = useState<number | null>(seed?.category_id ?? prefill.category_id ?? null);
-  const [vendor, setVendor] = useState(seed?.vendor ?? prefill.vendor ?? "");
-  const [subcategory, setSubcategory] = useState(seed?.subcategory ?? prefill.subcategory ?? "");
-  const [allocation, setAllocation] = useState<Allocation>(
-    seed
-      ? seed.allocation
-      : prefill.allocation !== undefined
-        ? prefill.allocation
-        : defaultAllocation(prefill.category_id),
-  );
-  // Whether direct/indirect was chosen for this entry. Until it is, it follows the category's default.
-  const [allocTouched, setAllocTouched] = useState(() =>
-    seed
-      ? seed.allocation !== null && seed.allocation !== defaultAllocation(seed.category_id)
-      : prefill.allocation !== undefined && prefill.allocation !== defaultAllocation(prefill.category_id),
-  );
-  const [description, setDescription] = useState(seed?.description ?? prefill.description ?? "");
-  const [account, setAccount] = useState(seed?.account ?? "");
-  const [propertyId, setPropertyId] = useState<number>(seed?.property_id ?? currentProperty);
-  const [refund, setRefund] = useState(seed ? (seed.kind === "expense" ? seed.amount > 0 : seed.amount < 0) : false);
-  const [needsReview, setNeedsReview] = useState(seed?.needs_review ?? false);
-  const [reviewNote, setReviewNote] = useState(seed?.review_note ?? "");
-  const [flagged, setFlagged] = useState(seed?.possible_depreciation ?? false);
-  /** The recurring bill picked in the form; undefined = left as it is */
-  const [recurringId, setRecurringId] = useState<number | null | undefined>(
-    existing || queued ? undefined : prefill.recurring_id,
-  );
+  // The latest draft, for a scan that finishes reading later.
+  const draftRef = useRef(draft);
+  useEffect(() => {
+    draftRef.current = draft;
+  });
+  const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+  const {
+    editing,
+    kind,
+    amount,
+    date,
+    categoryId,
+    vendor,
+    subcategory,
+    allocation,
+    description,
+    account,
+    propertyId,
+    refund,
+    needsReview,
+    reviewNote,
+    flagged,
+    depNote,
+    recurringId,
+  } = draft;
   /** "New … bill" picked: after saving, the entry starts a recurring bill with this cadence */
   const [newCadence, setNewCadence] = useState<number | null>(null);
   const bills = useApi<Recurring>(existing && !queued ? `recurring?property=${existing.property_id}` : null);
-  const [depNote, setDepNote] = useState(seed?.depreciation_note ?? "");
   const receipts = useReceiptUploads({ stage: !queued });
   const [attachments, setAttachments] = useState<Attachment[]>(existing?.attachments ?? []);
   // "More" starts open only for what changes or flags the entry; the account shows in its closed row.
-  const [showMore, setShowMore] = useState(() => !!(seed?.needs_review || seed?.possible_depreciation || refund));
+  const [showMore, setShowMore] = useState(() => editing && (needsReview || flagged || refund));
   const [queuedFiles, setQueuedFiles] = useState<OutboxFile[]>(queued?.files ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -236,27 +160,15 @@ export default function TxForm({
   // refused receipt returns the entry already saved) and renewed once it has been saved or queued.
   const clientIdRef = useRef(newClientId());
   const amountRef = useRef<HTMLInputElement>(null);
-  // The subcategory a known payee filled in: it goes again if another category is picked.
-  const filledSub = useRef("");
-  // After "Save & add another": the saved entry's payee, while its category is only carried over (not chosen for the
-  // new entry). A different payee then replaces the category.
-  const carried = useRef<string | null>(null);
   // The date shows as words until someone types into it, when the field's own segments are needed.
   const [typingDate, setTypingDate] = useState(false);
   const [scanRead, setScanRead] = useState<ScanRead | null>(null);
   // Bumped when the form is cleared for another entry, so a slow OCR result can't land in the next one.
   const scanSeq = useRef(0);
-  const dateTouched = useRef(!!prefill.date); // a date given by the caller (e.g. a bill) is kept
   // A new entry: other entries of this property with this exact signed amount a few days either side (warn only).
-  const typedAmount = Number(amount.replace(/[$,\s]/g, ""));
   const lookalikes = usePossibleDuplicates(
-    !seed && onOpenEntry && typedAmount > 0
-      ? {
-          propertyId,
-          date,
-          amount: (kind === "expense" ? -1 : 1) * (refund ? -1 : 1) * typedAmount,
-          rev: duplicatesRev,
-        }
+    !editing && onOpenEntry && parseAmount(amount) > 0
+      ? { propertyId, date, amount: signedAmount(draft), rev: duplicatesRev }
       : null,
   );
 
@@ -265,7 +177,7 @@ export default function TxForm({
    * untouched. Never overwrites what was typed, and saving never waits for it.
    */
   const readScan = (scan: ScanResult) => {
-    if (seed) return;
+    if (editing) return;
     const seq = ++scanSeq.current;
     setScanRead({ status: "reading", downloading: false });
     import("../scanner/ocr.ts")
@@ -275,14 +187,11 @@ export default function TxForm({
         return m.readText(scan.ocrPages);
       })
       .then((text) => {
-        const input = amountRef.current;
-        if (seq !== scanSeq.current || !input) return; // cleared, or the form closed
+        if (seq !== scanSeq.current || !amountRef.current) return; // cleared, or the form closed
         const guess = readReceipt(text, today());
-        const fill = guess.total !== null && !input.value.trim();
-        if (fill) setAmount(guess.total!.toFixed(2));
-        const dateSet = !!guess.date && !dateTouched.current;
-        if (dateSet) setDate(guess.date!);
-        setScanRead({ status: "done", total: guess.total, date: guess.date, filled: fill, dateSet });
+        const { filled, dateSet } = applyScan(draftRef.current, guess);
+        setDraft((d) => applyScan(d, guess).draft);
+        setScanRead({ status: "done", total: guess.total, date: guess.date, filled, dateSet });
       })
       .catch(() => {
         if (seq === scanSeq.current) setScanRead({ status: "failed" });
@@ -304,104 +213,23 @@ export default function TxForm({
   const subOptions =
     sugg.data?.subcategories.filter((s) => s.category === category?.name).map((s) => s.subcategory) ?? [];
 
-  const pickCategory = (id: number) => {
-    carried.current = null;
-    setCategoryId(id);
-    if (id !== categoryId && subcategory && subcategory === filledSub.current) setSubcategory("");
-    if (!allocTouched) setAllocation(defaultAllocation(id));
-  };
-
-  /** What a known payee's last entry says, if its category fits the Expense/Income side being entered. */
-  const payeeHistory = (v: string) => {
-    const hit = sugg.data?.vendors.find((x) => x.vendor.toLowerCase() === v.trim().toLowerCase());
-    const c = hit && overview.categories.find((x) => x.name === hit.category);
-    return hit && c && c.kind === kind ? { hit, category: c } : null;
-  };
-
-  const pickVendor = (v: string) => {
-    setVendor(v);
-    const known = payeeHistory(v);
-    const replace = carried.current !== null;
-    if (!known || seed || (categoryId != null && !replace)) return;
-    const { hit, category: c } = known;
-    setCategoryId(c.id);
-    if (replace) setAllocTouched(false);
-    if (replace || !allocTouched) setAllocation(hit.allocation ?? defaultAllocation(c.id));
-    if (replace || !subcategory) {
-      filledSub.current = hit.subcategory;
-      setSubcategory(hit.subcategory);
-    }
-  };
-
-  /**
-   * Done typing the payee: if it's a different one from the entry just saved and nothing is known about it, drop the
-   * carried-over category. Says whether it did.
-   */
-  const settlePayee = () => {
-    const was = carried.current;
-    const now = vendor.trim().toLowerCase();
-    if (was === null || !now || now === was.trim().toLowerCase()) return false;
-    carried.current = null;
-    if (payeeHistory(vendor)) return false; // filled in as it was typed
-    setCategoryId(null);
-    setSubcategory("");
-    setAllocation(null);
-    setAllocTouched(false);
-    return true;
-  };
-
-  const switchKind = (k: "expense" | "income") => {
-    setKind(k);
-    if (category && category.kind !== k) {
-      carried.current = null;
-      setCategoryId(null);
-    }
-    if (k === "income") {
-      setAllocation(null);
-      setAllocTouched(false);
-    }
-  };
+  /** Done typing the payee (see `settlePayee`). */
+  const settle = () => setDraft((d) => settlePayee(ctx, d).draft);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
-    const value = Number(amount.replace(/[$,\s]/g, ""));
-    if (!value || value <= 0) return setError("Enter an amount greater than zero");
-    // Enter in the payee field saves without leaving it.
-    if (settlePayee() || !categoryId) return setError("Pick a category");
-    const sign = (kind === "expense" ? -1 : 1) * (refund ? -1 : 1);
-    const payload = {
-      property_id: propertyId,
-      date,
-      amount: sign * value,
-      category_id: categoryId,
-      vendor,
-      subcategory,
-      allocation: kind === "income" ? null : allocation,
-      description,
-      account,
-      refund,
-      needs_review: needsReview,
-      review_note: needsReview ? reviewNote : "",
-      possible_depreciation: kind === "expense" && flagged,
-      depreciation_note: kind === "expense" && flagged ? depNote : "",
-      // only when changed: sending the current one with a new property would be refused
-      ...(recurringId !== undefined && recurringId !== existing?.recurring_id ? { recurring_id: recurringId } : {}),
-    };
-    const label = `${category?.name ?? "Entry"}${vendor ? ` (${vendor})` : ""} · ${money(sign * value)}`;
+    // Enter in the payee field saves without leaving it, so the payee is settled here too.
+    const save = toSave(ctx, draft, existing ? { recurringId: existing.recurring_id } : undefined);
+    if (save.draft !== draft) setDraft(save.draft);
+    if (save.error !== null) return setError(save.error);
+    const { payload } = save;
+    const label = `${category?.name ?? "Entry"}${vendor ? ` (${vendor})` : ""} · ${money(payload.amount)}`;
     const resetForAnother = () => {
       clientIdRef.current = newClientId();
       scanSeq.current++;
       setScanRead(null);
-      setAmount("");
-      setDescription("");
-      setRefund(false);
-      setNeedsReview(false);
-      setReviewNote("");
-      setFlagged(false);
-      setDepNote("");
-      setRecurringId(undefined); // a bill from "Add it" was for the first entry only
-      carried.current = vendor;
+      setDraft(nextEntry);
       amountRef.current?.focus();
     };
     setBusy(true);
@@ -520,7 +348,7 @@ export default function TxForm({
               key={k}
               aria-checked={kind === k}
               className={kind === k ? "on" : ""}
-              onClick={() => switchKind(k)}
+              onClick={() => setDraft((d) => switchKind(ctx, d, k))}
             >
               {k === "expense" ? "Expense" : "Income"}
             </button>
@@ -531,14 +359,14 @@ export default function TxForm({
           <input
             ref={amountRef}
             inputMode="decimal"
-            autoFocus={!seed}
+            autoFocus={!editing}
             required
             placeholder="0.00"
             aria-label="Amount"
             style={{ width: `${Math.max(4, amount.length) + 0.5}ch` }}
             value={amount}
             onChange={(e) => {
-              setAmount(e.target.value);
+              set({ amount: e.target.value });
               if (scanRead?.status === "done" && scanRead.filled) setScanRead(null);
             }}
           />
@@ -549,7 +377,7 @@ export default function TxForm({
               read={scanRead}
               amount={amount}
               onUse={(total) => {
-                setAmount(total.toFixed(2));
+                set({ amount: total.toFixed(2) });
                 if (scanRead.status === "done") setScanRead({ ...scanRead, filled: true });
               }}
             />
@@ -557,8 +385,7 @@ export default function TxForm({
         )}
         {refund && (
           <small className="hint">
-            Recorded as {money((kind === "expense" ? 1 : -1) * (Number(amount) || 0))} (
-            {kind === "expense" ? "refund" : "reversal"})
+            Recorded as {money(signedAmount(draft))} ({kind === "expense" ? "refund" : "reversal"})
           </small>
         )}
         <label className="hero-date">
@@ -578,8 +405,8 @@ export default function TxForm({
               }
             }}
             onChange={(e) => {
-              dateTouched.current = true;
-              setDate(e.target.value);
+              const value = e.target.value;
+              setDraft((d) => setDate(d, value));
             }}
           />
           <span aria-hidden>{date ? fmtDayDate(date) : "Pick a date"} ▾</span>
@@ -592,8 +419,11 @@ export default function TxForm({
           <input
             list="vendor-list"
             value={vendor}
-            onChange={(e) => pickVendor(e.target.value)}
-            onBlur={settlePayee}
+            onChange={(e) => {
+              const value = e.target.value;
+              setDraft((d) => pickVendor(ctx, d, value));
+            }}
+            onBlur={settle}
             placeholder="Add"
           />
           <datalist id="vendor-list">
@@ -612,14 +442,21 @@ export default function TxForm({
                 type="button"
                 key={c.id}
                 className={`chip ${c.id === categoryId ? "on" : ""}`}
-                onClick={() => pickCategory(c.id)}
+                onClick={() => setDraft((d) => pickCategory(ctx, d, c.id))}
                 aria-pressed={c.id === categoryId}
               >
                 {c.name}
               </button>
             ))}
             {otherCategories.length > 0 && (
-              <select value="" onChange={(e) => pickCategory(Number(e.target.value))} aria-label="More categories">
+              <select
+                value=""
+                onChange={(e) => {
+                  const id = Number(e.target.value);
+                  setDraft((d) => pickCategory(ctx, d, id));
+                }}
+                aria-label="More categories"
+              >
                 <option value="">More…</option>
                 {otherCategories.map((c) => (
                   <option key={c.id} value={c.id}>
@@ -641,10 +478,7 @@ export default function TxForm({
                   key={s}
                   className={`chip ${s === subcategory ? "on" : ""}`}
                   aria-pressed={s === subcategory}
-                  onClick={() => {
-                    carried.current = null;
-                    setSubcategory(s === subcategory ? "" : s);
-                  }}
+                  onClick={() => setDraft((d) => setSubcategory(d, s === subcategory ? "" : s))}
                 >
                   {s}
                 </button>
@@ -653,8 +487,8 @@ export default function TxForm({
                 className="chip-input"
                 value={subOptions.includes(subcategory) ? "" : subcategory}
                 onChange={(e) => {
-                  carried.current = null;
-                  setSubcategory(e.target.value);
+                  const value = e.target.value;
+                  setDraft((d) => setSubcategory(d, value));
                 }}
                 placeholder={
                   subOptions.length ? "Other…" : kind === "income" ? "e.g. Cleaning fee" : "e.g. Electric, Hot tub"
@@ -669,17 +503,13 @@ export default function TxForm({
           <TaxChoice
             value={allocation}
             usual={category.default_allocation}
-            onChange={(a) => {
-              carried.current = null;
-              setAllocation(a);
-              setAllocTouched(a !== category.default_allocation);
-            }}
+            onChange={(a) => setDraft((d) => chooseAllocation(ctx, d, a))}
           />
         )}
 
         <label className="ef-row">
           <span className="ef-k">Note</span>
-          <input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Add" />
+          <input value={description} onChange={(e) => set({ description: e.target.value })} placeholder="Add" />
         </label>
 
         <ReceiptPicker
@@ -707,7 +537,7 @@ export default function TxForm({
               <input
                 list="account-list"
                 value={account}
-                onChange={(e) => setAccount(e.target.value)}
+                onChange={(e) => set({ account: e.target.value })}
                 placeholder="e.g. Checking"
               />
               <datalist id="account-list">
@@ -719,7 +549,7 @@ export default function TxForm({
             {severalProperties && (
               <label className="ef-row">
                 <span className="ef-k">Property</span>
-                <select value={propertyId} onChange={(e) => setPropertyId(Number(e.target.value))}>
+                <select value={propertyId} onChange={(e) => set({ propertyId: Number(e.target.value) })}>
                   {overview.properties.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -742,10 +572,10 @@ export default function TxForm({
                     if (v.startsWith("new:")) {
                       setNewCadence(Number(v.slice(4)));
                       // out of its current bill first; the new one takes it after the save
-                      setRecurringId(existing.recurring_id != null ? null : undefined);
+                      set({ recurringId: existing.recurring_id != null ? null : undefined });
                     } else {
                       setNewCadence(null);
-                      setRecurringId(v ? Number(v) : null);
+                      set({ recurringId: v ? Number(v) : null });
                     }
                   }}
                 >
@@ -773,7 +603,7 @@ export default function TxForm({
                   type="button"
                   className={`chip ${refund ? "on" : ""}`}
                   aria-pressed={refund}
-                  onClick={() => setRefund(!refund)}
+                  onClick={() => set({ refund: !refund })}
                 >
                   {kind === "expense" ? "Refund" : "Reversal"}
                 </button>
@@ -781,7 +611,7 @@ export default function TxForm({
                   type="button"
                   className={`chip ${needsReview ? "on" : ""}`}
                   aria-pressed={needsReview}
-                  onClick={() => setNeedsReview(!needsReview)}
+                  onClick={() => set({ needsReview: !needsReview })}
                 >
                   Needs review
                 </button>
@@ -790,7 +620,7 @@ export default function TxForm({
                     type="button"
                     className={`chip ${flagged ? "on" : ""}`}
                     aria-pressed={flagged}
-                    onClick={() => setFlagged(!flagged)}
+                    onClick={() => set({ flagged: !flagged })}
                   >
                     Possibly depreciable
                   </button>
@@ -808,7 +638,7 @@ export default function TxForm({
                 <input
                   placeholder="What needs checking?"
                   value={reviewNote}
-                  onChange={(e) => setReviewNote(e.target.value)}
+                  onChange={(e) => set({ reviewNote: e.target.value })}
                 />
               </label>
             )}
@@ -818,7 +648,7 @@ export default function TxForm({
                 <input
                   placeholder="e.g. couch for the rental, carpet replacement"
                   value={depNote}
-                  onChange={(e) => setDepNote(e.target.value)}
+                  onChange={(e) => set({ depNote: e.target.value })}
                 />
               </label>
             )}
@@ -852,13 +682,13 @@ export default function TxForm({
           </span>
         )}
         <span className="spacer" />
-        {!seed && (
+        {!editing && (
           <button className="btn" disabled={busy} onClick={() => (anotherRef.current = true)}>
             Save &amp; add another
           </button>
         )}
         <button className="btn primary" disabled={busy} onClick={() => (anotherRef.current = false)}>
-          {busy ? (receipts.uploading ? "Uploading receipt…" : "Saving…") : seed ? "Save changes" : "Save"}
+          {busy ? (receipts.uploading ? "Uploading receipt…" : "Saving…") : editing ? "Save changes" : "Save"}
         </button>
       </div>
     </form>
