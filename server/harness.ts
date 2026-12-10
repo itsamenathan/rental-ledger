@@ -362,7 +362,8 @@ export function generate(today: Date) {
   // The manager's invoices for the last three complete months (saved as paperwork by reset()). Minut and the hot tub
   // are on all three, so they count as recurring; last month's invoice bills a door latch, light bulbs and a $32 sheet
   // again from the month before (three repeat warnings), its Deep Clean "was scheduled" in a month that didn't
-  // bill one (no warning), and a $15 supplies line has the same amount as Minut. The two older invoices' lines are already in the ledger; last month's wait to be added.
+  // bill one (no warning), and a $15 supplies line has the same amount as Minut. The two older invoices' lines are
+  // already in the ledger; last month's wait to be added.
   const managerInvoices: { month: string; number: string; text: string }[] = [];
   const monthName = (n: number) =>
     new Date(Date.UTC(2000, n - 1, 1)).toLocaleString("en-US", { month: "long", timeZone: "UTC" });

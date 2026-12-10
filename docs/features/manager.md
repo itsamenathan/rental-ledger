@@ -7,8 +7,11 @@
   transfers (never offered for creation). Invoice lines are matched one-to-one (not `bulkCreate`, which would drop
   equal-amount lines): first an entry the page created from that line (same amount, reference `Invoice <n>` and the
   line's text; then reference alone, for an edited description), then amount + category, then amount on the manager's
-  subcategory. Never match a created entry by reference + amount before every line has had its exact match, or one of
-  two equal-amount lines takes the other's entry and that line is offered again. Never touch `external_id`/`reference` on existing rows; manager names are never
+  subcategory (only when there is one). Never match a created entry by reference + amount before every line has had
+  its exact match, or one of two equal-amount lines takes the other's entry and that line is offered again. Known
+  limit: an entry whose description was changed can still be taken by an earlier equal-amount line that is missing
+  (entries don't record which line they came from). Never touch `external_id`/`reference` on existing rows; manager
+  names are never
   hard-coded (CSV columns match by suffix, the subcategory comes from history).
 - A payout that "differs" (a deposit near the stay, close to but not the statement's amount) is flagged for review
   when the month is saved (apply), once per transaction: the ids go in `flagged` on the `manager_statement` audit row,
