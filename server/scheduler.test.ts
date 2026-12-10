@@ -15,6 +15,8 @@ const { getDb } = await import("./db.ts");
 const { seedDefaults } = await import("./seed.ts");
 const cal = await import("./services/calendar.ts");
 const { startScheduler } = await import("./scheduler.ts");
+/** seedDefaults' property */
+const HOME = 1;
 
 describe("background calendar refresh", () => {
   afterEach(() => {
@@ -25,7 +27,11 @@ describe("background calendar refresh", () => {
   it("refreshes stale linked feeds on a timer, and is off at 0", async () => {
     const db = getDb();
     seedDefaults(db);
-    const feed = cal.createFeed(db, null, { name: "Airbnb", url: "https://www.airbnb.com/calendar/ical/1.ics?s=x" });
+    const feed = cal.createFeed(db, null, {
+      property_id: HOME,
+      name: "Airbnb",
+      url: "https://www.airbnb.com/calendar/ical/1.ics?s=x",
+    });
     vi.useFakeTimers();
 
     expect(startScheduler(0)).toBeTypeOf("function");

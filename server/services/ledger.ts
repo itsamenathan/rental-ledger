@@ -52,7 +52,7 @@ import {
   RECEIPT_POLICIES,
   type ReceiptPolicy,
 } from "./receipts.ts";
-import { currentPortfolioId } from "../portfolio.ts";
+import { currentPortfolioId, ownPropertyId } from "../portfolio.ts";
 import { claimUploads, uploadIds } from "./uploads.ts";
 import { assertSeriesFits, autoLinkEntry } from "./recurring.ts";
 
@@ -997,8 +997,7 @@ export function possibleDuplicates(
 }
 
 export const similarQuery = z.object({
-  property_id: z.coerce.number().int().optional(),
-  property: z.string().optional().describe("Property name, when property_id isn't given"),
+  property_id: z.number().int(),
   date: isoDate,
   amount: z.number().describe("Signed: expenses negative, income positive (a refund is the other way round)"),
   exclude: z
@@ -1017,7 +1016,7 @@ export const similarQuery = z.object({
 export function similarTransactions(db: DB, raw: unknown) {
   const q = similarQuery.parse(raw);
   return possibleDuplicateRows(db, {
-    propertyId: resolvePropertyId(db, q.property_id ?? q.property),
+    propertyId: ownPropertyId(db, q.property_id),
     date: q.date,
     amountCents: cents(q.amount),
     excludeIds: q.exclude,

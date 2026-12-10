@@ -16,7 +16,7 @@ export const listManagerMonths = defineOp({
   property: "one",
   readOnly: true,
   rest: { method: "GET", path: "/manager/months", doc: "?year= per month: saved documents and what still needs doing" },
-  run: ({ db }, { year, property_id }) => manager.managerYear(db, { year: thisYear(year), property: property_id }),
+  run: ({ db }, { year, property_id }) => manager.managerYear(db, { year: thisYear(year), property_id }),
 });
 
 export const previewManagerMonth = defineOp({
@@ -77,7 +77,7 @@ export const listInvoiceRepeatDismissals = defineOp({
   property: "one",
   readOnly: true,
   rest: { method: "GET", path: "/manager/repeat-dismissals" },
-  run: ({ db }, { property_id }) => repeats.listRepeatDismissals(db, { property: property_id }),
+  run: ({ db }, { property_id }) => repeats.listRepeatDismissals(db, { property_id }),
 });
 
 export const dismissInvoiceRepeat = defineOp({
@@ -113,8 +113,7 @@ export const saveManagerDocument = defineOp({
     replace: z.boolean().optional(),
   }),
   property: "one",
-  run: ({ db, actor }, { property_id, ...input }) =>
-    docs.saveDocumentFrom(db, actor, { ...input, property: property_id }),
+  run: ({ db, actor }, input) => docs.saveDocumentFrom(db, actor, input),
 });
 
 export const uploadManagerDocuments = defineOp({
@@ -132,7 +131,7 @@ export const uploadManagerDocuments = defineOp({
   run: ({ db, actor }, { file, month, replace, property_id }) => {
     if (!file.length) throw noFiles();
     return docs.saveDocuments(db, actor, file, {
-      property: property_id,
+      property_id,
       replace: replace ?? false,
       month: month || undefined,
     });

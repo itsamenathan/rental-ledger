@@ -16,10 +16,9 @@ import {
   ownerStayDismissals,
   properties,
 } from "../db/schema.ts";
-import { currentPortfolioId, propertyScope } from "../portfolio.ts";
+import { currentPortfolioId, propertyScope, ownPropertyId } from "../portfolio.ts";
 import { audit, badRequest, notFound, requireWrite, type Actor } from "../context.ts";
 import { addDays, calendarMonths, nightsBetween, type CalendarEvent } from "./calendar.ts";
-import { resolvePropertyId } from "./ledger.ts";
 import { listOwnerStays, nightsInYear } from "./owner-stays.ts";
 import { upsertOccupancy } from "./rental.ts";
 import { localToday } from "../dates.ts";
@@ -114,9 +113,9 @@ function countedStays(best: Map<string, CalendarEvent>, month: string): CountedS
 /** Calendar vs saved guest nights for each month of `year`, for one property. */
 export function compareOccupancyCalendar(
   db: DB,
-  raw: { property_id?: number | string; year: number; today?: string },
+  raw: { property_id: number; year: number; today?: string },
 ): { property_id: number; year: number; months: MonthCompare[]; differing: string[] } {
-  const propertyId = resolvePropertyId(db, raw.property_id);
+  const propertyId = ownPropertyId(db, raw.property_id);
   const year = raw.year;
   if (!Number.isInteger(year) || year < 2000 || year > 2100) throw badRequest("Pass a year");
   const thisMonth = (raw.today ?? isoToday()).slice(0, 7);
@@ -170,8 +169,7 @@ export function compareOccupancyCalendar(
 }
 
 export const applyInput = z.object({
-  property: z.union([z.number().int(), z.string()]).optional(),
-  property_id: z.number().int().optional(),
+  property_id: z.number().int(),
   months: z.array(z.string().regex(monthRe, "Use YYYY-MM")).min(1).max(36),
   confirm_lower: z
     .boolean()
@@ -188,7 +186,7 @@ export const applyInput = z.object({
 export function applyCalendarToOccupancy(db: DB, actor: Actor | null, raw: unknown, today = isoToday()) {
   if (actor) requireWrite(actor);
   const i = applyInput.parse(raw);
-  const propertyId = resolvePropertyId(db, i.property_id ?? i.property);
+  const propertyId = ownPropertyId(db, i.property_id);
   const applied: { month: string; nights_booked: [number | null, number]; check_ins: [number | null, number] }[] = [];
   const skipped: { month: string; reason: string }[] = [];
   const byYear = new Map<number, MonthCompare[]>();
@@ -236,8 +234,7 @@ export function applyCalendarToOccupancy(db: DB, actor: Actor | null, raw: unkno
 }
 
 export const keepInput = z.object({
-  property: z.union([z.number().int(), z.string()]).optional(),
-  property_id: z.number().int().optional(),
+  property_id: z.number().int(),
   month: z.string().regex(monthRe, "Use YYYY-MM"),
   note: z.string().max(500).default(""),
 });
@@ -249,7 +246,7 @@ export const keepInput = z.object({
 export function keepOccupancyNumbers(db: DB, actor: Actor, raw: unknown, today = isoToday()) {
   requireWrite(actor);
   const i = keepInput.parse(raw);
-  const propertyId = resolvePropertyId(db, i.property_id ?? i.property);
+  const propertyId = ownPropertyId(db, i.property_id);
   const c = compareOccupancyCalendar(db, {
     property_id: propertyId,
     year: Number(i.month.slice(0, 4)),
@@ -368,9 +365,9 @@ const RANK: Record<Signal, number> = { strong: 0, unclear: 1, weak: 2 };
  */
 export function ownerStayCandidates(
   db: DB,
-  raw: { property_id?: number | string; year: number; today?: string },
+  raw: { property_id: number; year: number; today?: string },
 ): { property_id: number; year: number; candidates: StayCandidate[]; dismissed: Dismissal[] } {
-  const propertyId = resolvePropertyId(db, raw.property_id);
+  const propertyId = ownPropertyId(db, raw.property_id);
   const year = raw.year;
   if (!Number.isInteger(year) || year < 2000 || year > 2100) throw badRequest("Pass a year");
   const today = raw.today ?? isoToday();
@@ -455,8 +452,7 @@ function listDismissals(db: DB, propertyId: number): Dismissal[] {
 }
 
 export const dismissInput = z.object({
-  property: z.union([z.number().int(), z.string()]).optional(),
-  property_id: z.number().int().optional(),
+  property_id: z.number().int(),
   start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD"),
   end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD"),
 });
@@ -466,7 +462,7 @@ export function dismissCandidate(db: DB, actor: Actor, raw: unknown) {
   requireWrite(actor);
   const i = dismissInput.parse(raw);
   if (i.end_date <= i.start_date) throw badRequest("The end date must be after the start date");
-  const propertyId = resolvePropertyId(db, i.property_id ?? i.property);
+  const propertyId = ownPropertyId(db, i.property_id);
   return tx(db, () => {
     const row = db
       .insert(ownerStayDismissals)

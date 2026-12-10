@@ -10,6 +10,9 @@ const { seedDefaults } = await import("./seed.ts");
 const { users, auditLog } = await import("./db/schema.ts");
 const cal = await import("./services/calendar.ts");
 
+/** seedDefaults' property */
+const HOME = 1;
+
 function setup() {
   const db = openDb(":memory:");
   seedDefaults(db);
@@ -85,6 +88,7 @@ describe("feed sync", () => {
   it("adds, updates, cancels future stays and keeps past ones that drop off the feed", () => {
     const { db, actor } = setup();
     const feed = cal.createFeed(db, actor, {
+      property_id: HOME,
       name: "Airbnb",
       url: "https://www.airbnb.com/calendar/ical/1.ics?s=secret",
     });
@@ -130,17 +134,25 @@ describe("feed sync", () => {
 
   it("keeps the secret link out of the audit log and away from read-only users", () => {
     const { db, actor, viewer } = setup();
-    cal.createFeed(db, actor, { name: "VRBO", url: "webcal://www.vrbo.com/icalendar/abcdef-secret.ics" });
+    cal.createFeed(db, actor, {
+      property_id: HOME,
+      name: "VRBO",
+      url: "webcal://www.vrbo.com/icalendar/abcdef-secret.ics",
+    });
     expect(cal.listFeeds(db, actor)[0]!.url).toBe("https://www.vrbo.com/icalendar/abcdef-secret.ics");
     expect(cal.listFeeds(db, viewer)[0]!.url).toBe("https://www.vrbo.com/…");
     const logged = JSON.stringify(db.select().from(auditLog).all());
     expect(logged).not.toContain("secret");
-    expect(() => cal.createFeed(db, actor, { name: "x", url: "file:///etc/passwd" })).toThrow();
+    expect(() => cal.createFeed(db, actor, { property_id: HOME, name: "x", url: "file:///etc/passwd" })).toThrow();
   });
 
   it("reports a failed download on the feed instead of throwing", async () => {
     const { db, actor } = setup();
-    const feed = cal.createFeed(db, actor, { name: "Broken", url: "http://127.0.0.1:9/nothing.ics" });
+    const feed = cal.createFeed(db, actor, {
+      property_id: HOME,
+      name: "Broken",
+      url: "http://127.0.0.1:9/nothing.ics",
+    });
     const r = await cal.refreshFeed(db, actor, feed.id);
     expect(r.error).toMatch(/private network address/);
     expect(cal.listFeeds(db, actor)[0]!.last_error).toBe(r.error);
@@ -150,8 +162,8 @@ describe("feed sync", () => {
 describe("calendar months", () => {
   it("splits nights across months, lets a reservation win over a block, and never counts blocks as booked", () => {
     const { db, actor, viewer } = setup();
-    const airbnb = cal.createFeed(db, actor, { name: "Airbnb" });
-    const vrbo = cal.createFeed(db, actor, { name: "VRBO" });
+    const airbnb = cal.createFeed(db, actor, { property_id: HOME, name: "Airbnb" });
+    const vrbo = cal.createFeed(db, actor, { property_id: HOME, name: "VRBO" });
     cal.syncFeedText(
       db,
       actor,
@@ -177,7 +189,7 @@ describe("calendar months", () => {
       "2026-10-01",
     );
 
-    const c = cal.getCalendar(db, actor, { from_month: "2026-10", to_month: "2026-11" });
+    const c = cal.getCalendar(db, actor, { property_id: HOME, from_month: "2026-10", to_month: "2026-11" });
     const [oct, nov] = c.months;
     expect(oct).toMatchObject({ nights: 31, booked_nights: 2, blocked_nights: 0, check_ins: 1 });
     expect(nov).toMatchObject({
@@ -187,16 +199,16 @@ describe("calendar months", () => {
       free_nights: 30 - 5 - 2,
       check_ins: 1, // the VRBO stay; r1 checked in in October
     });
-    expect(cal.getCalendar(db, actor, { from_month: "2026-11" }).months[0]!.check_ins).toBe(1);
+    expect(cal.getCalendar(db, actor, { property_id: HOME, from_month: "2026-11" }).months[0]!.check_ins).toBe(1);
     const v1 = c.events.find((e) => e.summary.startsWith("Reserved - Jane"))!;
     expect(c.nights["2026-11-10"]).toBe(v1.id);
     // viewers can read it too
-    expect(cal.getCalendar(db, viewer, { from_month: "2026-11" }).months[0]!.booked_nights).toBe(5);
+    expect(cal.getCalendar(db, viewer, { property_id: HOME, from_month: "2026-11" }).months[0]!.booked_nights).toBe(5);
   });
 
   it("drops a feed's events with the feed", () => {
     const { db, actor } = setup();
-    const feed = cal.createFeed(db, actor, { name: "Airbnb" });
+    const feed = cal.createFeed(db, actor, { property_id: HOME, name: "Airbnb" });
     cal.syncFeedText(db, actor, feed.id, ics(event("r1", "2026-11-01", "2026-11-03", "Reserved")), "2026-10-01");
     expect(cal.listFeeds(db, actor)[0]!.events).toBe(1);
     cal.deleteFeed(db, actor, feed.id);
@@ -213,7 +225,7 @@ const airbnbExport = (...rows: string[]) =>
 describe("reservation history", () => {
   it("imports past stays, skips cancelled and upcoming ones, and survives feed syncs", () => {
     const { db, actor } = setup();
-    const feed = cal.createFeed(db, actor, { name: "Airbnb" });
+    const feed = cal.createFeed(db, actor, { property_id: HOME, name: "Airbnb" });
     cal.syncFeedText(db, actor, feed.id, ics(event("f1", "2026-10-02", "2026-10-05", "Reserved")), "2026-10-01");
     const csv = airbnbExport(
       "HMOLD1,Past guest,Ann Lee,,2,0,0,3/14/2025,3/17/2025,3,2/1/2025,Harbor View,$600.00",
@@ -223,7 +235,7 @@ describe("reservation history", () => {
       "HMNEXT,Confirmed,Di Fox,,2,0,0,12/1/2026,12/4/2026,3,9/1/2026,Harbor View,$700.00",
     );
 
-    const dry = cal.importReservationHistory(db, actor, { csv, dry_run: true }, "2026-11-16");
+    const dry = cal.importReservationHistory(db, actor, { property_id: HOME, csv, dry_run: true }, "2026-11-16");
     expect(dry).toMatchObject({
       stays: 2,
       added: 2,
@@ -232,17 +244,26 @@ describe("reservation history", () => {
       skipped_upcoming: 1,
       listing: "Harbor View",
     });
-    expect(cal.getHistory(db, {}).stays).toBe(0);
+    expect(cal.getHistory(db, { property_id: HOME }).stays).toBe(0);
 
-    expect(cal.importReservationHistory(db, actor, { csv }, "2026-11-16")).toMatchObject({ added: 2 });
-    expect(cal.importReservationHistory(db, actor, { csv }, "2026-11-16")).toMatchObject({ added: 0, unchanged: 2 });
-    expect(cal.getHistory(db, {})).toMatchObject({ stays: 2, first: "2025-03-14", last: "2026-10-02" });
+    expect(cal.importReservationHistory(db, actor, { property_id: HOME, csv }, "2026-11-16")).toMatchObject({
+      added: 2,
+    });
+    expect(cal.importReservationHistory(db, actor, { property_id: HOME, csv }, "2026-11-16")).toMatchObject({
+      added: 0,
+      unchanged: 2,
+    });
+    expect(cal.getHistory(db, { property_id: HOME })).toMatchObject({
+      stays: 2,
+      first: "2025-03-14",
+      last: "2026-10-02",
+    });
 
     // the feed's copy wins; the imported one isn't listed twice
-    const oct = cal.getCalendar(db, actor, { from_month: "2026-10" });
+    const oct = cal.getCalendar(db, actor, { property_id: HOME, from_month: "2026-10" });
     expect(oct.events.map((e) => e.source)).toEqual(["feed"]);
     expect(oct.months[0]).toMatchObject({ booked_nights: 3, check_ins: 1 });
-    const mar = cal.getCalendar(db, actor, { from_month: "2025-03" });
+    const mar = cal.getCalendar(db, actor, { property_id: HOME, from_month: "2025-03" });
     expect(mar.events).toMatchObject([
       { source: "history", feed_id: null, summary: "Ann Lee · HMOLD1", feed: "Reservation history" },
     ]);
@@ -251,11 +272,13 @@ describe("reservation history", () => {
     // a sync that no longer has anything doesn't touch history, and deleting the feed leaves it too
     cal.syncFeedText(db, actor, feed.id, ics(), "2026-11-16");
     cal.deleteFeed(db, actor, feed.id);
-    expect(cal.getHistory(db, {}).stays).toBe(2);
-    expect(cal.getCalendar(db, actor, { from_month: "2026-10" }).events.map((e) => e.source)).toEqual(["history"]);
+    expect(cal.getHistory(db, { property_id: HOME }).stays).toBe(2);
+    expect(
+      cal.getCalendar(db, actor, { property_id: HOME, from_month: "2026-10" }).events.map((e) => e.source),
+    ).toEqual(["history"]);
 
-    expect(cal.clearHistory(db, actor, {})).toMatchObject({ removed: 2 });
-    expect(cal.getHistory(db, {}).stays).toBe(0);
+    expect(cal.clearHistory(db, actor, { property_id: HOME })).toMatchObject({ removed: 2 });
+    expect(cal.getHistory(db, { property_id: HOME }).stays).toBe(0);
   });
 
   it("asks which listing when the export has several", () => {
@@ -264,16 +287,18 @@ describe("reservation history", () => {
       "HMA,Past guest,A,,1,0,0,2025-01-02,2025-01-04,2,,Cottage,$1",
       "HMB,Past guest,B,,1,0,0,2025-01-05,2025-01-07,2,,Cabin,$1",
     );
-    expect(() => cal.importReservationHistory(db, actor, { csv }, "2026-11-16")).toThrow(/2 listings.*Cabin; Cottage/);
-    const r = cal.importReservationHistory(db, actor, { csv, listing: "cabin" }, "2026-11-16");
+    expect(() => cal.importReservationHistory(db, actor, { property_id: HOME, csv }, "2026-11-16")).toThrow(
+      /2 listings.*Cabin; Cottage/,
+    );
+    const r = cal.importReservationHistory(db, actor, { property_id: HOME, csv, listing: "cabin" }, "2026-11-16");
     expect(r).toMatchObject({ listing: "Cabin", added: 1, skipped_other_listings: 1 });
   });
 
   it("names the columns it needs", () => {
     const { db, actor } = setup();
-    expect(() => cal.importReservationHistory(db, actor, { csv: "Date,Amount\n2025-01-01,5" })).toThrow(
-      /Start date.*Found: Date, Amount/,
-    );
+    expect(() =>
+      cal.importReservationHistory(db, actor, { property_id: HOME, csv: "Date,Amount\n2025-01-01,5" }),
+    ).toThrow(/Start date.*Found: Date, Amount/);
   });
 });
 
@@ -281,7 +306,7 @@ describe("stays from manager statements", () => {
   it("shows statement stays the feeds no longer have, without doubling ones they do", async () => {
     const { db, actor } = setup();
     const { saveDocuments } = await import("./services/manager-documents.ts");
-    const feed = cal.createFeed(db, actor, { name: "Airbnb" });
+    const feed = cal.createFeed(db, actor, { property_id: HOME, name: "Airbnb" });
     cal.syncFeedText(db, actor, feed.id, ics(event("f1", "2025-06-20", "2025-06-23", "Reserved")), "2025-06-01");
     const statement = [
       '"Reservation ID",Channel,Guest,"Check-in date","Check-out date",Nights,AcmeOwnerPayout',
@@ -292,12 +317,15 @@ describe("stays from manager statements", () => {
       // cancelled: 0 nights
       "444,Airbnb,Di,2025-06-25,2025-06-28,0,$100.00",
     ].join("\n");
-    const saved = await saveDocuments(db, actor, [
-      { filename: "statement.csv", contentType: "text/csv", data: new TextEncoder().encode(statement) },
-    ]);
+    const saved = await saveDocuments(
+      db,
+      actor,
+      [{ filename: "statement.csv", contentType: "text/csv", data: new TextEncoder().encode(statement) }],
+      { property_id: HOME },
+    );
     expect(saved[0]!.status).not.toBe("error");
 
-    const june = cal.getCalendar(db, actor, { from_month: "2025-06" });
+    const june = cal.getCalendar(db, actor, { property_id: HOME, from_month: "2025-06" });
     expect(june.events.map((e) => [e.source, e.start_date, e.summary])).toEqual([
       ["statement", "2025-06-03", "Airbnb · #111"],
       ["statement", "2025-06-10", "VRBO · #222"],

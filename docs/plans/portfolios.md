@@ -17,8 +17,9 @@ Not a database per portfolio. One SQLite file, with guardrails so that a forgott
   `transactions(category_id, portfolio_id)` → `categories(id, portfolio_id)` let SQLite refuse an entry whose
   property or category is in another portfolio.
 - Everything else that hangs off a property (occupancy, calendars, tax years, manager paperwork, owner stays,
-  attachments) is scoped through it: `resolvePropertyId`/`resolvePropertyScope` accept only properties in the
-  caller's portfolio, and `property=all` means all of the caller's portfolio.
+  attachments) is scoped through it: `resolvePropertyId`/`resolvePropertyScope` (the operation runner) accept only
+  properties in the caller's portfolio, `ownPropertyId` checks the id a service is handed again, and `property=all`
+  means all of the caller's portfolio.
 - `portfolio_id` on today's app-wide tables: `categories` (subcategories follow their category),
   `receipt_exclusions`, `import_profiles`, `pending_uploads`, `audit_log`, `api_keys`. `recurring_dismissals` series
   keys start with the property id; check the reads.

@@ -1,14 +1,13 @@
 /** What both adapters share: the schema each operation validates with, and running it. */
 import { z } from "zod";
+import type { DB } from "../db.ts";
 import { resolvePropertyId, resolvePropertyScope } from "../services/ledger.ts";
-import type { OpContext, Operation } from "./define.ts";
+import { ref, type OpContext, type Operation } from "./define.ts";
 
-const one = z
-  .union([z.number().int(), z.string()])
+const one = ref
   .optional()
   .describe("Property name or id (see get_overview). May be left out only while there is one active property.");
-const scope = z
-  .union([z.number().int(), z.string()])
+const scope = ref
   .optional()
   .describe(
     'Property name or id, or "all" to add up every property. May be left out only while there is one active property.',
@@ -66,13 +65,27 @@ export function mcpInputSchema(op: Operation): z.ZodObject {
   return s;
 }
 
+/**
+ * Validate raw input and resolve its property: what the operation's `run` gets. The only place a property name or id
+ * from a caller becomes an id: `one` gets the property's id, `scope` the id or undefined for "all" (every property of
+ * the current portfolio). Missing means the sole active property, and with several it's a 400. `property_id` is read
+ * as `property` when that isn't given (the web app sends ids).
+ */
+export function resolveInput(op: Operation, db: DB, raw: unknown): Record<string, unknown> {
+  const r = raw as Record<string, unknown> | null;
+  const withRef =
+    r && typeof r === "object" && r.property == null && r.property_id != null ? { ...r, property: r.property_id } : raw;
+  const { property, ...input } = inputSchema(op).parse(withRef) as Record<string, unknown>;
+  if (op.property) {
+    const given = property as number | string | undefined;
+    input.property_id = op.property === "one" ? resolvePropertyId(db, given) : resolvePropertyScope(db, given);
+  }
+  return input;
+}
+
 /** Validate raw input, resolve its property, and run the operation. A write that returns nothing answers {ok: true}. */
 export async function execute(op: Operation, ctx: OpContext, raw: unknown) {
-  const { property, ...input } = inputSchema(op).parse(raw) as Record<string, unknown>;
-  if (op.property) {
-    const ref = property as number | string | undefined;
-    input.property_id = op.property === "one" ? resolvePropertyId(ctx.db, ref) : resolvePropertyScope(ctx.db, ref);
-  }
+  const input = resolveInput(op, ctx.db, raw);
   return (await (op.run as (ctx: OpContext, input: unknown) => unknown)(ctx, input)) ?? { ok: true };
 }
 
