@@ -1,6 +1,6 @@
 /**
  * What a module that audits a write says about undoing it. Each such module exports its `entity:action` pairs (a
- * `…Audits` object): a handler that reads the row's `changes`, or null for "not undoable". `audits.ts` collects them
+ * `…Audits` object): a handler that reads the row's `changes`, or null for "not undoable". `audit-registry.ts` collects them
  * and `audit()` only takes a pair declared there, so a new write has to say which it is.
  *
  * A handler reads rows already in people's logs as well as new ones: if a payload changes, keep reading the old shape.
@@ -26,13 +26,26 @@ export type Reverse = (row: AuditedRow) => Reversal | null;
 
 export type Audits = Record<`${string}:${string}`, Reverse | null>;
 
-/** The "before" side of a field diff (`context.diff`), limited to fields we can write back. */
-export const valuesBefore = (changes: Record<string, unknown>, fields: readonly string[]) =>
-  Object.fromEntries(
+/**
+ * The reversal of a field edit (`context.diff`): write back the earlier value of each field we can, or null if the row
+ * changed none of them. `where` finishes "Put back amount, vendor …".
+ */
+export function putBack(
+  changes: Record<string, unknown>,
+  fields: readonly string[],
+  where: string,
+  write: (db: DB, actor: Actor, patch: Record<string, unknown>) => void,
+): Reversal | null {
+  const patch = Object.fromEntries(
     Object.entries(changes as Record<string, [unknown, unknown]>)
       .filter(([k]) => fields.includes(k))
       .map(([k, [before]]) => [k, before]),
   );
+  const names = Object.keys(patch);
+  return names.length
+    ? { describe: `Put back ${names.join(", ")} ${where}`, run: (db, actor) => write(db, actor, patch) }
+    : null;
+}
 
 /** The undo entry itself, written by `undo.ts`. */
 export const undoAudits = { "audit:undo": null } satisfies Audits;

@@ -55,7 +55,7 @@ import {
 import { currentPortfolioId, ownPropertyId } from "../portfolio.ts";
 import { claimUploads, uploadIds } from "./uploads.ts";
 import { assertSeriesFits, autoLinkEntry } from "./recurring.ts";
-import { valuesBefore, type Audits } from "./reversal.ts";
+import { putBack, type Audits } from "./reversal.ts";
 
 // ======================= shared schema bits =======================
 
@@ -1634,17 +1634,14 @@ export const PROPERTY_FIELDS_NOT_RESTORED = ["slug"] as const satisfies readonly
 export const ledgerAudits = {
   "transaction:create": ({ entityId: id }) =>
     id ? { describe: `Delete transaction #${id}`, run: (db, a) => deleteTransaction(db, a, id) } : null,
-  "transaction:update": ({ entityId: id, changes }) => {
-    // a category merge names no single entry
-    if (!id) return null;
-    const patch = valuesBefore(changes, RESTORABLE_ENTRY_FIELDS);
-    if (!Object.keys(patch).length) return null;
-    return {
-      describe: `Put back ${Object.keys(patch).join(", ")} on transaction #${id}`,
-      // refund:true skips the sign check: we're restoring values that were valid before
-      run: (db, a) => updateTransaction(db, a, id, { ...patch, refund: true }),
-    };
-  },
+  // no id: a category merge names no single entry
+  "transaction:update": ({ entityId: id, changes }) =>
+    id
+      ? putBack(changes, RESTORABLE_ENTRY_FIELDS, `on transaction #${id}`, (db, a, patch) =>
+          // refund:true skips the sign check: we're restoring values that were valid before
+          updateTransaction(db, a, id, { ...patch, refund: true }),
+        )
+      : null,
   "transaction:delete": ({ entityId: id }) =>
     id ? { describe: `Restore transaction #${id}`, run: (db, a) => restoreTransaction(db, a, id) } : null,
   "transaction:restore": ({ entityId: id }) =>
@@ -1671,27 +1668,19 @@ export const ledgerAudits = {
 
   "category:create": ({ entityId: id }) =>
     id ? { describe: "Delete the category (only if unused)", run: (db, a) => deleteCategory(db, a, id) } : null,
-  "category:update": ({ entityId: id, changes }) => {
-    if (!id) return null;
-    const patch = valuesBefore(changes, RESTORABLE_CATEGORY_FIELDS);
-    return Object.keys(patch).length
-      ? {
-          describe: `Put back ${Object.keys(patch).join(", ")} on the category`,
-          run: (db, a) => updateCategory(db, a, id, patch),
-        }
-      : null;
-  },
+  "category:update": ({ entityId: id, changes }) =>
+    id
+      ? putBack(changes, RESTORABLE_CATEGORY_FIELDS, "on the category", (db, a, patch) =>
+          updateCategory(db, a, id, patch),
+        )
+      : null,
   "category:delete": null,
 
   "property:create": null,
-  "property:update": ({ entityId: id, changes }) => {
-    if (!id) return null;
-    const patch = valuesBefore(changes, RESTORABLE_PROPERTY_FIELDS);
-    return Object.keys(patch).length
-      ? {
-          describe: `Put back ${Object.keys(patch).join(", ")} on the property`,
-          run: (db, a) => updateProperty(db, a, id, patch),
-        }
-      : null;
-  },
+  "property:update": ({ entityId: id, changes }) =>
+    id
+      ? putBack(changes, RESTORABLE_PROPERTY_FIELDS, "on the property", (db, a, patch) =>
+          updateProperty(db, a, id, patch),
+        )
+      : null,
 } satisfies Audits;

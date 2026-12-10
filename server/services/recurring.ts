@@ -19,7 +19,7 @@ import { currentPortfolioId, inPortfolio, propertyScope } from "../portfolio.ts"
 import { audit, badRequest, diff, notFound, requireWrite, type Actor } from "../context.ts";
 import { isFeeSource, notFeeImport } from "./fee-sources.ts";
 import { localToday } from "../dates.ts";
-import { valuesBefore, type Audits } from "./reversal.ts";
+import { putBack, type Audits } from "./reversal.ts";
 
 const CADENCES = [1, 2, 3, 4, 6, 12] as const;
 const CADENCE_LABEL: Record<number, string> = {
@@ -910,6 +910,10 @@ export function recurringBills(db: DB, opts: RecurringOptions & { includeHistory
 
 // ======================= undo (reversal.ts) =======================
 
+export const RESTORABLE_SERIES_FIELDS = ["name", "cadence", "tracked"] as const satisfies readonly (keyof z.output<
+  typeof seriesPatch
+>)[];
+
 export const recurringAudits = {
   "recurring_series:create": ({ entityId: id }) =>
     id
@@ -921,16 +925,12 @@ export const recurringAudits = {
           },
         }
       : null,
-  "recurring_series:update": ({ entityId: id, changes }) => {
-    if (!id) return null;
-    const patch = valuesBefore(changes, Object.keys(seriesPatch.shape));
-    return Object.keys(patch).length
-      ? {
-          describe: `Put back ${Object.keys(patch).join(", ")} on the recurring bill`,
-          run: (db, a) => updateSeries(db, a, id, patch),
-        }
-      : null;
-  },
+  "recurring_series:update": ({ entityId: id, changes }) =>
+    id
+      ? putBack(changes, RESTORABLE_SERIES_FIELDS, "on the recurring bill", (db, a, patch) =>
+          updateSeries(db, a, id, patch),
+        )
+      : null,
   "recurring_series:delete": null,
   "recurring_series:backfill": null,
 

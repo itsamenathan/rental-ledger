@@ -5,7 +5,7 @@ import { occupancy, properties, taxYears } from "../db/schema.ts";
 import { propertyScope, ownPropertyId } from "../portfolio.ts";
 import { audit, cents, diff, dollars, notFound, requireWrite, type Actor } from "../context.ts";
 import { monthHasStays, occupancyRows } from "./owner-stays.ts";
-import { valuesBefore, type Audits } from "./reversal.ts";
+import { putBack, type Audits } from "./reversal.ts";
 
 // ======================= occupancy =======================
 
@@ -181,28 +181,24 @@ export const OCCUPANCY_FIELDS_NOT_RESTORED = ["property_id", "month"] as const s
 export const rentalAudits = {
   "occupancy:create": ({ entityId: id }) =>
     id ? { describe: "Delete that month's occupancy", run: (db, a) => deleteOccupancy(db, a, id) } : null,
-  "occupancy:update": ({ entityId: id, changes }) => {
-    if (!id) return null;
-    const patch = valuesBefore(changes, RESTORABLE_OCCUPANCY_FIELDS);
-    if (!Object.keys(patch).length) return null;
-    return {
-      describe: `Put back ${Object.keys(patch).join(", ")} for the month`,
-      run: (db, a) => {
-        const cur = db.select().from(occupancy).where(eq(occupancy.id, id)).get();
-        if (!cur) throw notFound("Occupancy month");
-        upsertOccupancy(db, a, {
-          property_id: cur.propertyId,
-          month: cur.month,
-          nights_available: cur.nightsAvailable,
-          nights_booked: cur.nightsBooked,
-          owner_nights: cur.ownerNights,
-          check_ins: cur.checkIns,
-          notes: cur.notes,
-          ...patch,
-        });
-      },
-    };
-  },
+  "occupancy:update": ({ entityId: id, changes }) =>
+    id
+      ? putBack(changes, RESTORABLE_OCCUPANCY_FIELDS, "for the month", (db, a, patch) => {
+          const cur = db.select().from(occupancy).where(eq(occupancy.id, id)).get();
+          if (!cur) throw notFound("Occupancy month");
+          upsertOccupancy(db, a, {
+            property_id: cur.propertyId,
+            month: cur.month,
+            nights_available: cur.nightsAvailable,
+            nights_booked: cur.nightsBooked,
+            // the saved number, not the one derived from owner stays: it is being written back
+            owner_nights: cur.ownerNights,
+            check_ins: cur.checkIns,
+            notes: cur.notes,
+            ...patch,
+          });
+        })
+      : null,
   // the whole row was recorded
   "occupancy:delete": ({ changes }) =>
     typeof changes.month === "string"

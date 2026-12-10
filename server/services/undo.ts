@@ -1,6 +1,6 @@
 /**
  * Undo a change from the audit log. How to reverse each kind of entry is declared by the module that writes it
- * (`reversal.ts`, collected in `audits.ts`); this runs the reversal, then writes an "undo" entry pointing at the
+ * (`reversal.ts`, collected in `audit-registry.ts`); this runs the reversal, then writes an "undo" entry pointing at the
  * original so it can't be undone twice.
  */
 import { and, eq, inArray, isNull } from "drizzle-orm";
@@ -12,7 +12,7 @@ import { currentPortfolioId } from "../portfolio.ts";
 import { audit, AppError, badRequest, notFound, requireWrite, type Actor } from "../context.ts";
 import { txInPortfolio } from "./ledger.ts";
 import { auditFilters, listAudit } from "./audit.ts";
-import { AUDITS } from "./audits.ts";
+import { AUDITS } from "./audit-registry.ts";
 import type { Audits, Reversal } from "./reversal.ts";
 
 type Changes = Record<string, unknown>;

@@ -1,5 +1,5 @@
 /**
- * Undo from the change history, swept over every audited `entity:action` (`services/reversals.ts`). Each reversible
+ * Undo from the change history, swept over every audited `entity:action` (`services/audit-registry.ts`). Each reversible
  * pair makes the write through its service, undoes it and reads the earlier state back; then does the same with the
  * audit row replaced by a literal one, in the shape rows already in people's logs have, so old entries keep working.
  */
@@ -27,7 +27,7 @@ const occ = await import("./services/occupancy-calendar.ts");
 const cal = await import("./services/calendar.ts");
 const { listAudit } = await import("./services/audit.ts");
 const { annotate, undoAudit } = await import("./services/undo.ts");
-const { AUDITS } = await import("./services/audits.ts");
+const { AUDITS } = await import("./services/audit-registry.ts");
 const { audit } = await import("./context.ts");
 const { inPortfolio } = await import("./portfolio.ts");
 const { transactionPatch } = ledger;
@@ -613,6 +613,9 @@ export function _undeclared(w: World) {
   audit(w.db, w.actor, "create", "frobnicator", 1);
   // @ts-expect-error a declared entity, but not this action on it
   audit(w.db, w.actor, "frobnicate", "transaction", 1);
+  const either = "transaction" as "transaction" | "category";
+  // @ts-expect-error declared for entries, not for categories
+  audit(w.db, w.actor, "bulk_create", either, 1);
 }
 
 describe("restorable fields", () => {
@@ -621,6 +624,7 @@ describe("restorable fields", () => {
     ["category", ledger.categoryInput, ledger.RESTORABLE_CATEGORY_FIELDS, []],
     ["property", ledger.propertyInput, ledger.RESTORABLE_PROPERTY_FIELDS, ledger.PROPERTY_FIELDS_NOT_RESTORED],
     ["occupancy", rental.occupancyInput, rental.RESTORABLE_OCCUPANCY_FIELDS, rental.OCCUPANCY_FIELDS_NOT_RESTORED],
+    ["recurring bill", recurring.seriesPatch, recurring.RESTORABLE_SERIES_FIELDS, []],
   ] as const)("account for every writable %s field", (_name, input, restored, leftOut) => {
     expect([...restored, ...leftOut].sort()).toEqual(Object.keys(input.shape).sort());
   });

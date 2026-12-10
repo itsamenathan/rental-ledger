@@ -5,7 +5,7 @@
  */
 import { undoAudits, type Audits, type Reverse } from "./reversal.ts";
 import { ledgerAudits } from "./ledger.ts";
-import { categoryAudits } from "./categories.ts";
+import { subcategoryAudits } from "./categories.ts";
 import { receiptAudits } from "./receipts.ts";
 import { recurringAudits } from "./recurring.ts";
 import { duplicateScanAudits } from "./duplicate-scan.ts";
@@ -46,7 +46,7 @@ function collect<M extends Audits[]>(...modules: M) {
 export const AUDITS = collect(
   undoAudits,
   ledgerAudits,
-  categoryAudits,
+  subcategoryAudits,
   receiptAudits,
   recurringAudits,
   duplicateScanAudits,

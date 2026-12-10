@@ -306,14 +306,14 @@ function restoreSubcategory(db: DB, actor: Actor, categoryId: number, name: stri
   if (ids.length)
     db.update(t)
       .set({ subcategory: name, ...touch(actor) })
-      .where(inArray(t.id, ids))
+      .where(and(inArray(t.id, ids), txInPortfolio(db)))
       .run();
   if (!savedRow(db, categoryId, name)) db.insert(subcategories).values({ categoryId, name }).run();
   audit(db, actor, "update", "transaction", null, { subcategory: name, transactions: ids });
 }
 
 /** The reversal of a rename or a removal: both record the entries that had the old name. */
-function namedBefore(categoryId: number | null, name: unknown, ids: unknown) {
+function restoreOldName(categoryId: number | null, name: unknown, ids: unknown) {
   if (typeof name !== "string" || !name || !categoryId || !Array.isArray(ids)) return null;
   return {
     describe: `Set ${ids.length} transaction(s) back to subcategory "${name}"`,
@@ -321,7 +321,7 @@ function namedBefore(categoryId: number | null, name: unknown, ids: unknown) {
   };
 }
 
-export const categoryAudits = {
+export const subcategoryAudits = {
   "subcategory:create": ({ entityId: id, changes: { name } }) =>
     id && typeof name === "string"
       ? {
@@ -335,8 +335,8 @@ export const categoryAudits = {
           },
         }
       : null,
-  "subcategory:rename": ({ entityId, changes }) => namedBefore(entityId, changes.from, changes.transactions),
-  "subcategory:delete": ({ entityId, changes }) => namedBefore(entityId, changes.name, changes.transactions),
+  "subcategory:rename": ({ entityId, changes }) => restoreOldName(entityId, changes.from, changes.transactions),
+  "subcategory:delete": ({ entityId, changes }) => restoreOldName(entityId, changes.name, changes.transactions),
   // a receipt rule change: {name, receipt_policy: [before, after], receipt_min: [before, after]}
   "subcategory:update": ({ entityId: id, changes }) => {
     const { name } = changes;
