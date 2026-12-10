@@ -20,14 +20,9 @@ import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { categories, managerDocuments, properties, stateTaxFilings, transactions, users } from "../db/schema.ts";
 import { AppError, audit, badRequest, cents, requireWrite, type Actor } from "../context.ts";
-import {
-  categoriesInPortfolio,
-  createTransaction,
-  deleteTransaction,
-  getProperty,
-  resolveCategory,
-  type Transaction,
-} from "./ledger.ts";
+import { createTransaction, deleteTransaction, type Transaction } from "./ledger.ts";
+import { categoriesInPortfolio, resolveCategory } from "./categories.ts";
+import { getProperty } from "./properties.ts";
 import { currentPortfolioId, ownPropertyId } from "../portfolio.ts";
 import { isAirbnb, savedReservations, savedStatements } from "./manager-statement.ts";
 import { claimUploads, uploadIds } from "./uploads.ts";

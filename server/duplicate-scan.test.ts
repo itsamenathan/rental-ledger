@@ -10,6 +10,7 @@ const { seedDefaults } = await import("./seed.ts");
 const { TEST_CATEGORIES } = await import("./test-categories.ts");
 const { users, possibleDuplicateDismissals } = await import("./db/schema.ts");
 const ledger = await import("./services/ledger.ts");
+const props = await import("./services/properties.ts");
 const scan = await import("./services/duplicate-scan.ts");
 const { recurring, trackSeries, dismiss } = await import("./services/recurring.ts");
 const { todoSummary } = await import("./services/todo.ts");
@@ -22,8 +23,8 @@ function setup() {
   const user = db.insert(users).values({ email: "t@example.com", role: "admin" }).returning().get();
   const actor = { user: { ...user, role: "admin" as const }, apiKeyId: null, canWrite: true, via: "web" as const };
   const viewer = { ...actor, canWrite: false };
-  const cottage = ledger.listProperties(db)[0]!;
-  const cabin = ledger.createProperty(db, actor, { name: "Pine Ridge Cabin" });
+  const cottage = props.listProperties(db)[0]!;
+  const cabin = props.createProperty(db, actor, { name: "Pine Ridge Cabin" });
   const add = (date: string, amount: number, extra: Record<string, unknown> = {}, source?: string) =>
     ledger.createTransaction(
       db,

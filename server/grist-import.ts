@@ -9,7 +9,8 @@ import { tx } from "./db.ts";
 import { categories, properties, transactions } from "./db/schema.ts";
 import { audit } from "./context.ts";
 import { currentPortfolioId } from "./portfolio.ts";
-import { createCategory, createProperty, listCategories, listProperties, type Category } from "./services/ledger.ts";
+import { createCategory, listCategories, type Category } from "./services/categories.ts";
+import { createProperty, listProperties } from "./services/properties.ts";
 import { upsertOccupancy } from "./services/rental.ts";
 import type { Audits } from "./services/reversal.ts";
 

@@ -10,6 +10,7 @@ const { seedDefaults, DEFAULT_CATEGORIES } = await import("./seed.ts");
 const { TEST_CATEGORIES } = await import("./test-categories.ts");
 const { users, stateTaxFilings, transactions } = await import("./db/schema.ts");
 const ledger = await import("./services/ledger.ts");
+const props = await import("./services/properties.ts");
 const docs = await import("./services/manager-documents.ts");
 const st = await import("./services/state-tax.ts");
 const { todoSummary } = await import("./services/todo.ts");
@@ -260,15 +261,15 @@ describe("paying a quarter", () => {
 
   it("refuses an income row or another property's expense as the payment", () => {
     const { db, actor } = setup();
-    const other = ledger.createProperty(db, actor, { name: "Other Place" });
+    const other = props.createProperty(db, actor, { name: "Other Place" });
     const theirs = ledger.createTransaction(db, actor, {
       property_id: other.id,
       date: "2026-04-18",
       amount: -10,
       category: "Taxes",
     });
-    const props = ledger.listProperties(db);
-    const mine = props.find((p) => p.id !== other.id)!;
+    const all = props.listProperties(db);
+    const mine = all.find((p) => p.id !== other.id)!;
     expect(() =>
       st.markStateTaxPaid(db, actor, { property_id: mine.id, year: 2026, quarter: 1, transaction_id: theirs.id }),
     ).toThrow(/another property/);
@@ -356,7 +357,7 @@ describe("To do", () => {
   it("asks about an ended, unpaid quarter from two weeks before it's due, and every day it's overdue", async () => {
     const { db, actor, save } = setup();
     await save("2026-07", csv(row("V1", "vrbo", "2026-07-05", "2026-07-08", "$100.00")));
-    const id = ledger.listProperties(db)[0]!.id;
+    const id = props.listProperties(db)[0]!.id;
     // no Location ID and nothing paid: this property doesn't file, so no reminder
     expect(st.stateTaxAttention(db, { today: "2026-10-10" })).toEqual([]);
     st.setLocationId(db, actor, { property_id: id, location_id: "12345-0001" });
@@ -412,7 +413,7 @@ describe("preparer summary", () => {
       amount_paid: 12.5,
       gross_filed: 1500,
     });
-    const id = ledger.listProperties(db)[0]!.id;
+    const id = props.listProperties(db)[0]!.id;
     const lines = st.stateTaxSummaryLines(db, id, 2026, "2026-11-21");
     expect(lines[0]).toContain("Location ID LOC-9");
     expect(lines.filter((l) => /^ {2}Q\d/.test(l))).toHaveLength(4);

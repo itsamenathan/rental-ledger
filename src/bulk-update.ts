@@ -1,7 +1,8 @@
 import { api } from "./api.ts";
 import type { useToast } from "./hooks.ts";
 
-/** An entry's editable fields as they were before a bulk change, from the server (`bulkUpdate` in ledger.ts). */
+/** An entry as it was before a bulk change, from the server (`bulkUpdate` in ledger.ts): every field change history
+ * can put back, `refund: true` and `expected_updated_at`. */
 export type BulkBefore = { id: number } & Record<string, unknown>;
 
 /** The same change to several entries; returns what they were, for Undo. */

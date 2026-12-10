@@ -11,7 +11,7 @@ import { badRequest, type Actor } from "../context.ts";
 import { parseCsv } from "./csv.ts";
 import { isStripeExport, STRIPE_HEADERS as HEADERS } from "./fee-export-headers.ts";
 export { isStripeExport } from "./fee-export-headers.ts";
-import * as ledger from "./ledger.ts";
+import * as props from "./properties.ts";
 import {
   commitPayoutFees,
   DEFAULT_FEE_CATEGORY,
@@ -122,6 +122,22 @@ export function parseStripeCsv(text: string): ParsedStripe {
 export const stripePreviewInput = feePreviewInput;
 export const stripeCommitInput = feeCommitInput;
 
+/** A refund the ledger needs a look at: the app shows one row each. */
+export interface RefundNotice {
+  /**
+   * check: neither a deposit nor an entry accounts for it. counted_twice: a smaller deposit does, and there's an entry
+   * too. never_paid: its payout was refunded in full, so there should be no entry.
+   */
+  kind: "check" | "counted_twice" | "never_paid";
+  amount: number;
+  refunded_date: string | null;
+  charge_date: string;
+  guest: string;
+  reservation_id: string;
+  /** The negative income entry to delete (null for "check") */
+  entry: { date: string; amount: number } | null;
+}
+
 export interface StripePayout extends FeePayout {
   /** The platform's share of `fees` */
   application_fees: number;
@@ -137,12 +153,11 @@ const lastDate = (cs: StripeCharge[]) =>
 
 export function previewStripe(db: DB, raw: unknown) {
   const input = stripePreviewInput.parse(raw);
-  const propertyId = ledger.resolvePropertyId(db, input.property);
+  const propertyId = props.resolvePropertyId(db, input.property);
   const parsed = parseStripeCsv(input.text);
   const warnings: string[] = [];
   const whoOf = (c: StripeCharge) =>
     [c.guest, c.reservation_id && `reservation ${c.reservation_id}`].filter(Boolean).join(", ");
-  const chargeName = (c: StripeCharge) => `the ${c.date} charge${whoOf(c) ? ` (${whoOf(c)})` : ""}`;
 
   const groups = new Map<string, StripeCharge[]>();
   const pending: StripeCharge[] = [];
@@ -152,7 +167,7 @@ export function previewStripe(db: DB, raw: unknown) {
     else pending.push(c);
     if (c.disputed > 0)
       warnings.push(
-        `The ${c.date} charge${whoOf(c) ? ` (${whoOf(c)})` : ""} was disputed (${usd(c.disputed)}). If what the dispute took (and its fee) left your bank as its own withdrawal, enter that by hand; a deposit that arrived smaller already counts it.`,
+        `The ${c.date} charge${whoOf(c) ? ` (${whoOf(c)})` : ""} was disputed (${usd(c.disputed)}). Enter it by hand only if the money left your bank on its own.`,
       );
   }
 
@@ -184,18 +199,29 @@ export function previewStripe(db: DB, raw: unknown) {
       ]),
   );
   const checked = matchPayouts(db, STRIPE, propertyId, payouts, [...refunds.keys()]);
-  const refundOf = (r: PayoutRefund) => {
-    const c = refunds.get(r)!;
-    return `${usd(r.amount)} of ${chargeName(c)} was refunded${r.date ? ` on ${r.date}` : ""}`;
+  const unique = (values: string[]) => [...new Set(values.filter(Boolean))].join(", ");
+  const notice = (kind: RefundNotice["kind"], group: PayoutRefund[], entry: RefundNotice["entry"]): RefundNotice => {
+    const cs = group.map((r) => refunds.get(r)!);
+    return {
+      kind,
+      amount: r2(group.reduce((a, r) => a + r.amount, 0)),
+      refunded_date: group[0]!.date,
+      charge_date: cs[0]!.date,
+      guest: unique(cs.map((c) => c.guest)),
+      reservation_id: unique(cs.map((c) => c.reservation_id)),
+      entry,
+    };
   };
-  for (const r of checked.open)
-    warnings.push(
-      `${refundOf(r)}. Check your bank: if the money left as its own withdrawal, enter it as negative Rental Income. If a deposit just arrived smaller, that already counts it, so enter nothing. If it's already in the ledger, don't add it again.`,
-    );
-  for (const { refunds: both, entry } of checked.doubled)
-    warnings.push(
-      `${both.map(refundOf).join(" and ")}. A smaller deposit already counts that, but there's also a -${usd(entry.amount)} entry on ${entry.date}. If it's the same money it's counted twice: delete the entry.`,
-    );
+  // Entries to fix first, then refunds to look up; newest first in each.
+  const newest = (a: RefundNotice, b: RefundNotice) =>
+    (b.refunded_date ?? b.charge_date).localeCompare(a.refunded_date ?? a.charge_date);
+  const notices = [
+    ...[
+      ...checked.doubled.map((d) => notice("counted_twice", d.refunds, d.entry)),
+      ...checked.neverPaid.map((d) => notice("never_paid", d.refunds, d.entry)),
+    ].sort(newest),
+    ...checked.open.map((r) => notice("check", [r], null)).sort(newest),
+  ];
   payouts.sort((a, b) => b.date.localeCompare(a.date));
 
   return {
@@ -209,6 +235,7 @@ export function previewStripe(db: DB, raw: unknown) {
       ...statusCounts(payouts),
       pending: pending.length,
     },
+    refunds: notices,
     warnings,
     default_category: DEFAULT_FEE_CATEGORY,
   };

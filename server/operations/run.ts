@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { trace, type Span } from "@opentelemetry/api";
 import { properties } from "../db/schema.ts";
 import { requestPortfolioId } from "../portfolio.ts";
-import { resolvePropertyId, resolvePropertyScope } from "../services/ledger.ts";
+import { resolvePropertyId, resolvePropertyScope } from "../services/properties.ts";
 import { setRequestAttributes, withSpan } from "../telemetry.ts";
 import { ref, type OpContext, type Operation } from "./define.ts";
 

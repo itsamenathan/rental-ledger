@@ -26,7 +26,7 @@ import { tx } from "../db.ts";
 import { auditLog, categories, subcategories, transactions as t } from "../db/schema.ts";
 import { currentPortfolioId } from "../portfolio.ts";
 import { audit, badRequest, cents, requireWrite, type Actor } from "../context.ts";
-import { setSubcategoryReceiptRule } from "./categories.ts";
+import { resolveCategory, setSubcategoryReceiptRule } from "./categories.ts";
 import * as ledger from "./ledger.ts";
 import { FEE_SOURCES, notFeeImport, type FeeSource } from "./fee-sources.ts";
 import type { Audits } from "./reversal.ts";
@@ -44,7 +44,7 @@ export interface FeeProvider {
   dateNote(gap: number): string;
 }
 
-export type PayoutStatus = "ready" | "imported" | "unmatched" | "pending";
+export type PayoutStatus = "ready" | "imported" | "unmatched" | "pending" | "refunded";
 
 /** Money given back to a guest (Stripe). It comes out of a payout made around then, or out of the bank account. */
 export interface PayoutRefund {
@@ -151,10 +151,14 @@ function takeRefunds(p: FeePayout, taken: PayoutRefund[]) {
   );
 }
 
-/** Refunds the payouts and the ledger don't account for, and ones the ledger seems to count twice. */
+/**
+ * Refunds the payouts and the ledger don't account for, ones the ledger seems to count twice, and ones with an entry
+ * though the money never reached the bank (their whole payout was given back first).
+ */
 export interface RefundCheck {
   open: PayoutRefund[];
   doubled: { refunds: PayoutRefund[]; entry: { date: string; amount: number } }[];
+  neverPaid: RefundCheck["doubled"];
 }
 
 /**
@@ -167,6 +171,7 @@ function checkRefundEntries(
   propertyId: number,
   refunds: PayoutRefund[],
   taken: Set<PayoutRefund>,
+  returned: Set<PayoutRefund>,
 ): RefundCheck {
   const entries = refunds.length
     ? db
@@ -216,8 +221,8 @@ function checkRefundEntries(
     return { rest, entered };
   };
 
-  const open = settle(refunds.filter((r) => !taken.has(r))).rest;
-  return { open, doubled: settle([...taken]).entered };
+  const open = settle(refunds.filter((r) => !taken.has(r) && !returned.has(r))).rest;
+  return { open, doubled: settle([...taken]).entered, neverPaid: settle([...returned]).entered };
 }
 
 /**
@@ -288,6 +293,7 @@ function setPayoutStatuses(
 
   // Refunds are used once. Imported payouts first: their deposit is already known.
   const taken = new Set<PayoutRefund>();
+  const returned = new Set<PayoutRefund>();
   const explainShortfall = (p: FeePayout, deposit: number, ownOnly: boolean) => {
     const short = cents(p.net) - cents(deposit);
     if (short <= 0) return false;
@@ -339,7 +345,7 @@ function setPayoutStatuses(
       accept: (p: FeePayout, c: (typeof cands)[number]) => boolean,
     ) => {
       const pairs = open
-        .filter((p) => !p.deposit)
+        .filter((p) => p.status === "unmatched")
         .flatMap((p) =>
           cands
             .filter((c) => fits(p, c) && (!p.min_deposit_date || c.date >= p.min_deposit_date))
@@ -360,6 +366,19 @@ function setPayoutStatuses(
       (p, c) => c.amountCents === cents(p.net),
       () => true,
     );
+    // Given back in full before Stripe paid it out: nothing is coming, and adding a deposit would invent income.
+    for (const p of open) {
+      if (p.deposit) continue;
+      const own = refunds.filter(
+        (r) => !taken.has(r) && r.payout_id === p.payout_id && r.date && dayNumber(r.date) - dayNumber(p.date) <= 1,
+      );
+      if (!own.length || cents(totalOf(own)) < cents(p.net)) continue;
+      for (const r of own) returned.add(r);
+      p.status = "refunded";
+      p.notes.push(
+        `Refunded before payout, so no deposit is coming: don't add one.${p.fees > 0 ? ` If your bank shows a ${usd(p.fees)} fee, add it under ${DEFAULT_FEE_CATEGORY}.` : ""}`,
+      );
+    }
     const smaller = (p: FeePayout, c: (typeof cands)[number]) => {
       const gap = dayNumber(c.date) - dayNumber(p.date);
       return c.amountCents > 0 && c.amountCents < cents(p.net) && gap >= 0 && gap <= REDUCED_DEPOSIT_DAYS;
@@ -377,9 +396,9 @@ function setPayoutStatuses(
       p.notes.push(
         first && p.date < first
           ? "Before this property's ledger starts."
-          : `No ${usd(p.net)} deposit found near ${p.date}. If it's missing, add it as Rental Income, then import this file again.`,
+          : `Expected ${usd(p.net)}. If it's missing, add it as Rental Income and import again.`,
       );
-  return checkRefundEntries(db, propertyId, refunds, taken);
+  return checkRefundEntries(db, propertyId, refunds, taken, returned);
 }
 
 /** Per year (of the deposit, else the payout): the gross, the fees, what was deposited. Newest first. */
@@ -394,8 +413,8 @@ export function yearTotals(payouts: FeePayout[]) {
     const s = years.get(y) ?? { gross: 0, fees: 0, net: 0, imported_fees: 0, ready_fees: 0 };
     s.gross = r2(s.gross + p.gross);
     s.fees = r2(s.fees + p.fees);
-    // What reached the bank, once that's known: a refund can have come out of it.
-    s.net = r2(s.net + (p.deposit?.amount ?? p.net));
+    // What reached the bank, once that's known: a refund can have come out of it, or all of it.
+    s.net = r2(s.net + (p.status === "refunded" ? 0 : (p.deposit?.amount ?? p.net)));
     if (p.status === "imported") s.imported_fees = r2(s.imported_fees + p.fees);
     if (p.status === "ready") s.ready_fees = r2(s.ready_fees + p.fees);
     years.set(y, s);
@@ -419,7 +438,7 @@ export function commitPayoutFees(
   requireWrite(actor);
   const input = feeCommitInput.parse(raw);
   const name = FEE_SOURCES[provider.source];
-  const feeCategory = ledger.resolveCategory(db, input.category);
+  const feeCategory = resolveCategory(db, input.category);
   if (feeCategory.kind !== "expense")
     throw badRequest(`${feeCategory.name} is an income category; pick an expense category for the fees`);
   return tx(db, () => {

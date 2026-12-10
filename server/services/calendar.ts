@@ -24,6 +24,7 @@ import { log, withSpan } from "../telemetry.ts";
 import { parseCsv } from "./csv.ts";
 import { savedReservations, toIsoDate } from "./manager-statement.ts";
 import { BlockedAddressError, safeDownload } from "./safe-download.ts";
+import { parsePatch } from "./patch.ts";
 import { localToday } from "../dates.ts";
 import type { Audits } from "./reversal.ts";
 
@@ -129,6 +130,8 @@ export const feedInput = z.object({
   name: z.string().trim().min(1).max(100),
   url: feedUrl.nullable().optional().describe("iCal export link; leave empty to import .ics files by hand"),
 });
+/** What a feed update can change. */
+export const feedUpdateFields = feedInput.pick({ name: true, url: true });
 
 export interface Feed {
   id: number;
@@ -186,7 +189,7 @@ export function createFeed(db: DB, actor: Actor | null, raw: unknown) {
 
 export function updateFeed(db: DB, actor: Actor, id: number, raw: unknown) {
   requireWrite(actor);
-  const i = feedInput.pick({ name: true, url: true }).partial().parse(raw);
+  const i = parsePatch(feedUpdateFields, raw);
   const before = feedRow(db, id);
   const set: Partial<typeof calendarFeeds.$inferInsert> = {};
   if (i.name !== undefined) set.name = i.name;

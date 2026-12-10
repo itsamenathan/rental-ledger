@@ -16,6 +16,7 @@ const { seedDefaults } = await import("./seed.ts");
 const { TEST_CATEGORIES } = await import("./test-categories.ts");
 const schema = await import("./db/schema.ts");
 const ledger = await import("./services/ledger.ts");
+const props = await import("./services/properties.ts");
 const cats = await import("./services/categories.ts");
 const rental = await import("./services/rental.ts");
 const recurring = await import("./services/recurring.ts");
@@ -39,7 +40,7 @@ function world() {
   seedDefaults(db, TEST_CATEGORIES);
   const user = db.insert(schema.users).values({ email: "t@example.com", role: "admin" }).returning().get();
   const actor = { user: { ...user, role: "admin" as const }, apiKeyId: null, canWrite: true, via: "web" as const };
-  const pid = ledger.listProperties(db)[0]!.id;
+  const pid = props.listProperties(db)[0]!.id;
   const add = (amount = -50, extra: Record<string, unknown> = {}) =>
     ledger.createTransaction(db, actor, {
       property_id: pid,
@@ -48,7 +49,7 @@ function world() {
       category: "Supplies",
       ...extra,
     });
-  const category = (name: string) => ledger.resolveCategory(db, name);
+  const category = (name: string) => cats.resolveCategory(db, name);
   /** The newest audit entry of a pair, with what undo would do. */
   const last = (pair: string) =>
     annotate(db, listAudit(db, { limit: 200 })).find((r) => `${r.entity}:${r.action}` === pair)!;
@@ -213,29 +214,29 @@ const CASES: Record<string, (w: World) => Case> = {
     const { id } = w.category("Supplies");
     return {
       write: () => {
-        ledger.updateCategory(w.db, w.actor, id, { name: "Stuff", receipt_min: 10 });
+        cats.updateCategory(w.db, w.actor, id, { name: "Stuff", receipt_min: 10 });
         return { entityId: id, changes: { name: ["Supplies", "Stuff"], receipt_min: [null, 10] } };
       },
-      state: () => ledger.listCategories(w.db),
+      state: () => cats.listCategories(w.db),
       describe: () => "Put back name, receipt_min on the category",
     };
   },
   "category:create": (w) => ({
     write: () => {
-      const c = ledger.createCategory(w.db, w.actor, { name: "Boats", kind: "expense" });
+      const c = cats.createCategory(w.db, w.actor, { name: "Boats", kind: "expense" });
       return { entityId: c.id, changes: { name: "Boats", kind: "expense" } };
     },
-    state: () => ledger.listCategories(w.db),
+    state: () => cats.listCategories(w.db),
     describe: () => "Delete the category (only if unused)",
   }),
   "property:update": (w) => {
-    const { name } = ledger.getProperty(w.db, w.pid);
+    const { name } = props.getProperty(w.db, w.pid);
     return {
       write: () => {
-        ledger.updateProperty(w.db, w.actor, w.pid, { name: "Beach House", city: "Bend" });
+        props.updateProperty(w.db, w.actor, w.pid, { name: "Beach House", city: "Bend" });
         return { entityId: w.pid, changes: { name: [name, "Beach House"], city: ["", "Bend"] } };
       },
-      state: () => ledger.getProperty(w.db, w.pid),
+      state: () => props.getProperty(w.db, w.pid),
       describe: () => "Put back name, city on the property",
     };
   },
@@ -621,8 +622,8 @@ export function _undeclared(w: World) {
 describe("restorable fields", () => {
   it.each([
     ["entry", transactionPatch, ledger.RESTORABLE_ENTRY_FIELDS, ledger.ENTRY_FIELDS_NOT_RESTORED],
-    ["category", ledger.categoryInput, ledger.RESTORABLE_CATEGORY_FIELDS, []],
-    ["property", ledger.propertyInput, ledger.RESTORABLE_PROPERTY_FIELDS, ledger.PROPERTY_FIELDS_NOT_RESTORED],
+    ["category", cats.categoryInput, cats.RESTORABLE_CATEGORY_FIELDS, []],
+    ["property", props.propertyInput, props.RESTORABLE_PROPERTY_FIELDS, props.PROPERTY_FIELDS_NOT_RESTORED],
     ["occupancy", rental.occupancyInput, rental.RESTORABLE_OCCUPANCY_FIELDS, rental.OCCUPANCY_FIELDS_NOT_RESTORED],
     ["recurring bill", recurring.seriesPatch, recurring.RESTORABLE_SERIES_FIELDS, []],
   ] as const)("account for every writable %s field", (_name, input, restored, leftOut) => {

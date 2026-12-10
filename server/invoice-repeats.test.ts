@@ -9,6 +9,7 @@ const { openDb } = await import("./db.ts");
 const { seedDefaults } = await import("./seed.ts");
 const { users } = await import("./db/schema.ts");
 const ledger = await import("./services/ledger.ts");
+const props = await import("./services/properties.ts");
 const ms = await import("./services/manager-statement.ts");
 const docs = await import("./services/manager-documents.ts");
 const rep = await import("./services/invoice-repeats.ts");
@@ -362,8 +363,8 @@ describe("explained, 'this recurs' and the To do count", () => {
 
   it("keeps a 'this recurs' phrase to its own property", async () => {
     const { db, actor, save, repeats } = setup();
-    const harbor = ledger.createProperty(db, null, { name: "Harbor" });
-    const cabin = ledger.createProperty(db, null, { name: "Cabin" });
+    const harbor = props.createProperty(db, null, { name: "Harbor" });
+    const cabin = props.createProperty(db, null, { name: "Cabin" });
     for (const p of [harbor.id, cabin.id]) {
       await save("2026-08", AUGUST, p);
       await save("2026-09", SEPTEMBER, p);

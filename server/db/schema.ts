@@ -180,7 +180,7 @@ export const properties = sqliteTable(
     address: text("address").notNull().default(""),
     notes: text("notes").notNull().default(""),
     archived: integer("archived", { mode: "boolean" }).notNull().default(false),
-    /** City, state, ZIP and type of property for the tax worksheet; fields in ledger.ts */
+    /** City, state, ZIP and type of property for the tax worksheet; fields in services/properties.ts */
     worksheetDetails: text("worksheet_details", { mode: "json" })
       .$type<Record<string, unknown>>()
       .notNull()
