@@ -1,20 +1,20 @@
 import { z } from "zod";
 import type { DB } from "../db.ts";
-import * as ledger from "../services/ledger.ts";
+import * as props from "../services/properties.ts";
 import * as cats from "../services/categories.ts";
 import { defineOp, id, patchOf, ref } from "./define.ts";
 
 /** A category by id, or by name (agents): a number is looked up as an id, so another portfolio's is a 404. */
-const categoryId = (db: DB, c: number | string) => (typeof c === "number" ? c : ledger.resolveCategory(db, c).id);
+const categoryId = (db: DB, c: number | string) => (typeof c === "number" ? c : cats.resolveCategory(db, c).id);
 const category = ref.describe("Category name or id");
 
 export const addCategory = defineOp({
   name: "add_category",
   area: "categories",
   description: "Create a category. Ask the user before creating new categories.",
-  input: ledger.categoryInput,
+  input: cats.categoryInput,
   rest: { method: "POST", path: "/categories", status: 201 },
-  run: ({ db, actor }, input) => ledger.createCategory(db, actor, input),
+  run: ({ db, actor }, input) => cats.createCategory(db, actor, input),
 });
 
 export const updateCategory = defineOp({
@@ -22,9 +22,9 @@ export const updateCategory = defineOp({
   area: "categories",
   description:
     "Rename a category or change its default tax treatment / archived flag / receipt rule. Ask the user first.",
-  input: z.object({ category, ...patchOf(ledger.categoryInput).shape }),
+  input: z.object({ category, ...patchOf(cats.categoryInput).shape }),
   rest: { method: "PATCH", path: "/categories/:id", params: { id: "category" } },
-  run: ({ db, actor }, { category, ...patch }) => ledger.updateCategory(db, actor, categoryId(db, category), patch),
+  run: ({ db, actor }, { category, ...patch }) => cats.updateCategory(db, actor, categoryId(db, category), patch),
 });
 
 export const deleteCategory = defineOp({
@@ -117,21 +117,21 @@ export const listProperties = defineOp({
   mcp: false,
   readOnly: true,
   rest: { method: "GET", path: "/properties" },
-  run: ({ db }) => ledger.listProperties(db),
+  run: ({ db }) => props.listProperties(db),
 });
 
 export const createProperty = defineOp({
   name: "create_property",
   area: "properties",
   mcp: false,
-  input: ledger.propertyInput,
+  input: props.propertyInput,
   rest: {
     method: "POST",
     path: "/properties",
     status: 201,
     doc: "for the preparer's worksheet: city, state, zip, property_type 1-7",
   },
-  run: ({ db, actor }, input) => ledger.createProperty(db, actor, input),
+  run: ({ db, actor }, input) => props.createProperty(db, actor, input),
 });
 
 export const getProperty = defineOp({
@@ -141,16 +141,16 @@ export const getProperty = defineOp({
   readOnly: true,
   input: z.object({ id }),
   rest: { method: "GET", path: "/properties/:id" },
-  run: ({ db }, { id }) => ledger.getProperty(db, id),
+  run: ({ db }, { id }) => props.getProperty(db, id),
 });
 
 export const updateProperty = defineOp({
   name: "update_property",
   area: "properties",
   mcp: false,
-  input: z.object({ id, ...patchOf(ledger.propertyInput).shape }),
+  input: z.object({ id, ...patchOf(props.propertyInput).shape }),
   rest: { method: "PATCH", path: "/properties/:id" },
-  run: ({ db, actor }, { id, ...patch }) => ledger.updateProperty(db, actor, id, patch),
+  run: ({ db, actor }, { id, ...patch }) => props.updateProperty(db, actor, id, patch),
 });
 
 export const categoryOperations = [

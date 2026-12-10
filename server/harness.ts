@@ -849,6 +849,8 @@ async function reset() {
   const { getDb, tx, closeDb } = await import("./db.ts");
   const { seedDefaults } = await import("./seed.ts");
   const ledger = await import("./services/ledger.ts");
+  const props = await import("./services/properties.ts");
+  const cats = await import("./services/categories.ts");
   const auth = await import("./services/auth.ts");
   const rental = await import("./services/rental.ts");
   const { addAttachment } = await import("./services/attachments.ts");
@@ -858,7 +860,7 @@ async function reset() {
   const ownerStaysService = await import("./services/owner-stays.ts");
   const db = getDb();
 
-  const property = ledger.createProperty(db, null, {
+  const property = props.createProperty(db, null, {
     name: "Harbor View Cottage",
     slug: "harbor-view",
     address: "12 Example Lane",
@@ -883,7 +885,7 @@ async function reset() {
   const receipts: { id: number; row: Row }[] = [];
   tx(db, () => {
     for (const { category, ...rule } of data.receiptRules)
-      ledger.updateCategory(db, admin, ledger.resolveCategory(db, category).id, rule);
+      cats.updateCategory(db, admin, cats.resolveCategory(db, category).id, rule);
     for (const name of data.receiptExclusions) addReceiptExclusion(db, admin, { name });
     for (const r of data.rows) {
       const { receipt, trash, ...input } = r;
@@ -920,7 +922,7 @@ async function reset() {
     }
 
     // The second property: its own entries, occupancy, Airbnb calendar and tax year.
-    const cabin = ledger.createProperty(db, admin, data.second.property);
+    const cabin = props.createProperty(db, admin, data.second.property);
     for (const r of data.second.rows) {
       const { receipt, trash: _t, ...input } = r;
       const t = ledger.createTransaction(db, admin, { ...input, property_id: cabin.id });
@@ -1040,7 +1042,7 @@ async function reset() {
     });
     const jordanActor = { user: jordan, apiKeyId: null, canWrite: true, via: "cli" as const };
     // The new portfolio's starter property, renamed (as its owner would).
-    const duplex = ledger.updateProperty(db, jordanActor, ledger.listProperties(db)[0]!.id, {
+    const duplex = props.updateProperty(db, jordanActor, props.listProperties(db)[0]!.id, {
       name: "Lakeside Duplex",
       slug: "lakeside-duplex",
       address: "7 Shore Drive, Lakeview",

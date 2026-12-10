@@ -2,7 +2,8 @@
 import { z } from "zod";
 import type { DB } from "../db.ts";
 import type { Actor } from "../context.ts";
-import { listCategories, listProperties } from "./ledger.ts";
+import { listCategories } from "./categories.ts";
+import { listProperties } from "./properties.ts";
 import { availableYears } from "./reports.ts";
 import { RECEIPT_MIN_DOLLARS } from "./receipts.ts";
 import { currentPortfolio } from "./portfolios.ts";

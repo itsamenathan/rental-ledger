@@ -16,13 +16,8 @@ import { audit, badRequest, cents, requireWrite, type Actor } from "../context.t
 import { parseCsv } from "./csv.ts";
 import { notFeeImport } from "./fee-sources.ts";
 import { dismissedPhrases, findInvoiceRepeats } from "./invoice-repeats.ts";
-import {
-  createTransaction,
-  listCategories,
-  possibleDuplicateRows,
-  updateTransaction,
-  type Category,
-} from "./ledger.ts";
+import { createTransaction, possibleDuplicateRows, updateTransaction } from "./ledger.ts";
+import { listCategories, type Category } from "./categories.ts";
 import type { Audits } from "./reversal.ts";
 import { withSpan } from "../telemetry.ts";
 

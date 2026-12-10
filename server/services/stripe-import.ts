@@ -11,7 +11,7 @@ import { badRequest, type Actor } from "../context.ts";
 import { parseCsv } from "./csv.ts";
 import { isStripeExport, STRIPE_HEADERS as HEADERS } from "./fee-export-headers.ts";
 export { isStripeExport } from "./fee-export-headers.ts";
-import * as ledger from "./ledger.ts";
+import * as props from "./properties.ts";
 import {
   commitPayoutFees,
   DEFAULT_FEE_CATEGORY,
@@ -137,7 +137,7 @@ const lastDate = (cs: StripeCharge[]) =>
 
 export function previewStripe(db: DB, raw: unknown) {
   const input = stripePreviewInput.parse(raw);
-  const propertyId = ledger.resolvePropertyId(db, input.property);
+  const propertyId = props.resolvePropertyId(db, input.property);
   const parsed = parseStripeCsv(input.text);
   const warnings: string[] = [];
   const whoOf = (c: StripeCharge) =>

@@ -3,7 +3,7 @@ import * as rental from "../services/rental.ts";
 import * as ownerStays from "../services/owner-stays.ts";
 import * as occCal from "../services/occupancy-calendar.ts";
 import * as calendar from "../services/calendar.ts";
-import { defineOp, id, monthField, ref, type Operation } from "./define.ts";
+import { defineOp, id, monthField, patchOf, ref, type Operation } from "./define.ts";
 import { resolveInput } from "./run.ts";
 
 const year = z.number().int().min(2000).max(2100);
@@ -285,7 +285,7 @@ export const updateCalendarFeed = defineOp({
   name: "update_calendar_feed",
   area: "calendar",
   mcp: false,
-  input: z.object({ id, ...calendar.feedInput.pick({ name: true, url: true }).partial().shape }),
+  input: z.object({ id, ...patchOf(calendar.feedInput.pick({ name: true, url: true })).shape }),
   rest: { method: "PATCH", path: "/calendar/feeds/:id" },
   run: ({ db, actor }, { id, ...patch }) => calendar.updateFeed(db, actor, id, patch),
 });

@@ -8,7 +8,7 @@ import { auditFilterOptions, listServerAudit, serverActivity } from "../services
 import { auditList, auditListInput, recentChanges, recentChangesInput, undoAudit } from "../services/undo.ts";
 import { createBackup, restoreBackup } from "../services/backup.ts";
 import { portfolioExport } from "../services/portfolio-export.ts";
-import { defineOp, id, zipDownload } from "./define.ts";
+import { defineOp, id, patchOf, zipDownload } from "./define.ts";
 
 // ---- history ----
 
@@ -140,7 +140,7 @@ export const updateMember = defineOp({
   area: "people",
   mcp: false,
   browserOnly: true,
-  input: z.object({ id, ...portfolios.roleInput.partial().shape, ...portfolios.loginUpdateInput.shape }),
+  input: z.object({ id, ...patchOf(portfolios.roleInput).shape, ...portfolios.loginUpdateInput.shape }),
   rest: {
     method: "PATCH",
     path: "/users/:id",

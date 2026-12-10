@@ -10,6 +10,7 @@ const { seedDefaults } = await import("./seed.ts");
 const { TEST_CATEGORIES } = await import("./test-categories.ts");
 const { users } = await import("./db/schema.ts");
 const ledger = await import("./services/ledger.ts");
+const cats = await import("./services/categories.ts");
 const { trackSeries } = await import("./services/recurring.ts");
 const { AppError } = await import("./context.ts");
 
@@ -24,7 +25,7 @@ function setup() {
 }
 
 const catId = (db: ReturnType<typeof setup>["db"], name: string) =>
-  ledger.listCategories(db).find((c) => c.name === name)!.id;
+  cats.listCategories(db).find((c) => c.name === name)!.id;
 
 describe("bulk update", () => {
   it("returns what each entry was, and Undo through `changes` puts it all back", () => {
