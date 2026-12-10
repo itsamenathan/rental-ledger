@@ -21,6 +21,7 @@ import { POSSIBLE_DUPLICATE_DAYS } from "./duplicate-window.ts";
 import { notFeeImport } from "./fee-sources.ts";
 import * as ledger from "./ledger.ts";
 import type { Audits } from "./reversal.ts";
+import { withSpan } from "../telemetry.ts";
 
 // ======================= mapping =======================
 
@@ -740,7 +741,7 @@ export function previewImport(db: DB, raw: unknown) {
   for (const r of rows)
     if (r.date == null && r.amount == null) r.errors = ["Not a transaction: no date or amount on this line"];
 
-  findMatches(db, rows, input.window_days);
+  withSpan("import.match", { "app.rows": rows.length }, () => findMatches(db, rows, input.window_days));
   const count = (s: PreviewRow["status"]) => rows.filter((r) => r.status === s).length;
   const counts = (r: PreviewRow) => r.status !== "error" && r.status !== "skipped";
   return {

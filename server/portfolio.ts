@@ -32,6 +32,11 @@ export function inPortfolio<T>(portfolioId: number, fn: () => T): T {
   return store.run({ portfolioId }, fn);
 }
 
+/** The request's portfolio, or null outside a request or in one without a portfolio (for traces; never falls back). */
+export function requestPortfolioId(): number | null {
+  return store.getStore()?.portfolioId ?? null;
+}
+
 /** The current portfolio. Throws 403 in a request without one, and 400 outside requests when several exist. */
 export function currentPortfolioId(db: DB): number {
   const scope = store.getStore();

@@ -4,10 +4,11 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { z } from "zod";
 import { getDb } from "../db.ts";
 import { AppError, type Actor } from "../context.ts";
-import { withSpan } from "../telemetry.ts";
 import { operations } from "../operations/index.ts";
-import { execute, mcpInputSchema } from "../operations/run.ts";
+import { execute, mcpInputSchema, traced } from "../operations/run.ts";
 import type { Env } from "./middleware.ts";
+import { trace } from "@opentelemetry/api";
+import { recordSpanError } from "../telemetry.ts";
 
 export const INSTRUCTIONS = `
 Rental property bookkeeping. Data model:
@@ -85,6 +86,7 @@ const wrap =
     try {
       return ok(await fn(args));
     } catch (e) {
+      recordSpanError(e); // the tool's `op` span, opened by the route
       return fail(e);
     }
   };
@@ -106,12 +108,7 @@ export function buildMcpServer(actor: Actor) {
             ? { destructiveHint: true }
             : undefined,
       },
-      // A span per tool call (name, caller) so agent activity shows up in traces.
-      wrap((args: unknown) =>
-        withSpan(`mcp.tool ${op.name}`, { "mcp.tool.name": op.name, "enduser.id": String(actor.user.id) }, async () =>
-          view(await execute(op, { db, actor }, args)),
-        ),
-      ),
+      wrap(async (args: unknown) => view(await execute(op, { db, actor }, args))),
     );
   }
   return server;
@@ -131,5 +128,35 @@ mcpRoutes.all("/", async (c) => {
     enableJsonResponse: true,
   });
   await server.connect(transport);
-  return transport.handleRequest(c.req.raw);
+  // A tool call gets its operation's span here rather than in the tool's callback: the SDK refuses input that doesn't
+  // match the tool's schema before calling it, and that refusal belongs in the trace too.
+  const op = await calledOperation(c.req.raw);
+  if (!op) return transport.handleRequest(c.req.raw);
+  return traced(op, async () => {
+    const res = await transport.handleRequest(c.req.raw);
+    const why = await toolError(res);
+    if (why) trace.getActiveSpan()?.setAttribute("app.error", why.slice(0, 1000));
+    return res;
+  });
 });
+
+/** The operation a JSON-RPC `tools/call` names, if the request is one (a batch or another method isn't). */
+async function calledOperation(req: Request) {
+  try {
+    const msg = (await req.clone().json()) as { method?: unknown; params?: { name?: unknown } };
+    if (msg?.method !== "tools/call") return undefined;
+    return operations.find((o) => o.mcp !== false && o.name === msg.params?.name);
+  } catch {
+    return undefined;
+  }
+}
+
+/** A tool result's error text (the SDK's input refusal or the tool's own), else null. */
+async function toolError(res: Response) {
+  try {
+    const body = (await res.clone().json()) as { result?: { isError?: boolean; content?: { text?: string }[] } };
+    return body.result?.isError ? (body.result.content?.[0]?.text ?? "error") : null;
+  } catch {
+    return null;
+  }
+}

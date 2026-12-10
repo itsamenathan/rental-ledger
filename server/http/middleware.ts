@@ -4,7 +4,7 @@ import { getConnInfo } from "@hono/node-server/conninfo";
 import { z } from "zod";
 import { config } from "../config.ts";
 import { getDb } from "../db.ts";
-import { log } from "../telemetry.ts";
+import { log, setRequestAttributes } from "../telemetry.ts";
 import { AppError, type Actor, type Role, type Via } from "../context.ts";
 import { inRequest } from "../portfolio.ts";
 import { keyRole, portfolioForUser, recordInstanceAdminView } from "../services/portfolios.ts";
@@ -72,6 +72,7 @@ export function resolveActor(via: Via = "api"): MiddlewareHandler<Env> {
     c.set("actor", actor);
     c.set("portfolio", portfolio && { slug: portfolio.slug, role: portfolio.role, viewing: portfolio.viewing });
     c.set("portfolioWhy", why);
+    if (portfolio) setRequestAttributes({ "app.portfolio.id": portfolio.id, "app.portfolio.slug": portfolio.slug });
     // Everything after sign-in runs in the caller's portfolio (server/portfolio.ts); none = no portfolio to see.
     await inRequest(portfolio?.id ?? null, () => next(), why);
   };

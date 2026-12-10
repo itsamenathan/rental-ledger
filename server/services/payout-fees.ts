@@ -28,6 +28,7 @@ import { setSubcategoryReceiptRule } from "./categories.ts";
 import * as ledger from "./ledger.ts";
 import { FEE_SOURCES, notFeeImport, type FeeSource } from "./fee-sources.ts";
 import type { Audits } from "./reversal.ts";
+import { withSpan } from "../telemetry.ts";
 
 export const DEFAULT_FEE_CATEGORY = "Commissions";
 /** How far a deposit may be dated from its payout (hand-entered dates can be weeks off). */
@@ -89,9 +90,17 @@ const externalIds = (source: FeeSource, payoutId: string) => ({
 
 /**
  * Sets each payout's status: imported (live fee rows exist), ready (a deposit matched) or unmatched with a note.
- * `payouts` come in "unmatched"; ones already "pending" are left alone.
+ * `payouts` come in "unmatched"; ones already "pending" are left alone. Span `import.match_payouts`.
  */
 export function matchPayouts(db: DB, provider: FeeProvider, propertyId: number, payouts: FeePayout[]) {
+  return withSpan(
+    "import.match_payouts",
+    { "app.import.source": provider.source, "app.property.id": propertyId, "app.rows": payouts.length },
+    () => matchEach(db, provider, propertyId, payouts),
+  );
+}
+
+function matchEach(db: DB, provider: FeeProvider, propertyId: number, payouts: FeePayout[]) {
   const portfolio = currentPortfolioId(db);
   const withId = payouts.filter((p) => p.payout_id != null && p.status === "unmatched");
 

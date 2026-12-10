@@ -7,6 +7,7 @@ import { availableYears } from "./reports.ts";
 import { RECEIPT_MIN_DOLLARS } from "./receipts.ts";
 import { currentPortfolio } from "./portfolios.ts";
 import { todoSummary } from "./todo.ts";
+import { withSpan } from "../telemetry.ts";
 
 export const overviewInput = z.object({
   include_archived: z.boolean().default(true).describe("Include archived categories (Settings lists them)"),
@@ -35,7 +36,7 @@ export function overview(db: DB, actor: Actor, input: z.output<typeof overviewIn
               occupancy_items: _o,
               possible_duplicate_groups: _d,
               ...counts
-            } = todoSummary(db, { propertyId: p.id });
+            } = withSpan("overview.todo", { "app.property.id": p.id }, () => todoSummary(db, { propertyId: p.id }));
             return { property_id: p.id, property: p.name, ...counts };
           })
       : undefined,

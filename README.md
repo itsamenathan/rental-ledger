@@ -193,17 +193,22 @@ request writes one line (method, route, status, duration, user id), and every re
 
 OpenTelemetry is off until you point it at a collector (OTLP over HTTP):
 
-| Variable                      | Effect                                                 |
-| ----------------------------- | ------------------------------------------------------ |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | e.g. `http://otel-collector:4318`. Turns on traces.    |
-| `OTEL_EXPORTER_OTLP_HEADERS`  | e.g. `Authorization=Bearer …`                          |
-| `OTEL_SERVICE_NAME`           | default `rental-ledger`                                |
-| `OTEL_LOGS_EXPORTER=otlp`     | also send logs to the collector (stdout keeps working) |
-| `OTEL_TRACES_EXPORTER=none`   | keep logs but turn traces off                          |
+| Variable                       | Effect                                                                     |
+| ------------------------------ | -------------------------------------------------------------------------- |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`  | e.g. `http://otel-collector:4318`. Turns on traces.                        |
+| `OTEL_EXPORTER_OTLP_HEADERS`   | e.g. `Authorization=Bearer …`                                              |
+| `OTEL_SERVICE_NAME`            | default `rental-ledger`                                                    |
+| `OTEL_LOGS_EXPORTER=otlp`      | also send logs to the collector (stdout keeps working)                     |
+| `OTEL_TRACES_EXPORTER=none`    | keep logs but turn traces off                                              |
+| `OTEL_TRACES_EXPORTER=console` | print spans to stdout instead (no collector needed)                        |
+| `TRACE_SQL_SLOW_MS`            | default `5`: SQL slower than this gets its own span; `0` = every statement |
 
-Traces: one span per API/MCP request (named by route, e.g. `GET /api/transactions/:id`), child spans for each SQL
-statement and MCP tool call, and incoming W3C `traceparent` headers are honoured. Log lines inside a request carry
-`trace_id`/`span_id`. Spans carry user ids, not emails, amounts or request bodies; SQL is recorded without values.
+Traces: one span per API/MCP request (named by route, e.g. `GET /api/transactions/:id`), under it one span per
+operation (`op search_transactions`), and under that the parts of operations that do several things (To do's checks,
+each month of manager paperwork). Each span counts the SQL that ran inside it; only slow statements get their own
+span. Incoming W3C `traceparent` headers are honoured, every response names its trace in a `traceresponse` header, and
+log lines inside a request carry `trace_id`/`span_id`. Spans carry ids, the portfolio's slug and the property's name,
+never emails, amounts or request bodies; SQL is recorded without values. See `docs/observability.md`.
 
 ## AI agents
 

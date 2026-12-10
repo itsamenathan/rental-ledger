@@ -1,7 +1,12 @@
 /** What both adapters share: the schema each operation validates with, and running it. */
 import { z } from "zod";
 import type { DB } from "../db.ts";
+import { eq } from "drizzle-orm";
+import { trace, type Span } from "@opentelemetry/api";
+import { properties } from "../db/schema.ts";
+import { requestPortfolioId } from "../portfolio.ts";
 import { resolvePropertyId, resolvePropertyScope } from "../services/ledger.ts";
+import { setRequestAttributes, withSpan } from "../telemetry.ts";
 import { ref, type OpContext, type Operation } from "./define.ts";
 
 const one = ref
@@ -83,10 +88,46 @@ export function resolveInput(op: Operation, db: DB, raw: unknown): Record<string
   return input;
 }
 
+/**
+ * Run an adapter's handling of one operation (reading the request, `execute`, the answer) inside its span:
+ * `op <name>`, with the operation and the request's portfolio, so REST and MCP traces read the same. The request's
+ * span gets `app.operation` too, for searching (`POST /mcp` says nothing on its own).
+ */
+export function traced<T>(op: Operation, fn: () => T): T {
+  const pid = requestPortfolioId();
+  setRequestAttributes({ "app.operation": op.name });
+  return withSpan(
+    `op ${op.name}`,
+    { "app.operation": op.name, "app.readonly": !!op.readOnly, ...(pid != null ? { "app.portfolio.id": pid } : {}) },
+    fn,
+  );
+}
+
+/** How many things an answer holds, for `app.result.count`: a list's length, or the first list among its fields. */
+function resultCount(result: unknown): number | undefined {
+  if (Array.isArray(result)) return result.length;
+  if (result && typeof result === "object")
+    for (const v of Object.values(result)) if (Array.isArray(v)) return v.length;
+  return undefined;
+}
+
+/** The property an operation resolved, on its span: its id and name, or "all". */
+function traceProperty(db: DB, span: Span, propertyId: unknown) {
+  if (!span.isRecording()) return;
+  if (typeof propertyId !== "number") return void span.setAttribute("app.property.id", "all");
+  const row = db.select({ name: properties.name }).from(properties).where(eq(properties.id, propertyId)).get();
+  span.setAttributes({ "app.property.id": propertyId, ...(row ? { "app.property.name": row.name } : {}) });
+}
+
 /** Validate raw input, resolve its property, and run the operation. A write that returns nothing answers {ok: true}. */
 export async function execute(op: Operation, ctx: OpContext, raw: unknown) {
   const input = resolveInput(op, ctx.db, raw);
-  return (await (op.run as (ctx: OpContext, input: unknown) => unknown)(ctx, input)) ?? { ok: true };
+  const span = trace.getActiveSpan();
+  if (span && op.property) traceProperty(ctx.db, span, input.property_id);
+  const result = (await (op.run as (ctx: OpContext, input: unknown) => unknown)(ctx, input)) ?? { ok: true };
+  const count = resultCount(result);
+  if (span && count !== undefined) span.setAttribute("app.result.count", count);
+  return result;
 }
 
 type JsonSchema = {
