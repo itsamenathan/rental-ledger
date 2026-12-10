@@ -1,23 +1,30 @@
 /**
- * Category and subcategory housekeeping: saved subcategories, renaming/merging, removing, and deleting a category
- * by moving its transactions elsewhere. Subcategories live as text on transactions (the Grist layout); the
- * subcategories table only remembers names so they can be offered before first use.
+ * Categories, their subcategories and the category tree: creating and editing categories, saved subcategories,
+ * renaming/merging, removing, and deleting a category by moving its transactions elsewhere. Subcategories live as
+ * text on transactions (the Grist layout); the subcategories table only remembers names so they can be offered before
+ * first use.
  */
-import { and, count, eq, inArray, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { categories, subcategories, transactions } from "../db/schema.ts";
-import { audit, badRequest, cents, dollars, requireAdminWrite, requireWrite, type Actor } from "../context.ts";
 import {
-  categoriesInPortfolio,
-  deleteCategory,
-  getCategory,
-  listCategories,
-  resolveCategory,
-  txInPortfolio,
-} from "./ledger.ts";
-import { RECEIPT_POLICIES, type ReceiptPolicy } from "./receipts.ts";
-import type { Audits } from "./reversal.ts";
+  audit,
+  badRequest,
+  cents,
+  diff,
+  dollars,
+  notFound,
+  requireAdminWrite,
+  requireWrite,
+  type Actor,
+} from "../context.ts";
+import { currentPortfolioId } from "../portfolio.ts";
+import { allocation, byName, money } from "./fields.ts";
+import { txInPortfolio } from "./ledger.ts";
+import { parsePatch } from "./patch.ts";
+import { defaultReceiptPolicy, RECEIPT_POLICIES, type ReceiptPolicy } from "./receipts.ts";
+import { putBack, type Audits } from "./reversal.ts";
 
 const t = transactions;
 const ref = z.union([z.number().int(), z.string().min(1)]);
@@ -97,7 +104,171 @@ function touch(actor: Actor) {
   return { updatedAt: sql`strftime('%Y-%m-%dT%H:%M:%fZ','now')`, updatedBy: actor.user.id };
 }
 
+// ---------- categories ----------
+
+export const categoryInput = z.object({
+  name: z.string().trim().min(1).max(60),
+  kind: z.enum(["income", "expense"]),
+  default_allocation: allocation.default(null),
+  description: z.string().max(1000).default(""),
+  sort_order: z.number().int().default(0),
+  archived: z.boolean().default(false),
+  // No zod defaults on these two: createCategory picks the default.
+  receipt_policy: z
+    .enum(RECEIPT_POLICIES)
+    .optional()
+    .describe("When to ask for a receipt: always (any amount), threshold (default) or never"),
+  receipt_min: money
+    .positive()
+    .nullable()
+    .optional()
+    .describe("Dollar threshold for receipt_policy 'threshold'; null = the app default ($75)"),
+});
+
+export interface Category {
+  id: number;
+  name: string;
+  kind: "income" | "expense";
+  default_allocation: "direct" | "indirect" | null;
+  description: string;
+  sort_order: number;
+  archived: boolean;
+  receipt_policy: ReceiptPolicy;
+  /** dollars; null = the app default */
+  receipt_min: number | null;
+}
+
+const categoryCols = {
+  id: categories.id,
+  name: categories.name,
+  kind: categories.kind,
+  default_allocation: categories.defaultAllocation,
+  description: categories.description,
+  sort_order: categories.sortOrder,
+  archived: categories.archived,
+  receipt_policy: categories.receiptPolicy,
+  receipt_min: sql<number | null>`${categories.receiptMinCents} / 100.0`,
+};
+
+const categoryValues = (c: Partial<z.infer<typeof categoryInput>>) => ({
+  name: c.name,
+  kind: c.kind,
+  defaultAllocation: c.default_allocation,
+  description: c.description,
+  sortOrder: c.sort_order,
+  archived: c.archived,
+  receiptPolicy: c.receipt_policy,
+  receiptMinCents: c.receipt_min === undefined ? undefined : c.receipt_min == null ? null : cents(c.receipt_min),
+});
+
+/** Categories of the current portfolio. */
+export const categoriesInPortfolio = (db: DB) => eq(categories.portfolioId, currentPortfolioId(db));
+
+export function listCategories(db: DB, includeArchived = true): Category[] {
+  return db
+    .select(categoryCols)
+    .from(categories)
+    .where(and(categoriesInPortfolio(db), includeArchived ? undefined : eq(categories.archived, false)))
+    .orderBy(desc(categories.kind), categories.sortOrder, categories.name)
+    .all();
+}
+
+export function getCategory(db: DB, id: number): Category {
+  const r = db
+    .select(categoryCols)
+    .from(categories)
+    .where(and(eq(categories.id, id), categoriesInPortfolio(db)))
+    .get();
+  if (!r) throw notFound("Category");
+  return r;
+}
+
+export function createCategory(db: DB, actor: Actor | null, raw: unknown) {
+  if (actor) requireWrite(actor);
+  const c = categoryInput.parse(raw);
+  if (
+    db
+      .select({ id: categories.id })
+      .from(categories)
+      .where(and(byName(categories.name, c.name), categoriesInPortfolio(db)))
+      .get()
+  )
+    throw badRequest("Category already exists");
+  const { id } = db
+    .insert(categories)
+    .values({
+      ...categoryValues(c),
+      portfolioId: currentPortfolioId(db),
+      name: c.name,
+      kind: c.kind,
+      receiptPolicy: c.receipt_policy ?? defaultReceiptPolicy(c.name),
+    })
+    .returning({ id: categories.id })
+    .get();
+  audit(db, actor, "create", "category", id, c);
+  return getCategory(db, id);
+}
+
+function usageCount(db: DB, categoryId: number, includeDeleted: boolean) {
+  return db
+    .select({ n: count() })
+    .from(transactions)
+    .where(and(eq(transactions.categoryId, categoryId), includeDeleted ? undefined : isNull(transactions.deletedAt)))
+    .get()!.n;
+}
+
+export function updateCategory(db: DB, actor: Actor, id: number, raw: unknown) {
+  requireWrite(actor);
+  const before = getCategory(db, id);
+  const c = parsePatch(categoryInput, raw);
+  if (c.kind && c.kind !== before.kind && usageCount(db, id, false)) {
+    throw badRequest("Cannot change income/expense kind of a category that has transactions");
+  }
+  if (Object.keys(c).length) db.update(categories).set(categoryValues(c)).where(eq(categories.id, id)).run();
+  const after = getCategory(db, id);
+  audit(db, actor, "update", "category", id, diff(before as never, after as never));
+  return after;
+}
+
+export function deleteCategory(db: DB, actor: Actor, id: number) {
+  requireAdminWrite(actor);
+  const before = getCategory(db, id);
+  if (usageCount(db, id, true)) throw badRequest("Category has transactions; archive it instead");
+  db.delete(categories).where(eq(categories.id, id)).run();
+  audit(db, actor, "delete", "category", id, before);
+}
+
+export function resolveCategory(db: DB, ref: number | string): Category {
+  const row = db
+    .select(categoryCols)
+    .from(categories)
+    .where(
+      and(
+        typeof ref === "number" || /^\d+$/.test(ref) ? eq(categories.id, Number(ref)) : byName(categories.name, ref),
+        categoriesInPortfolio(db),
+      ),
+    )
+    .get();
+  if (!row) {
+    const names = listCategories(db, false)
+      .map((c) => c.name)
+      .join(", ");
+    throw badRequest(`Unknown category "${ref}". Valid categories: ${names}`);
+  }
+  return row;
+}
+
 // ---------- subcategories ----------
+
+/** Saved subcategory names with their category's name, for quick entry's suggestions. */
+export function savedSubcategories(db: DB) {
+  return db
+    .select({ category: categories.name, subcategory: subcategories.name })
+    .from(subcategories)
+    .innerJoin(categories, eq(categories.id, subcategories.categoryId))
+    .where(categoriesInPortfolio(db))
+    .all();
+}
 
 export const addSubcategoryInput = z.object({ category: ref, name: subName });
 
@@ -229,7 +400,7 @@ export function setSubcategoryReceiptRule(db: DB, actor: Actor, raw: unknown) {
   });
 }
 
-// ---------- categories ----------
+// ---------- deleting and merging ----------
 
 export const deleteCategoryInput = z.object({
   move_to: ref.optional().describe("Category to move this category's transactions (and subcategories) to"),
@@ -300,6 +471,17 @@ export function categoriesWithUse(db: DB, includeArchived: boolean) {
 
 // ---------- undo (reversal.ts) ----------
 
+export const RESTORABLE_CATEGORY_FIELDS = [
+  "name",
+  "kind",
+  "default_allocation",
+  "description",
+  "sort_order",
+  "archived",
+  "receipt_policy",
+  "receipt_min",
+] as const satisfies readonly (keyof z.output<typeof categoryInput>)[];
+
 /** Put a renamed or removed subcategory's name back on the entries it was on, and save it again. */
 function restoreSubcategory(db: DB, actor: Actor, categoryId: number, name: string, ids: number[]) {
   requireWrite(actor);
@@ -321,7 +503,17 @@ function restoreOldName(categoryId: number | null, name: unknown, ids: unknown) 
   };
 }
 
-export const subcategoryAudits = {
+export const categoryAudits = {
+  "category:create": ({ entityId: id }) =>
+    id ? { describe: "Delete the category (only if unused)", run: (db, a) => deleteCategory(db, a, id) } : null,
+  "category:update": ({ entityId: id, changes }) =>
+    id
+      ? putBack(changes, RESTORABLE_CATEGORY_FIELDS, "on the category", (db, a, patch) =>
+          updateCategory(db, a, id, patch),
+        )
+      : null,
+  "category:delete": null,
+
   "subcategory:create": ({ entityId: id, changes: { name } }) =>
     id && typeof name === "string"
       ? {

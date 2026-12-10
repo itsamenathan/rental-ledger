@@ -192,8 +192,10 @@ const HELP_SECTIONS: Section[] = [
         <p>
           Stripe takes a refund out of a payout, which makes that deposit smaller, or out of your bank account. The
           import matches the smaller deposit and says so on the payout; that deposit already counts the refund, so don't
-          enter it again. A refund it can't account for is listed above the payouts until there's a negative Rental
-          Income entry for it, which you only need when the money left your bank on its own. Disputes are only listed.
+          enter it again. A payout refunded in full before it was paid out shows as Refunded; no deposit is coming, so
+          don't add one. A refund it can't account for is listed under Refunds to check until there's a negative Rental
+          Income entry for it, which you only need when the money left your bank on its own. The same list shows an
+          entry that counts a refund twice. Disputes are only listed.
         </p>
       </>
     ),

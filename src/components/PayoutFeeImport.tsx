@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { api } from "../api.ts";
-import { fmtDate, money } from "../format.ts";
+import { fmtDate, money, monthShort } from "../format.ts";
 import type { FeeExport } from "../fee-exports.ts";
 import { useProperty, useScopedPath, useSession, useToast } from "../hooks.ts";
+import TodoRow from "./TodoRow.tsx";
 
 // Mirrors server/services/payout-fees.ts (FeePayout) and the Stripe / Airbnb previews built on it.
 
 interface Payout {
   payout_id: string | null;
-  status: "ready" | "imported" | "unmatched" | "pending";
+  status: "ready" | "imported" | "unmatched" | "pending" | "refunded";
   date: string;
   gross: number;
   fees: number;
@@ -20,7 +21,20 @@ interface Payout {
   notes: string[];
 }
 
+// Mirrors server/services/stripe-import.ts (RefundNotice).
+interface Refund {
+  kind: "check" | "counted_twice" | "never_paid";
+  amount: number;
+  refunded_date: string | null;
+  charge_date: string;
+  guest: string;
+  reservation_id: string;
+  entry: { date: string; amount: number } | null;
+}
+
 interface Preview {
+  /** Stripe only */
+  refunds?: Refund[];
   payouts: Payout[];
   years: { year: number; gross: number; fees: number; net: number; imported_fees: number; ready_fees: number }[];
   summary: { payouts: number; ready: number; imported: number; unmatched: number };
@@ -67,9 +81,60 @@ const STATUS: Record<Payout["status"], [string, string]> = {
   imported: ["Added", "badge ok"],
   unmatched: ["No deposit found", "badge warn"],
   pending: ["Not in the bank yet", "badge muted"],
+  refunded: ["Refunded", "badge muted"],
 };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** Refunds the ledger needs a look at: what to do once at the top, then a row each. */
+function RefundsCard({ refunds }: { refunds: Refund[] }) {
+  const scoped = useScopedPath();
+  if (!refunds.length) return null;
+  return (
+    <section className="card">
+      <h2>
+        Refunds to check <span className="nav-count inline">{refunds.length}</span>
+      </h2>
+      {refunds.some((r) => r.kind === "check") && (
+        <p className="muted small">
+          Look in your bank around each refund date. If the money left on its own and isn't in the ledger, add it as
+          negative Rental Income. Otherwise do nothing.
+        </p>
+      )}
+      <ul className="todo-list">
+        {refunds.map((r, i) => (
+          <TodoRow
+            key={i}
+            title={r.guest || "Guest"}
+            when={r.refunded_date ? `refunded ${fmtDate(r.refunded_date)}` : "refunded"}
+            amount={-r.amount}
+            note={
+              r.entry ? (
+                <>
+                  {r.kind === "counted_twice"
+                    ? "A smaller deposit already counts this."
+                    : "This money never reached your bank."}{" "}
+                  Delete the {money(r.entry.amount)} entry on {fmtDate(r.entry.date)} if it's for this refund.
+                </>
+              ) : (
+                <span className="muted small">
+                  Charged {fmtDate(r.charge_date)}
+                  {r.reservation_id && ` · reservation ${r.reservation_id}`}
+                </span>
+              )
+            }
+          >
+            {r.entry && (
+              <Link className="btn small" to={scoped(`/months/${r.entry.date.slice(0, 7)}`)}>
+                Open {monthShort(r.entry.date.slice(0, 7))}
+              </Link>
+            )}
+          </TodoRow>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 export default function PayoutFeeImport({
   kind,
@@ -237,6 +302,8 @@ export default function PayoutFeeImport({
           </div>
         )}
       </section>
+
+      <RefundsCard refunds={preview.refunds ?? []} />
 
       <section className="card">
         <table className="data-table">

@@ -1,7 +1,8 @@
 import { count, eq } from "drizzle-orm";
 import type { DB } from "./db.ts";
 import { categories, portfolios, properties } from "./db/schema.ts";
-import { createCategory, createProperty } from "./services/ledger.ts";
+import { createCategory } from "./services/categories.ts";
+import { createProperty } from "./services/properties.ts";
 import { currentPortfolioId, inPortfolio } from "./portfolio.ts";
 
 type NewCategory = {

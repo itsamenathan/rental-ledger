@@ -10,6 +10,8 @@ const { seedDefaults } = await import("./seed.ts");
 const { TEST_CATEGORIES } = await import("./test-categories.ts");
 const { users } = await import("./db/schema.ts");
 const ledger = await import("./services/ledger.ts");
+const props = await import("./services/properties.ts");
+const cats = await import("./services/categories.ts");
 const { recurring, monthChecklist, dismiss, trackSeries, updateSeries, deleteSeries, backfillRecurringSeries } =
   await import("./services/recurring.ts");
 const { recurringDismissals } = await import("./db/schema.ts");
@@ -226,7 +228,7 @@ describe("recurring bills", () => {
       ledger.updateTransaction(db, actor, e.id, { category: "Cleaning" });
       expect(ledger.getTransaction(db, e.id).recurring_id).toBeNull();
       // naming a bill that isn't the property's is refused
-      const other = ledger.createProperty(db, null, { name: "Second Place" });
+      const other = props.createProperty(db, null, { name: "Second Place" });
       expect(() =>
         ledger.createTransaction(db, actor, {
           date: "2026-11-02",
@@ -348,8 +350,8 @@ describe("converting detected bills to stored ones", () => {
     add("2026-11-01", -69.95, "Utilities", { subcategory: "Internet", vendor: "Trail Blazer" });
     add("2026-11-05", -2700, "Mortgage", { vendor: "Penny Mac" });
     // an older stored bill's notes, by the old text key
-    const prop = ledger.listProperties(db)[0]!.id;
-    const cat = (n: string) => ledger.resolveCategory(db, n).id;
+    const prop = props.listProperties(db)[0]!.id;
+    const cat = (n: string) => cats.resolveCategory(db, n).id;
     const legacy = db.$client.prepare(
       "INSERT INTO recurring_dismissals (portfolio_id, series_key, month) VALUES (1, ?, ?)",
     );

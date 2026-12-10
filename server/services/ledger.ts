@@ -21,421 +21,18 @@ import { alias } from "drizzle-orm/sqlite-core";
 import type { AnyColumn } from "drizzle-orm";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
-import { RESERVED_PROPERTY_SLUGS, slugProblem, uniqueSlug } from "../slugs.ts";
-import { PROPERTY_TYPES } from "../worksheet.ts";
-import {
-  attachments,
-  auditLog,
-  categories,
-  properties,
-  subcategories as subcategoriesTable,
-  transactions,
-  users,
-} from "../db/schema.ts";
+import { attachments, auditLog, categories, properties, transactions, users } from "../db/schema.ts";
 import { POSSIBLE_DUPLICATE_DAYS } from "./duplicate-window.ts";
 import { isFeeSource, notFeeImport } from "./fee-sources.ts";
-import {
-  AppError,
-  audit,
-  badRequest,
-  cents,
-  diff,
-  notFound,
-  requireAdminWrite,
-  requireWrite,
-  type Actor,
-} from "../context.ts";
-import {
-  defaultReceiptPolicy,
-  missingReceiptIds,
-  needsReceipt,
-  RECEIPT_POLICIES,
-  type ReceiptPolicy,
-} from "./receipts.ts";
+import { AppError, audit, badRequest, cents, diff, notFound, requireWrite, type Actor } from "../context.ts";
+import { missingReceiptIds, needsReceipt } from "./receipts.ts";
 import { currentPortfolioId, ownPropertyId } from "../portfolio.ts";
 import { claimUploads, uploadIds } from "./uploads.ts";
 import { assertSeriesFits, autoLinkEntry } from "./recurring.ts";
 import { putBack, type Audits } from "./reversal.ts";
-
-// ======================= shared schema bits =======================
-
-const isoDate = z
-  .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD")
-  .refine((s) => !Number.isNaN(Date.parse(s + "T00:00:00Z")), "Invalid date");
-const money = z
-  .number()
-  .finite()
-  .refine((n) => Math.abs(n) < 1e9, "Amount too large");
-const allocation = z.enum(["direct", "indirect"]).nullable();
-
-/**
- * Parse a PATCH body. zod 4 still fills in `.default()` values inside `.partial()`, which would reset every field
- * that wasn't sent (e.g. a receipt-rule change clearing a category's default allocation), so keep only sent keys.
- */
-function parsePatch<T extends z.ZodObject>(schema: T, raw: unknown): Partial<z.output<T>> {
-  const parsed = schema.partial().parse(raw) as Record<string, unknown>;
-  const sent = raw && typeof raw === "object" ? raw : {};
-  return Object.fromEntries(Object.entries(parsed).filter(([k]) => k in sent)) as Partial<z.output<T>>;
-}
-
-// ======================= properties =======================
-
-/**
- * What the tax worksheet asks about a property beyond its name and street address. All optional; stored
- * together in `properties.worksheet_details`, sent and returned as plain property fields.
- */
-const worksheetDetails = {
-  city: z.string().trim().max(100).default(""),
-  state: z.string().trim().max(50).default(""),
-  zip: z.string().trim().max(20).default(""),
-  property_type: z
-    .number()
-    .int()
-    .refine((n) => n in PROPERTY_TYPES, "Unknown property type")
-    .nullable()
-    .default(null)
-    .describe(
-      `Tax worksheet property type: ${Object.entries(PROPERTY_TYPES)
-        .map(([k, v]) => `${k}=${v}`)
-        .join(", ")}`,
-    ),
-};
-const detailsSchema = z.object(worksheetDetails);
-type WorksheetDetails = z.output<typeof detailsSchema>;
-const NO_DETAILS = detailsSchema.parse({});
-const DETAIL_KEYS = Object.keys(worksheetDetails) as (keyof WorksheetDetails)[];
-
-export const propertyInput = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1)
-    .max(100)
-    // "all" means every property in API/MCP filters, and a bare number would be read as an id
-    .refine((n) => n.toLowerCase() !== "all" && !/^\d+$/.test(n), 'Pick another name (not "all" or a number)'),
-  /** Web address within the portfolio (/<portfolio>/<slug>/…); made from the name when left out, kept on rename */
-  slug: z.string().trim().toLowerCase().max(64).optional(),
-  address: z.string().trim().max(300).default("").describe("Street address"),
-  ...worksheetDetails,
-  notes: z.string().max(5000).default(""),
-  archived: z.boolean().default(false),
-  state_tax_location_id: z
-    .string()
-    .trim()
-    .max(50)
-    .default("")
-    .describe("The state sales-tax Location ID this property's quarterly return is filed under"),
-});
-
-type PropertyRow = typeof properties.$inferSelect;
-
-const toProperty = (r: PropertyRow) => ({
-  id: r.id,
-  name: r.name,
-  slug: r.slug,
-  address: r.address,
-  ...NO_DETAILS,
-  ...(r.worksheetDetails as Partial<WorksheetDetails>),
-  notes: r.notes,
-  archived: r.archived,
-  state_tax_location_id: r.stateTaxLocationId,
-});
-export type Property = ReturnType<typeof toProperty>;
-
-/** The details to store when any was sent: the stored ones with the sent ones over them, blanks left out. */
-function detailValues(p: Partial<WorksheetDetails>, current: Partial<WorksheetDetails>) {
-  if (!DETAIL_KEYS.some((k) => p[k] !== undefined)) return undefined;
-  return Object.fromEntries(
-    DETAIL_KEYS.map((k) => [k, p[k] !== undefined ? p[k] : current[k]] as const).filter(
-      ([k, v]) => v !== undefined && v !== NO_DETAILS[k],
-    ),
-  );
-}
-
-const propertyValues = (p: Partial<z.infer<typeof propertyInput>>, current: Partial<WorksheetDetails> = {}) => ({
-  worksheetDetails: detailValues(p, current),
-  name: p.name,
-  slug: p.slug,
-  address: p.address,
-  notes: p.notes,
-  archived: p.archived,
-  stateTaxLocationId: p.state_tax_location_id,
-});
-
-const byName = (col: typeof properties.name | typeof categories.name, name: string) =>
-  eq(sql`lower(${col})`, name.trim().toLowerCase());
-
-/** Properties of the current portfolio. */
-const inPortfolio = (db: DB) => eq(properties.portfolioId, currentPortfolioId(db));
-
-const propertyBySlug = (db: DB, slug: string) =>
-  db
-    .select({ id: properties.id })
-    .from(properties)
-    .where(and(eq(properties.slug, slug), inPortfolio(db)))
-    .get();
-
-/** A typed web address for property `id` (null = new): well formed, not a portfolio page, not another property's. */
-function checkPropertySlug(db: DB, id: number | null, slug: string) {
-  const why = slugProblem(slug, RESERVED_PROPERTY_SLUGS);
-  if (why) throw badRequest(why);
-  const other = propertyBySlug(db, slug);
-  if (other && other.id !== id) throw badRequest("Another property already uses that web address");
-}
-
-export function listProperties(db: DB) {
-  return db
-    .select()
-    .from(properties)
-    .where(inPortfolio(db))
-    .orderBy(properties.archived, properties.name)
-    .all()
-    .map(toProperty);
-}
-
-export function getProperty(db: DB, id: number) {
-  const r = db
-    .select()
-    .from(properties)
-    .where(and(eq(properties.id, id), inPortfolio(db)))
-    .get();
-  if (!r) throw notFound("Property");
-  return toProperty(r);
-}
-
-export function createProperty(db: DB, actor: Actor | null, raw: unknown) {
-  if (actor) requireWrite(actor);
-  const p = propertyInput.parse(raw);
-  if (
-    db
-      .select({ id: properties.id })
-      .from(properties)
-      .where(and(byName(properties.name, p.name), inPortfolio(db)))
-      .get()
-  )
-    throw badRequest("A property with that name already exists");
-  if (p.slug != null) checkPropertySlug(db, null, p.slug);
-  const slug = p.slug ?? uniqueSlug(p.name, RESERVED_PROPERTY_SLUGS, (s) => !!propertyBySlug(db, s), "property");
-  const { id } = db
-    .insert(properties)
-    .values({ ...propertyValues(p), name: p.name, slug, portfolioId: currentPortfolioId(db) })
-    .returning({ id: properties.id })
-    .get();
-  audit(db, actor, "create", "property", id, p);
-  return getProperty(db, id);
-}
-
-export function updateProperty(db: DB, actor: Actor, id: number, raw: unknown) {
-  requireWrite(actor);
-  const before = getProperty(db, id);
-  const p = parsePatch(propertyInput, raw);
-  if (p.slug != null) checkPropertySlug(db, id, p.slug);
-  if (Object.keys(p).length) db.update(properties).set(propertyValues(p, before)).where(eq(properties.id, id)).run();
-  const after = getProperty(db, id);
-  audit(db, actor, "update", "property", id, diff(before, after));
-  return after;
-}
-
-/** The word that asks a read for every property added up (`property=all`). */
-export const ALL_PROPERTIES = "all";
-
-const isAll = (ref: unknown) => typeof ref === "string" && ref.trim().toLowerCase() === ALL_PROPERTIES;
-
-/**
- * One property, from a numeric id or a (case-insensitive) name. When none is given and only one active property
- * exists, that one is used; with several, the caller must say which (400). Every write and every per-property read
- * (calendar, occupancy, tax year, manager paperwork, tax report) goes through this.
- */
-export function resolvePropertyId(db: DB, ref: number | string | null | undefined): number {
-  if (ref == null || ref === "") {
-    const rows = db
-      .select({ id: properties.id })
-      .from(properties)
-      .where(and(eq(properties.archived, false), inPortfolio(db)))
-      .orderBy(properties.id)
-      .all();
-    if (rows.length === 1) return rows[0]!.id;
-    if (rows.length === 0) throw badRequest("No properties exist yet; create one first");
-    throw badRequest("Several properties exist; pass property (name or id). See get_overview / GET /api/properties");
-  }
-  if (isAll(ref)) throw badRequest('This works on one property at a time; pass a property name or id, not "all"');
-  const row = db
-    .select({ id: properties.id })
-    .from(properties)
-    .where(
-      and(
-        typeof ref === "number" || /^\d+$/.test(ref) ? eq(properties.id, Number(ref)) : byName(properties.name, ref),
-        inPortfolio(db),
-      ),
-    )
-    .get();
-  if (!row) throw badRequest(`Unknown property: ${ref}`);
-  return row.id;
-}
-
-/**
- * Scope for reads that can add up every property (totals, transaction lists, To do, recurring, files): a property
- * id, or undefined for all of them, which must be asked for with "all". Missing works like resolvePropertyId (the
- * sole active property, else 400), so nothing is summed across properties by accident.
- */
-export function resolvePropertyScope(db: DB, ref: number | string | null | undefined): number | undefined {
-  return isAll(ref) ? undefined : resolvePropertyId(db, ref);
-}
-
-// ======================= categories =======================
-
-export const categoryInput = z.object({
-  name: z.string().trim().min(1).max(60),
-  kind: z.enum(["income", "expense"]),
-  default_allocation: allocation.default(null),
-  description: z.string().max(1000).default(""),
-  sort_order: z.number().int().default(0),
-  archived: z.boolean().default(false),
-  // No zod defaults on these two: createCategory picks the default.
-  receipt_policy: z
-    .enum(RECEIPT_POLICIES)
-    .optional()
-    .describe("When to ask for a receipt: always (any amount), threshold (default) or never"),
-  receipt_min: money
-    .positive()
-    .nullable()
-    .optional()
-    .describe("Dollar threshold for receipt_policy 'threshold'; null = the app default ($75)"),
-});
-
-export interface Category {
-  id: number;
-  name: string;
-  kind: "income" | "expense";
-  default_allocation: "direct" | "indirect" | null;
-  description: string;
-  sort_order: number;
-  archived: boolean;
-  receipt_policy: ReceiptPolicy;
-  /** dollars; null = the app default */
-  receipt_min: number | null;
-}
-
-const categoryCols = {
-  id: categories.id,
-  name: categories.name,
-  kind: categories.kind,
-  default_allocation: categories.defaultAllocation,
-  description: categories.description,
-  sort_order: categories.sortOrder,
-  archived: categories.archived,
-  receipt_policy: categories.receiptPolicy,
-  receipt_min: sql<number | null>`${categories.receiptMinCents} / 100.0`,
-};
-
-const categoryValues = (c: Partial<z.infer<typeof categoryInput>>) => ({
-  name: c.name,
-  kind: c.kind,
-  defaultAllocation: c.default_allocation,
-  description: c.description,
-  sortOrder: c.sort_order,
-  archived: c.archived,
-  receiptPolicy: c.receipt_policy,
-  receiptMinCents: c.receipt_min === undefined ? undefined : c.receipt_min == null ? null : cents(c.receipt_min),
-});
-
-/** Categories of the current portfolio. */
-export const categoriesInPortfolio = (db: DB) => eq(categories.portfolioId, currentPortfolioId(db));
-
-export function listCategories(db: DB, includeArchived = true): Category[] {
-  return db
-    .select(categoryCols)
-    .from(categories)
-    .where(and(categoriesInPortfolio(db), includeArchived ? undefined : eq(categories.archived, false)))
-    .orderBy(desc(categories.kind), categories.sortOrder, categories.name)
-    .all();
-}
-
-export function getCategory(db: DB, id: number): Category {
-  const r = db
-    .select(categoryCols)
-    .from(categories)
-    .where(and(eq(categories.id, id), categoriesInPortfolio(db)))
-    .get();
-  if (!r) throw notFound("Category");
-  return r;
-}
-
-export function createCategory(db: DB, actor: Actor | null, raw: unknown) {
-  if (actor) requireWrite(actor);
-  const c = categoryInput.parse(raw);
-  if (
-    db
-      .select({ id: categories.id })
-      .from(categories)
-      .where(and(byName(categories.name, c.name), categoriesInPortfolio(db)))
-      .get()
-  )
-    throw badRequest("Category already exists");
-  const { id } = db
-    .insert(categories)
-    .values({
-      ...categoryValues(c),
-      portfolioId: currentPortfolioId(db),
-      name: c.name,
-      kind: c.kind,
-      receiptPolicy: c.receipt_policy ?? defaultReceiptPolicy(c.name),
-    })
-    .returning({ id: categories.id })
-    .get();
-  audit(db, actor, "create", "category", id, c);
-  return getCategory(db, id);
-}
-
-function usageCount(db: DB, categoryId: number, includeDeleted: boolean) {
-  return db
-    .select({ n: count() })
-    .from(transactions)
-    .where(and(eq(transactions.categoryId, categoryId), includeDeleted ? undefined : isNull(transactions.deletedAt)))
-    .get()!.n;
-}
-
-export function updateCategory(db: DB, actor: Actor, id: number, raw: unknown) {
-  requireWrite(actor);
-  const before = getCategory(db, id);
-  const c = parsePatch(categoryInput, raw);
-  if (c.kind && c.kind !== before.kind && usageCount(db, id, false)) {
-    throw badRequest("Cannot change income/expense kind of a category that has transactions");
-  }
-  if (Object.keys(c).length) db.update(categories).set(categoryValues(c)).where(eq(categories.id, id)).run();
-  const after = getCategory(db, id);
-  audit(db, actor, "update", "category", id, diff(before as never, after as never));
-  return after;
-}
-
-export function deleteCategory(db: DB, actor: Actor, id: number) {
-  requireAdminWrite(actor);
-  const before = getCategory(db, id);
-  if (usageCount(db, id, true)) throw badRequest("Category has transactions; archive it instead");
-  db.delete(categories).where(eq(categories.id, id)).run();
-  audit(db, actor, "delete", "category", id, before);
-}
-
-export function resolveCategory(db: DB, ref: number | string): Category {
-  const row = db
-    .select(categoryCols)
-    .from(categories)
-    .where(
-      and(
-        typeof ref === "number" || /^\d+$/.test(ref) ? eq(categories.id, Number(ref)) : byName(categories.name, ref),
-        categoriesInPortfolio(db),
-      ),
-    )
-    .get();
-  if (!row) {
-    const names = listCategories(db, false)
-      .map((c) => c.name)
-      .join(", ");
-    throw badRequest(`Unknown category "${ref}". Valid categories: ${names}`);
-  }
-  return row;
-}
+import { getCategory, resolveCategory, savedSubcategories, type Category } from "./categories.ts";
+import { resolvePropertyId } from "./properties.ts";
+import { allocation, isoDate, money } from "./fields.ts";
 
 // ======================= transactions =======================
 
@@ -1435,26 +1032,19 @@ export const bulkUpdateInput = z.union([
   }),
 ]);
 
-/** What a bulk change can touch, as it was before: the app's Undo sends these back through `changes`. */
-const SNAPSHOT_KEYS = [
-  "property_id",
-  "category_id",
-  "subcategory",
-  "vendor",
-  "allocation",
-  "needs_review",
-  "review_note",
-  "possible_depreciation",
-  "depreciation_note",
-  "recurring_id",
-] as const;
-type Snapshot = Pick<Transaction, (typeof SNAPSHOT_KEYS)[number]> & { id: number; expected_updated_at: string };
-
+/** An entry as it was before a bulk change: every field change history can put back, so the app's Undo can too. */
+type Snapshot = Pick<Transaction, (typeof RESTORABLE_ENTRY_FIELDS)[number]> & {
+  id: number;
+  expected_updated_at: string;
+  /** skips the sign check, as change history's undo does: these values were valid before (a refund's included) */
+  refund: true;
+};
 /**
  * The same change to many entries (`ids` + `patch`), or a change per entry (`changes`). All or nothing: when any entry
  * can't take it, nothing is saved and the 400's `details.failures` names each one (`{id, error}`), so the app can say
- * which and offer to leave them out. Returns `before`, each entry's editable fields as they were (with the
- * `updated_at` they now have as `expected_updated_at`, so an Undo after someone else's edit is refused, not lost).
+ * which and offer to leave them out. Returns `before`, each entry's `RESTORABLE_ENTRY_FIELDS` as they were, with
+ * `refund: true` (so a refund goes back past the sign check) and the `updated_at` they now have as `expected_updated_at`
+ * (so an Undo after someone else's edit is refused, not lost).
  */
 export function bulkUpdate(db: DB, actor: Actor, raw: unknown) {
   requireWrite(actor);
@@ -1465,7 +1055,8 @@ export function bulkUpdate(db: DB, actor: Actor, raw: unknown) {
     for (const { id, patch } of changes) assertUnchanged(getTransaction(db, id), patch.expected_updated_at);
     const before = changes.map(({ id }) => {
       const row = getTransaction(db, id);
-      return Object.fromEntries([["id", id], ...SNAPSHOT_KEYS.map((k) => [k, row[k]])]) as Snapshot;
+      const fields = Object.fromEntries(RESTORABLE_ENTRY_FIELDS.map((k) => [k, row[k]]));
+      return { id, ...fields, refund: true } as Snapshot;
     });
     const failures: { id: number; error: string }[] = [];
     for (const { id, patch } of changes) {
@@ -1560,12 +1151,7 @@ export function suggestions(db: DB) {
     .orderBy(desc(count()))
     .all();
   // Saved-but-unused subcategories (Settings → Categories) are offered too, after the used ones.
-  const saved = db
-    .select({ category: categories.name, subcategory: subcategoriesTable.name })
-    .from(subcategoriesTable)
-    .innerJoin(categories, eq(categories.id, subcategoriesTable.categoryId))
-    .where(categoriesInPortfolio(db))
-    .all()
+  const saved = savedSubcategories(db)
     .filter(
       (s) =>
         !subcategories.some(
@@ -1604,33 +1190,6 @@ export const ENTRY_FIELDS_NOT_RESTORED = [
   "expected_updated_at",
 ] as const satisfies readonly (keyof z.output<typeof transactionPatch>)[];
 
-export const RESTORABLE_CATEGORY_FIELDS = [
-  "name",
-  "kind",
-  "default_allocation",
-  "description",
-  "sort_order",
-  "archived",
-  "receipt_policy",
-  "receipt_min",
-] as const satisfies readonly (keyof z.output<typeof categoryInput>)[];
-
-export const RESTORABLE_PROPERTY_FIELDS = [
-  "name",
-  "address",
-  "city",
-  "state",
-  "zip",
-  "property_type",
-  "notes",
-  "archived",
-  "state_tax_location_id",
-] as const satisfies readonly (keyof z.output<typeof propertyInput>)[];
-/** The web address isn't put back (#90). */
-export const PROPERTY_FIELDS_NOT_RESTORED = ["slug"] as const satisfies readonly (keyof z.output<
-  typeof propertyInput
->)[];
-
 export const ledgerAudits = {
   "transaction:create": ({ entityId: id }) =>
     id ? { describe: `Delete transaction #${id}`, run: (db, a) => deleteTransaction(db, a, id) } : null,
@@ -1665,22 +1224,4 @@ export const ledgerAudits = {
       },
     };
   },
-
-  "category:create": ({ entityId: id }) =>
-    id ? { describe: "Delete the category (only if unused)", run: (db, a) => deleteCategory(db, a, id) } : null,
-  "category:update": ({ entityId: id, changes }) =>
-    id
-      ? putBack(changes, RESTORABLE_CATEGORY_FIELDS, "on the category", (db, a, patch) =>
-          updateCategory(db, a, id, patch),
-        )
-      : null,
-  "category:delete": null,
-
-  "property:create": null,
-  "property:update": ({ entityId: id, changes }) =>
-    id
-      ? putBack(changes, RESTORABLE_PROPERTY_FIELDS, "on the property", (db, a, patch) =>
-          updateProperty(db, a, id, patch),
-        )
-      : null,
 } satisfies Audits;

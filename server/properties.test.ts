@@ -9,7 +9,7 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "rental-test-"));
 const { openDb, setDb } = await import("./db.ts");
 const { seedDefaults } = await import("./seed.ts");
 const { createApp } = await import("./app.ts");
-const ledger = await import("./services/ledger.ts");
+const props = await import("./services/properties.ts");
 
 const db = openDb(":memory:");
 setDb(db);
@@ -55,7 +55,7 @@ beforeAll(async () => {
     body: JSON.stringify({ name: "agent", scope: "write" }),
   });
   key = ((await k.json()) as any).key;
-  first = ledger.listProperties(db)[0]!.id;
+  first = props.listProperties(db)[0]!.id;
 });
 
 describe("one property", () => {

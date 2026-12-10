@@ -214,7 +214,8 @@ export const flag = z.preprocess((v) => (v === "false" ? false : v != null && v 
 
 /**
  * A PATCH body's schema: every field optional and without its default, so fields left out stay out (zod 4 fills
- * `.default()` values even inside `.partial()`, which would reset them).
+ * `.default()` values even inside `.partial()`, which would reset them). The service reads the same body with
+ * `parsePatch` (`services/patch.ts`).
  */
 export function patchOf<T extends z.ZodObject>(schema: T) {
   const shape = Object.fromEntries(

@@ -1,7 +1,8 @@
 # Entries and entry lists
 
 - Subcategories are free text on transactions (Grist layout, e.g. Management Fee → Acme PM). The `subcategories`
-  table only remembers names for suggestions; rename/remove/merge go through `server/services/categories.ts`.
+  table only remembers names for suggestions; categories, their subcategories and rename/remove/merge live in
+  `server/services/categories.ts`.
 - Month page (`src/pages/Month.tsx`, `src/components/MonthTransactions.tsx`): the Transactions card's filter chips,
   search, category, date order and List/By category layout live in the URL (`show`, `q`, `cat`, `sort`, `view`;
   `src/month-view.ts`, defaults left out) and are applied in the browser to the month's entries. The search and
@@ -27,8 +28,9 @@
   sticky at the bottom) shows while anything is ticked and acts only on the ticked entries still on screen: Edit…
   (`BulkEdit.tsx`: every field "No change" until set, fields that can't apply to the mix hidden or explained), Mark
   reviewed, Delete. `bulkUpdate` (ledger.ts) is all or nothing, names each entry that can't take the change in
-  `details.failures`, and returns `before` (each entry's editable fields + `expected_updated_at`); Undo sends them back
-  as `{changes: [{id, patch}]}` (`src/bulk-update.ts`).
+  `details.failures`, and returns `before` (each entry's `RESTORABLE_ENTRY_FIELDS`, the same list change history puts
+  back, + `refund: true` so a refund passes the sign check + `expected_updated_at`); Undo sends them back as
+  `{changes: [{id, patch}]}` (`src/bulk-update.ts`), and a payout fee's partner follows as on any edit.
 - Possible duplicates (`GLOSSARY.md`, `possibleDuplicates` in `ledger.ts`): a warning, never a refusal. One rule: live
   entries of the same property with exactly the same signed amount within `POSSIBLE_DUPLICATE_DAYS` (3,
   `server/services/duplicate-window.ts`, shared with the CSV import's default `window_days` and the app), payout fee rows

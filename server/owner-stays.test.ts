@@ -13,7 +13,7 @@ const stays = await import("./services/owner-stays.ts");
 const occCal = await import("./services/occupancy-calendar.ts");
 const rental = await import("./services/rental.ts");
 const reports = await import("./services/reports.ts");
-const ledger = await import("./services/ledger.ts");
+const props = await import("./services/properties.ts");
 const { eq } = await import("drizzle-orm");
 const { todoSummary } = await import("./services/todo.ts");
 
@@ -86,7 +86,7 @@ describe("nights rule", () => {
 describe("owner stays", () => {
   it("rejects overlaps within a property, allows back-to-back stays and other properties", () => {
     const { db, actor, pid } = setup();
-    const other = ledger.createProperty(db, actor, { name: "Other" }).id;
+    const other = props.createProperty(db, actor, { name: "Other" }).id;
     const a = stays.addOwnerStay(db, actor, { property_id: pid, start_date: "2026-03-03", end_date: "2026-03-06" });
     expect(a.stay.nights).toBe(3);
     expect(() =>
@@ -174,7 +174,7 @@ describe("derived owner nights", () => {
 
   it("decides stays vs typed numbers per property when adding up every property", () => {
     const { db, actor, pid } = setup();
-    const other = ledger.createProperty(db, actor, { name: "Other" }).id;
+    const other = props.createProperty(db, actor, { name: "Other" }).id;
     rental.upsertOccupancy(db, actor, { property_id: pid, month: "2026-03", nights_booked: 10, owner_nights: 6 });
     rental.upsertOccupancy(db, actor, { property_id: other, month: "2026-03", nights_booked: 9, owner_nights: 4 });
     stays.addOwnerStay(db, actor, { property_id: pid, start_date: "2026-03-03", end_date: "2026-03-06" });

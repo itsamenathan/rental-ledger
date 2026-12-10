@@ -13,7 +13,7 @@ import { badRequest, type Actor } from "../context.ts";
 import { parseCsv } from "./csv.ts";
 import { AIRBNB_HEADERS as HEADERS, isAirbnbExport } from "./fee-export-headers.ts";
 export { isAirbnbExport } from "./fee-export-headers.ts";
-import * as ledger from "./ledger.ts";
+import * as props from "./properties.ts";
 import {
   commitPayoutFees,
   DEFAULT_FEE_CATEGORY,
@@ -144,7 +144,7 @@ export interface AirbnbPayout extends FeePayout {
 
 export function previewAirbnb(db: DB, raw: unknown, today = localToday()) {
   const input = airbnbPreviewInput.parse(raw);
-  const propertyId = ledger.resolvePropertyId(db, input.property);
+  const propertyId = props.resolvePropertyId(db, input.property);
   const parsed = parseAirbnbCsv(input.text);
   const warnings: string[] = [];
   const listings = [...new Set([...parsed.payouts.flatMap((p) => p.lines), ...parsed.unpaid].map((l) => l.listing))]

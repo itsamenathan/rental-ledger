@@ -20,6 +20,8 @@ import { parseCsv } from "./csv.ts";
 import { POSSIBLE_DUPLICATE_DAYS } from "./duplicate-window.ts";
 import { notFeeImport } from "./fee-sources.ts";
 import * as ledger from "./ledger.ts";
+import { listCategories } from "./categories.ts";
+import { resolvePropertyId } from "./properties.ts";
 import type { Audits } from "./reversal.ts";
 import { withSpan } from "../telemetry.ts";
 
@@ -612,11 +614,11 @@ export function previewImport(db: DB, raw: unknown) {
   let defaultProperty: number | null = null;
   let propertyError = "";
   try {
-    defaultProperty = ledger.resolvePropertyId(db, input.property);
+    defaultProperty = resolvePropertyId(db, input.property);
   } catch (e) {
     propertyError = (e as Error).message;
   }
-  const cats = ledger.listCategories(db);
+  const cats = listCategories(db);
   const catByName = new Map<string, (typeof cats)[number]>();
   for (const c of [...cats].sort((a, b) => Number(b.archived) - Number(a.archived))) catByName.set(norm(c.name), c);
   const vendors = ledger
@@ -699,7 +701,7 @@ export function previewImport(db: DB, raw: unknown) {
     if (propName) {
       if (!propertyIds.has(norm(propName))) {
         try {
-          propertyIds.set(norm(propName), ledger.resolvePropertyId(db, propName));
+          propertyIds.set(norm(propName), resolvePropertyId(db, propName));
         } catch {
           propertyIds.set(norm(propName), null);
         }

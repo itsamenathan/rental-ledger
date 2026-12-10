@@ -26,7 +26,7 @@ function setup() {
   const actor = { user: { ...user, role: "admin" as const }, apiKeyId: null, canWrite: true, via: "web" as const };
   const add = (category: string, amount: number, extra: Record<string, unknown> = {}) =>
     ledger.createTransaction(db, actor, { date: "2026-06-15", amount, category, ...extra }).id;
-  const cat = (name: string) => ledger.resolveCategory(db, name);
+  const cat = (name: string) => cats.resolveCategory(db, name);
   const needing = () => receipts.missingReceiptIds(db);
   return { db, actor, add, cat, needing };
 }
@@ -86,19 +86,19 @@ describe("receipt policy", () => {
 
   it("threshold uses the category's own amount when set", () => {
     const { db, actor, add, cat, needing } = setup();
-    ledger.updateCategory(db, actor, cat("Supplies").id, { receipt_min: 20 });
+    cats.updateCategory(db, actor, cat("Supplies").id, { receipt_min: 20 });
     expect(cat("Supplies").receipt_min).toBe(20);
     const a = add("Supplies", -20);
     add("Supplies", -19.99);
     expect(needing()).toEqual([a]);
-    ledger.updateCategory(db, actor, cat("Supplies").id, { receipt_min: null });
+    cats.updateCategory(db, actor, cat("Supplies").id, { receipt_min: null });
     expect(needing()).toEqual([]);
   });
 
   it("always asks at any amount; never asks at no amount", () => {
     const { db, actor, add, cat, needing } = setup();
-    ledger.updateCategory(db, actor, cat("Supplies").id, { receipt_policy: "always" });
-    ledger.updateCategory(db, actor, cat("Maintenance").id, { receipt_policy: "never" });
+    cats.updateCategory(db, actor, cat("Supplies").id, { receipt_policy: "always" });
+    cats.updateCategory(db, actor, cat("Maintenance").id, { receipt_policy: "never" });
     const small = add("Supplies", -3.5);
     add("Maintenance", -5000);
     expect(needing()).toEqual([small]);
@@ -120,11 +120,11 @@ describe("receipt policy", () => {
 
   it("keeps the policy when other fields change, and new mortgage categories default to never", () => {
     const { db, actor, cat } = setup();
-    ledger.updateCategory(db, actor, cat("Supplies").id, { receipt_policy: "never" });
-    ledger.updateCategory(db, actor, cat("Supplies").id, { name: "Supplies & Linens", description: "x" });
+    cats.updateCategory(db, actor, cat("Supplies").id, { receipt_policy: "never" });
+    cats.updateCategory(db, actor, cat("Supplies").id, { name: "Supplies & Linens", description: "x" });
     expect(cat("Supplies & Linens").receipt_policy).toBe("never");
     const create = (name: string, receipt_policy?: "threshold") =>
-      ledger.createCategory(db, actor, { name, kind: "expense", receipt_policy }).receipt_policy;
+      cats.createCategory(db, actor, { name, kind: "expense", receipt_policy }).receipt_policy;
     expect(create("Mortgage payments")).toBe("never");
     expect(create("Excess mortgage interest")).toBe("never");
     expect(create("HELOC")).toBe("threshold");
@@ -133,8 +133,8 @@ describe("receipt policy", () => {
 
   it("rejects an unknown policy or a non-positive threshold", () => {
     const { db, actor, cat } = setup();
-    expect(() => ledger.updateCategory(db, actor, cat("Supplies").id, { receipt_policy: "sometimes" })).toThrow();
-    expect(() => ledger.updateCategory(db, actor, cat("Supplies").id, { receipt_min: 0 })).toThrow();
+    expect(() => cats.updateCategory(db, actor, cat("Supplies").id, { receipt_policy: "sometimes" })).toThrow();
+    expect(() => cats.updateCategory(db, actor, cat("Supplies").id, { receipt_min: 0 })).toThrow();
   });
 });
 
@@ -161,7 +161,7 @@ describe("subcategory rules", () => {
 
   it("a subcategory threshold with no amount uses the category's amount", () => {
     const { db, actor, add, cat, needing } = setup();
-    ledger.updateCategory(db, actor, cat("Utilities").id, { receipt_policy: "never", receipt_min: 100 });
+    cats.updateCategory(db, actor, cat("Utilities").id, { receipt_policy: "never", receipt_min: 100 });
     add("Utilities", -90, { subcategory: "Water" });
     const big = add("Utilities", -110, { subcategory: "Water" });
     add("Utilities", -500, { subcategory: "Gas" });
@@ -211,7 +211,7 @@ describe("subcategory rules", () => {
     // merged into Water, so the Sewer entry now follows Water's "always"
     expect(needing()).toEqual([sewer, water]);
 
-    const svc = ledger.createCategory(db, actor, { name: "Home services", kind: "expense" });
+    const svc = cats.createCategory(db, actor, { name: "Home services", kind: "expense" });
     add("Home services", -20, { subcategory: "Window cleaning" });
     cats.setSubcategoryReceiptRule(db, actor, rule("Home services", "Window cleaning", "always"));
     cats.deleteCategoryMoving(db, actor, svc.id, { move_to: "Services" });
@@ -244,7 +244,7 @@ describe("vendors that never need a receipt", () => {
 
   it("wins over an 'always' rule", () => {
     const { db, actor, add, cat, needing } = setup();
-    ledger.updateCategory(db, actor, cat("Platform Fees").id, { receipt_policy: "always" });
+    cats.updateCategory(db, actor, cat("Platform Fees").id, { receipt_policy: "always" });
     add("Platform Fees", -3, { vendor: "Stripe" });
     receipts.addReceiptExclusion(db, actor, { name: "Stripe" });
     expect(needing()).toEqual([]);
@@ -264,8 +264,8 @@ describe("vendors that never need a receipt", () => {
 describe("one list everywhere", () => {
   it("To do, Files, the tax report and the transactions filter return the same expenses", async () => {
     const { db, actor, add, cat, needing } = setup();
-    ledger.updateCategory(db, actor, cat("Supplies").id, { receipt_policy: "always" });
-    ledger.updateCategory(db, actor, cat("Cleaning").id, { receipt_min: 200 });
+    cats.updateCategory(db, actor, cat("Supplies").id, { receipt_policy: "always" });
+    cats.updateCategory(db, actor, cat("Cleaning").id, { receipt_min: 200 });
     receipts.addReceiptExclusion(db, actor, { name: "Stripe" });
     cats.setSubcategoryReceiptRule(db, actor, { category: "Utilities", name: "Sewer", receipt_policy: "never" });
     cats.setSubcategoryReceiptRule(db, actor, { category: "Utilities", name: "Water", receipt_policy: "always" });

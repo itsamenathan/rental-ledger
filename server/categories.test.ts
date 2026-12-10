@@ -23,7 +23,7 @@ function setup() {
   const subs = (category: string) =>
     cats
       .listSubcategories(db)
-      .filter((s) => s.category_id === ledger.resolveCategory(db, category).id)
+      .filter((s) => s.category_id === cats.resolveCategory(db, category).id)
       .map((s) => `${s.name}:${s.count}`);
   return { db, actor, add, subs };
 }
@@ -82,19 +82,19 @@ describe("categories", () => {
     const { db, actor, add, subs } = setup();
     add("Platform Fees", "VRBO");
     cats.addSubcategory(db, actor, { category: "Platform Fees", name: "Airbnb" });
-    const id = ledger.resolveCategory(db, "Platform Fees").id;
+    const id = cats.resolveCategory(db, "Platform Fees").id;
     expect(() => cats.deleteCategoryMoving(db, actor, id)).toThrow(/archive it instead/);
     expect(() => cats.deleteCategoryMoving(db, actor, id, { move_to: "Rental Income" })).toThrow(/income/);
     expect(cats.deleteCategoryMoving(db, actor, id, { move_to: "Services" })).toMatchObject({ moved: 1 });
-    expect(ledger.listCategories(db).some((c) => c.name === "Platform Fees")).toBe(false);
+    expect(cats.listCategories(db).some((c) => c.name === "Platform Fees")).toBe(false);
     expect(subs("Services")).toEqual(["VRBO:1", "Airbnb:0"]);
   });
 
   it("renames a category without touching its transactions", () => {
     const { db, actor, add } = setup();
     const t = add("Services");
-    const id = ledger.resolveCategory(db, "Services").id;
-    ledger.updateCategory(db, actor, id, { name: "Services & Subscriptions" });
+    const id = cats.resolveCategory(db, "Services").id;
+    cats.updateCategory(db, actor, id, { name: "Services & Subscriptions" });
     expect(ledger.getTransaction(db, t.id).category).toBe("Services & Subscriptions");
   });
 });

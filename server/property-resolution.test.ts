@@ -16,7 +16,7 @@ const { openDb } = await import("./db.ts");
 const { seedDefaults } = await import("./seed.ts");
 const { inPortfolio } = await import("./portfolio.ts");
 const schema = await import("./db/schema.ts");
-const ledger = await import("./services/ledger.ts");
+const props = await import("./services/properties.ts");
 const { operations } = await import("./operations/index.ts");
 const { resolveInput } = await import("./operations/run.ts");
 const calendar = await import("./services/calendar.ts");
@@ -37,13 +37,13 @@ function setup() {
   const b = db.insert(schema.portfolios).values({ name: "Other", slug: "other" }).returning().get().id;
   const theirs = inPortfolio(b, () => {
     seedDefaults(db);
-    return ledger.listProperties(db)[0]!;
+    return props.listProperties(db)[0]!;
   });
   return inPortfolio(a, () => {
     seedDefaults(db);
     const user = db.insert(schema.users).values({ email: "t@example.com", role: "admin" }).returning().get();
     const actor = { user: { ...user, role: "admin" as const }, apiKeyId: null, canWrite: true, via: "web" as const };
-    return { db, a, actor, home: ledger.listProperties(db)[0]!, theirs };
+    return { db, a, actor, home: props.listProperties(db)[0]!, theirs };
   });
 }
 
@@ -63,7 +63,7 @@ describe("the runner resolves each operation's property", () => {
       const run = (raw: Record<string, unknown>) => resolveInput(bare(op), db, raw).property_id;
       // the sole active property when none is named
       expect(run({})).toBe(home.id);
-      const cabin = ledger.createProperty(db, null, { name: "Pine Ridge Cabin" });
+      const cabin = props.createProperty(db, null, { name: "Pine Ridge Cabin" });
       // by id, by name (any case), and by the web app's property_id
       expect(run({ property: cabin.id })).toBe(cabin.id);
       expect(run({ property: String(cabin.id) })).toBe(cabin.id);
