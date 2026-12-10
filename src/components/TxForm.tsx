@@ -31,8 +31,8 @@ import {
   parseAmount,
   pickCategory,
   pickVendor,
-  setDate,
-  setSubcategory,
+  pickDate,
+  pickSubcategory,
   settlePayee,
   signedAmount,
   startDraft,
@@ -214,7 +214,7 @@ export default function TxForm({
     sugg.data?.subcategories.filter((s) => s.category === category?.name).map((s) => s.subcategory) ?? [];
 
   /** Done typing the payee (see `settlePayee`). */
-  const settle = () => setDraft((d) => settlePayee(ctx, d).draft);
+  const leavePayee = () => setDraft((d) => settlePayee(ctx, d).draft);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -406,7 +406,7 @@ export default function TxForm({
             }}
             onChange={(e) => {
               const value = e.target.value;
-              setDraft((d) => setDate(d, value));
+              setDraft((d) => pickDate(d, value));
             }}
           />
           <span aria-hidden>{date ? fmtDayDate(date) : "Pick a date"} ▾</span>
@@ -423,7 +423,7 @@ export default function TxForm({
               const value = e.target.value;
               setDraft((d) => pickVendor(ctx, d, value));
             }}
-            onBlur={settle}
+            onBlur={leavePayee}
             placeholder="Add"
           />
           <datalist id="vendor-list">
@@ -478,7 +478,7 @@ export default function TxForm({
                   key={s}
                   className={`chip ${s === subcategory ? "on" : ""}`}
                   aria-pressed={s === subcategory}
-                  onClick={() => setDraft((d) => setSubcategory(d, s === subcategory ? "" : s))}
+                  onClick={() => setDraft((d) => pickSubcategory(d, s === subcategory ? "" : s))}
                 >
                   {s}
                 </button>
@@ -488,7 +488,7 @@ export default function TxForm({
                 value={subOptions.includes(subcategory) ? "" : subcategory}
                 onChange={(e) => {
                   const value = e.target.value;
-                  setDraft((d) => setSubcategory(d, value));
+                  setDraft((d) => pickSubcategory(d, value));
                 }}
                 placeholder={
                   subOptions.length ? "Other…" : kind === "income" ? "e.g. Cleaning fee" : "e.g. Electric, Hot tub"

@@ -34,7 +34,7 @@
   starts (saved entry, outbox payload or prefill), what each pick changes (the amount's sign from kind + refund,
   direct/indirect following the category until picked, a known payee filling the category, the category carried over
   by "Save & add another"), and the create payload and offline edit's patch (`changedFields`). A new entry field goes in
-  its `Seed`, `seedFromPayload`, `PATCH_KEYS`, `Draft` and `toSave`; payloads already in someone's outbox keep opening.
+  that file only: `Seed`, `seedFromPayload`, `PATCH_KEYS`, `Draft`, `startDraft`, `EntryPayload` and `toSave`; payloads already in someone's outbox keep opening.
 - Possible duplicates (`GLOSSARY.md`, `possibleDuplicates` in `ledger.ts`): a warning, never a refusal. One rule: live
   entries of the same property with exactly the same signed amount within `POSSIBLE_DUPLICATE_DAYS` (3,
   `server/services/duplicate-window.ts`, shared with the CSV import's default `window_days` and the app), payout fee rows

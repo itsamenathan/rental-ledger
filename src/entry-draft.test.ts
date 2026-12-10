@@ -6,7 +6,7 @@ import {
   pickCategory,
   pickVendor,
   applyScan,
-  setDate,
+  pickDate,
   settlePayee,
   signedAmount,
   startDraft,
@@ -206,7 +206,7 @@ describe("the date", () => {
   });
 
   it("typed is kept too; otherwise the scan sets it", () => {
-    expect(applyScan(setDate(fresh(), "2026-12-02"), { total: null, date: "2026-12-01" }).draft.date).toBe(
+    expect(applyScan(pickDate(fresh(), "2026-12-02"), { total: null, date: "2026-12-01" }).draft.date).toBe(
       "2026-12-02",
     );
     expect(applyScan(fresh(), { total: null, date: "2026-12-01" }).draft.date).toBe("2026-12-01");

@@ -3,8 +3,9 @@
  * starts, how picks change it, and what a save creates or patches. No React here: every function takes a draft and
  * returns the next one, and the form only renders it.
  *
- * A new field of an entry is added in one place: `Seed` (what the form edits), `seedFromPayload` (reading one back from
- * the outbox), `PATCH_KEYS` (what an offline edit compares), `Draft` and `toSave`.
+ * A new field of an entry is added here, in this file only: `Seed` (what the form edits), `seedFromPayload` (reading
+ * one back from the outbox), `PATCH_KEYS` (what an offline edit compares), `Draft`, `startDraft`, `EntryPayload` and
+ * `toSave`.
  */
 import type { Allocation, Category, Transaction } from "./api.ts";
 import { asText } from "./outbox.ts";
@@ -148,14 +149,13 @@ export interface Draft {
 }
 
 /** The direct/indirect an expense in this category starts with. */
-export function defaultAllocation(ctx: DraftContext, id: number | null | undefined): Allocation {
+function defaultAllocation(ctx: DraftContext, id: number | null | undefined): Allocation {
   const c = ctx.categories.find((x) => x.id === id);
   return c?.kind === "expense" ? c.default_allocation : null;
 }
 
 /** The kind of a category (an outbox payload only has the category). */
-export const kindOf = (ctx: DraftContext, id: number): Kind =>
-  ctx.categories.find((c) => c.id === id)?.kind ?? "expense";
+const kindOf = (ctx: DraftContext, id: number): Kind => ctx.categories.find((c) => c.id === id)?.kind ?? "expense";
 
 /** The draft for an entry: a saved one (`existing`), one waiting in the outbox (`queued`), or a new one (`prefill`). */
 export function startDraft(
@@ -225,7 +225,7 @@ export function startDraft(
 export const parseAmount = (text: string) => Number(text.replace(/[$,\s]/g, ""));
 
 /** An expense is negative and income positive; a refund (or reversal) turns it the other way. */
-export const signOf = (kind: Kind, refund: boolean) => (kind === "expense" ? -1 : 1) * (refund ? -1 : 1);
+const signOf = (kind: Kind, refund: boolean) => (kind === "expense" ? -1 : 1) * (refund ? -1 : 1);
 
 /** The amount as it will be saved, signed (0 while nothing readable is typed). */
 export const signedAmount = (d: Pick<Draft, "kind" | "refund" | "amount">) =>
@@ -250,7 +250,7 @@ export function pickCategory(ctx: DraftContext, d: Draft, id: number): Draft {
 }
 
 /** A subcategory typed or picked. */
-export const setSubcategory = (d: Draft, subcategory: string): Draft => ({ ...d, carried: null, subcategory });
+export const pickSubcategory = (d: Draft, subcategory: string): Draft => ({ ...d, carried: null, subcategory });
 
 /** Direct or indirect picked: it stays with this entry unless it's the category's default. */
 export function chooseAllocation(ctx: DraftContext, d: Draft, allocation: "direct" | "indirect"): Draft {
@@ -258,7 +258,7 @@ export function chooseAllocation(ctx: DraftContext, d: Draft, allocation: "direc
 }
 
 /** A date typed or picked in the form. */
-export const setDate = (d: Draft, date: string): Draft => ({ ...d, date, dateTouched: true });
+export const pickDate = (d: Draft, date: string): Draft => ({ ...d, date, dateTouched: true });
 
 /** What a known payee's last entry says, if its category fits the Expense/Income side being entered. */
 function payeeHistory(ctx: DraftContext, d: Draft, vendor: string) {
