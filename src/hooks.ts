@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   type Category,
@@ -47,29 +47,44 @@ export function useApi<T>(path: string | null) {
   /** the path `data` was loaded from: until a new path's answer arrives, `data` is still the old one's */
   const [dataPath, setDataPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  // loading until this path's request is answered, and again during a reload
+  const request = useMemo(() => ({ path }), [path]);
+  const [answered, setAnswered] = useState<object | null>(null);
+  const [reloading, setReloading] = useState(false);
   const seq = useRef(0);
-  const load = useCallback(async () => {
-    if (!path) return;
+  // `.then` rather than `await`: lint only sees that nothing is set during the effect when it's in a callback
+  const load = useCallback((): Promise<void> => {
+    if (!path) return Promise.resolve();
     const n = ++seq.current;
-    setLoading(true);
-    try {
-      const d = await api<T>(path);
-      if (n === seq.current) {
-        setData(d);
-        setDataPath(path);
-        setError(null);
-      }
-    } catch (e) {
-      if (n === seq.current) setError((e as Error).message);
-    } finally {
-      if (n === seq.current) setLoading(false);
-    }
-  }, [path]);
+    return api<T>(path)
+      .then(
+        (d) => {
+          if (n === seq.current) {
+            setData(d);
+            setDataPath(path);
+            setError(null);
+          }
+        },
+        (e: Error) => {
+          if (n === seq.current) setError(e.message);
+        },
+      )
+      .finally(() => {
+        if (n === seq.current) {
+          setAnswered(request);
+          setReloading(false);
+        }
+      });
+  }, [path, request]);
   useEffect(() => {
     void load();
   }, [load]);
-  return { data, dataPath, error, loading, reload: load, setData };
+  const reload = useCallback(() => {
+    if (path) setReloading(true);
+    return load();
+  }, [path, load]);
+  const loading = path !== null && (answered !== request || reloading);
+  return { data, dataPath, error, loading, reload, setData };
 }
 
 // ---------------- toasts ----------------

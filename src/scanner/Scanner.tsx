@@ -196,8 +196,9 @@ export default function Scanner({ initial, onDone, onClose }: Props) {
     }
   }, []);
 
+  // a photo handed in starts on the loading step; open it after that has painted
   useEffect(() => {
-    if (initial) void openPhoto(initial);
+    if (initial) void nextFrame().then(() => openPhoto(initial));
   }, [initial, openPhoto]);
 
   // Escape steps back (or closes); it must not also close the entry form's modal underneath.

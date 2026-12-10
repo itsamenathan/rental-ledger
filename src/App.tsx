@@ -269,8 +269,13 @@ function Shell() {
   /** Where a nav item goes: pages under this property; "Property" is its settings page. */
   const href = (to: string) => (to === "/property" ? scope.settingsPath : scope.path(to));
   const moreActive = MOBILE_MORE.flatMap((g) => g.items).some((to) => loc.pathname.startsWith(href(to)));
-  useEffect(() => {
+  // leaving the page closes the More menu, however it was left (the back button too)
+  const [menuPath, setMenuPath] = useState(loc.pathname);
+  if (menuPath !== loc.pathname) {
+    setMenuPath(loc.pathname);
     setMoreOpen(false);
+  }
+  useEffect(() => {
     void todo.reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loc.pathname]);
