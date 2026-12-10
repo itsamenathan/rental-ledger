@@ -285,7 +285,7 @@ export const updateCalendarFeed = defineOp({
   name: "update_calendar_feed",
   area: "calendar",
   mcp: false,
-  input: z.object({ id, ...patchOf(calendar.feedInput.pick({ name: true, url: true })).shape }),
+  input: z.object({ id, ...patchOf(calendar.feedUpdateFields).shape }),
   rest: { method: "PATCH", path: "/calendar/feeds/:id" },
   run: ({ db, actor }, { id, ...patch }) => calendar.updateFeed(db, actor, id, patch),
 });
