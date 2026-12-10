@@ -96,11 +96,11 @@ export function matchPayouts(db: DB, provider: FeeProvider, propertyId: number, 
   return withSpan(
     "import.match_payouts",
     { "app.import.source": provider.source, "app.property.id": propertyId, "app.rows": payouts.length },
-    () => matchEach(db, provider, propertyId, payouts),
+    () => setPayoutStatuses(db, provider, propertyId, payouts),
   );
 }
 
-function matchEach(db: DB, provider: FeeProvider, propertyId: number, payouts: FeePayout[]) {
+function setPayoutStatuses(db: DB, provider: FeeProvider, propertyId: number, payouts: FeePayout[]) {
   const portfolio = currentPortfolioId(db);
   const withId = payouts.filter((p) => p.payout_id != null && p.status === "unmatched");
 

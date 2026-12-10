@@ -95,7 +95,12 @@ describe("traces", () => {
         const all = await spans();
         const span = named(all, `op ${op.name}`)[0];
         const root = span && parentOf(all, span);
-        if (!span || !root?.name.startsWith(`${b.method} /api`)) missing.push(`${b.method} ${b.path} (${op.name})`);
+        if (
+          !span ||
+          typeof span.attributes["app.portfolio.id"] !== "number" ||
+          !root?.name.startsWith(`${b.method} /api`)
+        )
+          missing.push(`${b.method} ${b.path} (${op.name})`);
       }
     expect(missing).toEqual([]);
   });

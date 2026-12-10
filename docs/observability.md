@@ -29,6 +29,9 @@ high query count with a low total time is usually the same query repeated in a l
 Roots outside a request: `startup.migrate` (once per start, `app.migrations.applied`) and
 `scheduler.calendar_refresh` (one per portfolio and tick). SQL outside these and outside requests isn't traced.
 
+A download (backup, zip of receipts) is streamed after its spans have ended: the spans cover preparing it, not sending
+it, so a slow backup download shows as a short request.
+
 ## Adding spans
 
 - Operations: nothing to do. Both adapters wrap each one in `traced(op, …)`, and `server/telemetry.test.ts` checks

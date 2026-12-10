@@ -6,9 +6,8 @@ import { getDb } from "../db.ts";
 import { AppError, type Actor } from "../context.ts";
 import { operations } from "../operations/index.ts";
 import { execute, mcpInputSchema, traced } from "../operations/run.ts";
+import { recordRefusalText, recordSpanError } from "../telemetry.ts";
 import type { Env } from "./middleware.ts";
-import { trace } from "@opentelemetry/api";
-import { recordSpanError } from "../telemetry.ts";
 
 export const INSTRUCTIONS = `
 Rental property bookkeeping. Data model:
@@ -135,7 +134,7 @@ mcpRoutes.all("/", async (c) => {
   return traced(op, async () => {
     const res = await transport.handleRequest(c.req.raw);
     const why = await toolError(res);
-    if (why) trace.getActiveSpan()?.setAttribute("app.error", why.slice(0, 1000));
+    if (why) recordRefusalText(why);
     return res;
   });
 });

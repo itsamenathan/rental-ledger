@@ -1,7 +1,7 @@
 /** What both adapters share: the schema each operation validates with, and running it. */
 import { z } from "zod";
 import type { DB } from "../db.ts";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { trace, type Span } from "@opentelemetry/api";
 import { properties } from "../db/schema.ts";
 import { requestPortfolioId } from "../portfolio.ts";
@@ -111,11 +111,16 @@ function resultCount(result: unknown): number | undefined {
   return undefined;
 }
 
-/** The property an operation resolved, on its span: its id and name, or "all". */
+/** The property an operation resolved, on its span: its id and name, or "all". The name costs one query (counted). */
 function traceProperty(db: DB, span: Span, propertyId: unknown) {
   if (!span.isRecording()) return;
   if (typeof propertyId !== "number") return void span.setAttribute("app.property.id", "all");
-  const row = db.select({ name: properties.name }).from(properties).where(eq(properties.id, propertyId)).get();
+  const pid = requestPortfolioId();
+  const row = db
+    .select({ name: properties.name })
+    .from(properties)
+    .where(and(eq(properties.id, propertyId), pid != null ? eq(properties.portfolioId, pid) : undefined))
+    .get();
   span.setAttributes({ "app.property.id": propertyId, ...(row ? { "app.property.name": row.name } : {}) });
 }
 

@@ -214,12 +214,15 @@ function refusal(e: unknown): string | null {
   return null;
 }
 
+/** Spans that already have their error recorded, so a later, vaguer account of it doesn't replace it. */
+const recorded = new WeakSet<Span>();
+
+const setRefusal = (span: Span, why: string) => span.setAttribute("app.error", why.slice(0, 1000));
+
 function recordError(span: Span, e: unknown) {
+  recorded.add(span);
   const why = refusal(e);
-  if (why != null) {
-    span.setAttribute("app.error", why.slice(0, 1000));
-    return;
-  }
+  if (why != null) return void setRefusal(span, why);
   span.recordException(e as Error);
   span.setStatus({ code: SpanStatusCode.ERROR, message: (e as Error)?.message });
 }
@@ -228,6 +231,12 @@ function recordError(span: Span, e: unknown) {
 export function recordSpanError(e: unknown) {
   const span = trace.getActiveSpan();
   if (span) recordError(span, e);
+}
+
+/** A refusal known only by its text (the MCP SDK's answer to bad input), unless the span already says why it failed. */
+export function recordRefusalText(why: string) {
+  const span = trace.getActiveSpan();
+  if (span && !recorded.has(span)) setRefusal(span, why);
 }
 
 /** A span of ours, current inside `ctx`, that adds up the SQL run inside it. */
@@ -349,11 +358,12 @@ export const httpTelemetry: MiddlewareHandler = async (c, next) => {
         span.setStatus({ code: SpanStatusCode.ERROR });
       } else if (status >= 400) {
         const why = c.error ? refusal(c.error) : null;
-        if (why != null) span.setAttribute("app.error", why.slice(0, 1000));
+        if (why != null) setRefusal(span, why);
       }
       const sc = span.spanContext();
       try {
-        c.res.headers.set("traceresponse", `00-${sc.traceId}-${sc.spanId}-01`);
+        const flags = (sc.traceFlags & TraceFlags.SAMPLED).toString(16).padStart(2, "0");
+        c.res.headers.set("traceresponse", `00-${sc.traceId}-${sc.spanId}-${flags}`);
       } catch {
         /* a response with immutable headers keeps its own */
       }

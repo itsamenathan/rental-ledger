@@ -867,10 +867,10 @@ export interface ManagerContext {
 
 /** Builds the context once per property (span `manager.context`). */
 export function managerContext(db: DB, propertyId: number, extra?: ParsedStatement): ManagerContext {
-  return withSpan("manager.context", { "app.property.id": propertyId }, () => buildContext(db, propertyId, extra));
+  return withSpan("manager.context", { "app.property.id": propertyId }, () => parseContext(db, propertyId, extra));
 }
 
-function buildContext(db: DB, propertyId: number, extra?: ParsedStatement): ManagerContext {
+function parseContext(db: DB, propertyId: number, extra?: ParsedStatement): ManagerContext {
   const { statements, invoices } = parseSaved(db, propertyId);
   const byId = new Map<string, Reservation>();
   for (const r of savedReservations(db, propertyId, statements)) {

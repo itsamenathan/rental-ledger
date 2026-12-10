@@ -22,11 +22,10 @@ import {
   requireInstanceAdminWrite,
   type Actor,
 } from "../context.ts";
-import { log } from "../telemetry.ts";
+import { log, withSpan } from "../telemetry.ts";
 import { allStorageKeys } from "./storage.ts";
 import { readZip, zipStream, type ZipEntry, type ZipSource } from "./zip.ts";
 import type { Audits } from "./reversal.ts";
-import { withSpan } from "../telemetry.ts";
 
 const README = `Rental Ledger backup
 
