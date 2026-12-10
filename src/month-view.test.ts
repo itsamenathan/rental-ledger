@@ -191,6 +191,15 @@ describe("Stripe and Airbnb payouts", () => {
     expect(linkSummary(b, true)).toBe("Brings income up to the $1,019.09 the guest paid");
   });
 
+  it("doesn't call the total what the guest paid when a refund came out of the deposit", () => {
+    const f2 = { ...fee, description: "Stripe fee (after a refund)" };
+    const dep2 = { ...deposit, links: [link(f2, "child"), link(back, "child")] };
+    const b2 = { ...back, links: [link(deposit, "parent"), link(f2, "sibling")] };
+    expect(feePayout(dep2)).toMatchObject({ gross: 1019.09, afterRefund: true });
+    expect(linkSummary(dep2)).toBe("$1,019.09 after a refund, before fees; Stripe kept $40.04");
+    expect(linkSummary(b2, true)).toBe("Brings income up to the $1,019.09 left after a refund");
+  });
+
   it("moves a deposit's fee and add-back under it, expense first", () => {
     const other = { id: 9, amount: 5, linked_to: null };
     const { rows, nested } = nestLinked([back, fee, other, deposit]);

@@ -3,7 +3,8 @@
  * fees are booked is in `payout-fees.ts`.
  *
  * Charges are grouped by payout (`Transfer`, po_…), dated by the payout's last charge. Failed and test-mode charges
- * are skipped. Refunds and disputes are only warnings: the export doesn't say which payout they came out of.
+ * are skipped. The export doesn't say which payout a refund came out of, so none is ever added: a payout can match a
+ * deposit that refunds made smaller (`payout-fees.ts`), and refunds nothing accounts for are warnings, as are disputes.
  */
 import type { DB } from "../db.ts";
 import { badRequest, type Actor } from "../context.ts";
@@ -23,6 +24,7 @@ import {
   yearTotals,
   type FeePayout,
   type FeeProvider,
+  type PayoutRefund,
 } from "./payout-fees.ts";
 
 const STRIPE: FeeProvider = {
@@ -138,6 +140,9 @@ export function previewStripe(db: DB, raw: unknown) {
   const propertyId = ledger.resolvePropertyId(db, input.property);
   const parsed = parseStripeCsv(input.text);
   const warnings: string[] = [];
+  const whoOf = (c: StripeCharge) =>
+    [c.guest, c.reservation_id && `reservation ${c.reservation_id}`].filter(Boolean).join(", ");
+  const chargeName = (c: StripeCharge) => `the ${c.date} charge${whoOf(c) ? ` (${whoOf(c)})` : ""}`;
 
   const groups = new Map<string, StripeCharge[]>();
   const pending: StripeCharge[] = [];
@@ -145,14 +150,9 @@ export function previewStripe(db: DB, raw: unknown) {
     if (c.currency !== "usd") warnings.push(`Charge ${c.id} is in ${c.currency.toUpperCase()}; only USD is imported.`);
     else if (c.payout_id) groups.set(c.payout_id, [...(groups.get(c.payout_id) ?? []), c]);
     else pending.push(c);
-    const who = [c.guest, c.reservation_id && `reservation ${c.reservation_id}`].filter(Boolean).join(", ");
-    if (c.refunded > 0)
-      warnings.push(
-        `${usd(c.refunded)} of the ${c.date} charge${who ? ` (${who})` : ""} was refunded${c.refunded_date ? ` on ${c.refunded_date}` : ""}. Stripe takes refunds out of a later payout, so that deposit is smaller: enter the refund as negative Rental Income by hand.`,
-      );
     if (c.disputed > 0)
       warnings.push(
-        `The ${c.date} charge${who ? ` (${who})` : ""} was disputed (${usd(c.disputed)}). Enter what the dispute took (and its fee) by hand.`,
+        `The ${c.date} charge${whoOf(c) ? ` (${whoOf(c)})` : ""} was disputed (${usd(c.disputed)}). If what the dispute took (and its fee) left your bank as its own withdrawal, enter that by hand; a deposit that arrived smaller already counts it.`,
       );
   }
 
@@ -175,7 +175,27 @@ export function previewStripe(db: DB, raw: unknown) {
     };
   };
   const payouts = [...groups].map(([id, cs]) => payout(id, cs));
-  matchPayouts(db, STRIPE, propertyId, payouts);
+  const refunds = new Map<PayoutRefund, StripeCharge>(
+    parsed.charges
+      .filter((c) => c.currency === "usd" && c.refunded > 0)
+      .map((c) => [
+        { amount: c.refunded, date: c.refunded_date, charged: c.date, payout_id: c.payout_id, guest: c.guest },
+        c,
+      ]),
+  );
+  const checked = matchPayouts(db, STRIPE, propertyId, payouts, [...refunds.keys()]);
+  const refundOf = (r: PayoutRefund) => {
+    const c = refunds.get(r)!;
+    return `${usd(r.amount)} of ${chargeName(c)} was refunded${r.date ? ` on ${r.date}` : ""}`;
+  };
+  for (const r of checked.open)
+    warnings.push(
+      `${refundOf(r)}. Check your bank: if the money left as its own withdrawal, enter it as negative Rental Income. If a deposit just arrived smaller, that already counts it, so enter nothing. If it's already in the ledger, don't add it again.`,
+    );
+  for (const { refunds: both, entry } of checked.doubled)
+    warnings.push(
+      `${both.map(refundOf).join(" and ")}. A smaller deposit already counts that, but there's also a -${usd(entry.amount)} entry on ${entry.date}. If it's the same money it's counted twice: delete the entry.`,
+    );
   payouts.sort((a, b) => b.date.localeCompare(a.date));
 
   return {

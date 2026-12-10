@@ -14,10 +14,12 @@
  * (the export is the record; dozens of fee rows would otherwise each "need a receipt"); it can be changed in
  * Categories afterwards.
  *
- * A payout matches an unclaimed income row (no fee rows linked to it yet) of the property with exactly its net amount, closest to the payout's date
- * (on or after it first; hand-entered dates can be weeks off, hence the wide window and a note).
+ * A payout matches an unclaimed income row (no fee rows linked to it yet) of the property with exactly its net amount,
+ * closest to the payout's date (on or after it first; hand-entered dates can be weeks off, hence the wide window and a
+ * note). With none, one smaller by refunds can match (`PayoutRefund`), dated only just after the payout; deposit +
+ * add-back is then the gross less the refunds.
  */
-import { and, eq, gte, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, isNull, lt, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { DB } from "../db.ts";
 import { tx } from "../db.ts";
@@ -31,6 +33,8 @@ import type { Audits } from "./reversal.ts";
 import { withSpan } from "../telemetry.ts";
 
 export const DEFAULT_FEE_CATEGORY = "Commissions";
+/** Ends the fee rows' description when refunds came out of their payout; src/month-view.ts reads it. */
+const REFUNDED_MARK = " (after a refund)";
 /** How far a deposit may be dated from its payout (hand-entered dates can be weeks off). */
 const WINDOW_DAYS = 35;
 
@@ -41,6 +45,18 @@ export interface FeeProvider {
 }
 
 export type PayoutStatus = "ready" | "imported" | "unmatched" | "pending";
+
+/** Money given back to a guest (Stripe). It comes out of a payout made around then, or out of the bank account. */
+export interface PayoutRefund {
+  amount: number;
+  /** The day it was refunded; null when the export doesn't say (then it can only be its own charge's payout) */
+  date: string | null;
+  /** The day of the refunded charge */
+  charged: string;
+  /** The payout of the refunded charge */
+  payout_id: string | null;
+  guest: string;
+}
 
 export interface FeePayout {
   /** The provider's payout id (Stripe po_…, Airbnb's reference code); null for charges not paid out yet */
@@ -58,6 +74,8 @@ export interface FeePayout {
   imported_ids: number[];
   /** Only deposits dated on or after this day may match (Airbnb: a payout still on its way) */
   min_deposit_date?: string;
+  /** Refunds taken out of this payout: its deposit is that much smaller than `net` */
+  refunded?: number;
   /** Deleted entries from an earlier import of this payout (their external ids are freed when it's added again) */
   deleted_ids?: number[];
   notes: string[];
@@ -88,19 +106,146 @@ const externalIds = (source: FeeSource, payoutId: string) => ({
   gross: `${source}:${payoutId}:gross`,
 });
 
+/** How long before a payout's date (its last charge) a refund taken out of it can have been made, and how long after. */
+const REFUND_BEFORE_DAYS = 35;
+const REFUND_AFTER_DAYS = 7;
+/** A smaller deposit is a guess, so it has to be dated this soon after the payout. */
+const REDUCED_DEPOSIT_DAYS = 14;
+
+const totalOf = (refunds: PayoutRefund[]) => r2(refunds.reduce((a, r) => a + r.amount, 0));
+
+const canComeOutOf = (r: PayoutRefund, p: FeePayout) => {
+  if (!r.date) return r.payout_id === p.payout_id;
+  const gap = dayNumber(r.date) - dayNumber(p.date);
+  return gap >= -REFUND_BEFORE_DAYS && gap <= REFUND_AFTER_DAYS;
+};
+
 /**
- * Sets each payout's status: imported (live fee rows exist), ready (a deposit matched) or unmatched with a note.
- * `payouts` come in "unmatched"; ones already "pending" are left alone. Span `import.match_payouts`.
+ * The refunds that add up to exactly `short` cents, out of those that could have come out of `p`: its own charges'
+ * first, then as few as possible. Null when none do.
  */
-export function matchPayouts(db: DB, provider: FeeProvider, propertyId: number, payouts: FeePayout[]) {
-  return withSpan(
-    "import.match_payouts",
-    { "app.import.source": provider.source, "app.property.id": propertyId, "app.rows": payouts.length },
-    () => setPayoutStatuses(db, provider, propertyId, payouts),
+function refundsAddingUpTo(refunds: PayoutRefund[], p: FeePayout, short: number): PayoutRefund[] | null {
+  const own = (r: PayoutRefund) => r.payout_id === p.payout_id;
+  // Capped: every combination is tried, and a few weeks hold only a handful of refunds.
+  const eligible = refunds
+    .filter((r) => canComeOutOf(r, p) && cents(r.amount) <= short)
+    .sort((a, b) => Number(own(b)) - Number(own(a)))
+    .slice(0, 12);
+  let best: { set: PayoutRefund[]; rank: number } | null = null;
+  for (let mask = 1; mask < 1 << eligible.length; mask++) {
+    const set = eligible.filter((_, i) => mask & (1 << i));
+    if (set.reduce((a, r) => a + cents(r.amount), 0) !== short) continue;
+    // Another charge's refund weighs more than any number of its own.
+    const rank = set.filter((r) => !own(r)).length * 100 + set.length;
+    if (!best || rank < best.rank) best = { set, rank };
+  }
+  return best?.set ?? null;
+}
+
+/** Marks `p`'s deposit as smaller by these refunds. */
+function takeRefunds(p: FeePayout, taken: PayoutRefund[]) {
+  p.refunded = totalOf(taken);
+  const guests = [...new Set(taken.map((r) => r.guest).filter(Boolean))].join(", ");
+  p.notes.push(
+    `${usd(p.refunded)} refund${taken.length > 1 ? "s" : ""}${guests ? ` (${guests})` : ""} came out of this deposit: don't enter it again.`,
   );
 }
 
-function setPayoutStatuses(db: DB, provider: FeeProvider, propertyId: number, payouts: FeePayout[]) {
+/** Refunds the payouts and the ledger don't account for, and ones the ledger seems to count twice. */
+export interface RefundCheck {
+  open: PayoutRefund[];
+  doubled: { refunds: PayoutRefund[]; entry: { date: string; amount: number } }[];
+}
+
+/**
+ * Negative income entries are refunds that went out on their own (or were typed in by hand). One accounts for a refund
+ * of the same amount, or for all of one day's refunds together. A refund already taken out of a deposit that has such
+ * an entry too is counted twice.
+ */
+function checkRefundEntries(
+  db: DB,
+  propertyId: number,
+  refunds: PayoutRefund[],
+  taken: Set<PayoutRefund>,
+): RefundCheck {
+  const entries = refunds.length
+    ? db
+        .select({ id: t.id, date: t.date, amountCents: t.amountCents })
+        .from(t)
+        .innerJoin(categories, eq(categories.id, t.categoryId))
+        .where(
+          and(
+            isNull(t.deletedAt),
+            eq(t.portfolioId, currentPortfolioId(db)),
+            eq(t.propertyId, propertyId),
+            eq(categories.kind, "income"),
+            lt(t.amountCents, 0),
+            notFeeImport,
+          ),
+        )
+        .all()
+    : [];
+  const used = new Set<number>();
+  // The bank's date or one typed in by hand: a little before the refund, or up to the window after it. Without a
+  // refund date, any time since the charge.
+  const entryFor = (amount: number, { date, charged }: PayoutRefund) => {
+    const from = dayNumber(date ?? charged);
+    const gap = (d: string) => dayNumber(d) - from;
+    const found = entries
+      .filter((e) => !used.has(e.id) && e.amountCents === -cents(amount))
+      .filter((e) => gap(e.date) >= -REFUND_AFTER_DAYS && (!date || gap(e.date) <= WINDOW_DAYS))
+      .sort((a, b) => Math.abs(gap(a.date)) - Math.abs(gap(b.date)))[0];
+    if (found) used.add(found.id);
+    return found;
+  };
+  /** Pairs refunds with entries: one each first, then one entry for all of a day's refunds together. */
+  const settle = (list: PayoutRefund[]) => {
+    const entered: RefundCheck["doubled"] = [];
+    let rest = list;
+    const pair = (group: PayoutRefund[]) => {
+      const e = entryFor(totalOf(group), group[0]!);
+      if (!e) return;
+      entered.push({ refunds: group, entry: { date: e.date, amount: e.amountCents / 100 } });
+      rest = rest.filter((r) => !group.includes(r));
+    };
+    for (const r of list) pair([r]);
+    for (const date of new Set(rest.map((r) => r.date))) {
+      const day = rest.filter((r) => r.date === date);
+      if (date && day.length > 1) pair(day);
+    }
+    return { rest, entered };
+  };
+
+  const open = settle(refunds.filter((r) => !taken.has(r))).rest;
+  return { open, doubled: settle([...taken]).entered };
+}
+
+/**
+ * Sets each payout's status: imported (live fee rows exist), ready (a deposit matched) or unmatched with a note.
+ * `payouts` come in "unmatched"; ones already "pending" are left alone. A payout with no deposit of its exact net can
+ * match one smaller by `refunds` made around then. Span `import.match_payouts`.
+ */
+export function matchPayouts(
+  db: DB,
+  provider: FeeProvider,
+  propertyId: number,
+  payouts: FeePayout[],
+  refunds: PayoutRefund[] = [],
+): RefundCheck {
+  return withSpan(
+    "import.match_payouts",
+    { "app.import.source": provider.source, "app.property.id": propertyId, "app.rows": payouts.length },
+    () => setPayoutStatuses(db, provider, propertyId, payouts, refunds),
+  );
+}
+
+function setPayoutStatuses(
+  db: DB,
+  provider: FeeProvider,
+  propertyId: number,
+  payouts: FeePayout[],
+  refunds: PayoutRefund[],
+): RefundCheck {
   const portfolio = currentPortfolioId(db);
   const withId = payouts.filter((p) => p.payout_id != null && p.status === "unmatched");
 
@@ -141,6 +286,31 @@ function setPayoutStatuses(db: DB, provider: FeeProvider, propertyId: number, pa
     }
   }
 
+  // Refunds are used once. Imported payouts first: their deposit is already known.
+  const taken = new Set<PayoutRefund>();
+  const explainShortfall = (p: FeePayout, deposit: number, ownOnly: boolean) => {
+    const short = cents(p.net) - cents(deposit);
+    if (short <= 0) return false;
+    const unused = refunds.filter((r) => !taken.has(r) && (!ownOnly || r.payout_id === p.payout_id));
+    const found = refundsAddingUpTo(unused, p, short);
+    if (!found) return false;
+    for (const r of found) taken.add(r);
+    takeRefunds(p, found);
+    return true;
+  };
+  // Every payout gets to explain itself by its own refunds before any takes another's.
+  const ownFirst = [true, false];
+  const rankOf = (p: FeePayout, date: string) => {
+    const gap = dayNumber(date) - dayNumber(p.date);
+    return Math.abs(gap) * 2 + (gap < 0 ? 1 : 0);
+  };
+  // In the order they were matched in (nearest deposit first), so each reads its refunds the same way again.
+  const known = withId
+    .filter((p) => p.status === "imported" && p.deposit)
+    .sort((a, b) => rankOf(a, a.deposit!.date) - rankOf(b, b.deposit!.date));
+  for (const ownOnly of ownFirst)
+    for (const p of known) if (p.refunded == null) explainShortfall(p, p.deposit!.amount, ownOnly);
+
   // Match the rest to deposits: same property, exact net, closest date in the window; one deposit per payout.
   const open = withId.filter((p) => p.status === "unmatched").sort((a, b) => a.date.localeCompare(b.date));
   if (open.length) {
@@ -163,24 +333,39 @@ function setPayoutStatuses(db: DB, provider: FeeProvider, propertyId: number, pa
       )
       .all();
     // Every (payout, deposit) pair by distance; a deposit on or after the payout beats one the same distance before.
-    const pairs = open.flatMap((p) =>
-      cands
-        .filter((c) => c.amountCents === cents(p.net) && (!p.min_deposit_date || c.date >= p.min_deposit_date))
-        .map((c) => {
-          const gap = dayNumber(c.date) - dayNumber(p.date);
-          return { p, c, gap, rank: Math.abs(gap) * 2 + (gap < 0 ? 1 : 0) };
-        })
-        .filter((x) => Math.abs(x.gap) <= WINDOW_DAYS),
-    );
-    pairs.sort((a, b) => a.rank - b.rank || a.c.id - b.c.id);
     const claimed = new Set<number>();
-    for (const { p, c, gap } of pairs) {
-      if (p.deposit || claimed.has(c.id)) continue;
-      claimed.add(c.id);
-      p.deposit = { id: c.id, date: c.date, amount: c.amountCents / 100, category: c.category };
-      p.status = "ready";
-      if (gap < 0 || gap > 10) p.notes.push(provider.dateNote(gap));
-    }
+    const claim = (
+      fits: (p: FeePayout, c: (typeof cands)[number]) => boolean,
+      accept: (p: FeePayout, c: (typeof cands)[number]) => boolean,
+    ) => {
+      const pairs = open
+        .filter((p) => !p.deposit)
+        .flatMap((p) =>
+          cands
+            .filter((c) => fits(p, c) && (!p.min_deposit_date || c.date >= p.min_deposit_date))
+            .map((c) => ({ p, c, gap: dayNumber(c.date) - dayNumber(p.date), rank: rankOf(p, c.date) }))
+            .filter((x) => Math.abs(x.gap) <= WINDOW_DAYS),
+        );
+      pairs.sort((a, b) => a.rank - b.rank || a.c.id - b.c.id);
+      for (const { p, c, gap } of pairs) {
+        if (p.deposit || claimed.has(c.id) || !accept(p, c)) continue;
+        claimed.add(c.id);
+        p.deposit = { id: c.id, date: c.date, amount: c.amountCents / 100, category: c.category };
+        p.status = "ready";
+        if (gap < 0 || gap > 10) p.notes.push(provider.dateNote(gap));
+      }
+    };
+    // Exact amounts for every payout first, so a refund never explains away a deposit that is another payout's own.
+    claim(
+      (p, c) => c.amountCents === cents(p.net),
+      () => true,
+    );
+    const smaller = (p: FeePayout, c: (typeof cands)[number]) => {
+      const gap = dayNumber(c.date) - dayNumber(p.date);
+      return c.amountCents > 0 && c.amountCents < cents(p.net) && gap >= 0 && gap <= REDUCED_DEPOSIT_DAYS;
+    };
+    if (refunds.length)
+      for (const ownOnly of ownFirst) claim(smaller, (p, c) => explainShortfall(p, c.amountCents / 100, ownOnly));
   }
   const first = db
     .select({ date: sql<string>`min(${t.date})` })
@@ -194,6 +379,7 @@ function setPayoutStatuses(db: DB, provider: FeeProvider, propertyId: number, pa
           ? "Before this property's ledger starts."
           : `No ${usd(p.net)} deposit found near ${p.date}. If it's missing, add it as Rental Income, then import this file again.`,
       );
+  return checkRefundEntries(db, propertyId, refunds, taken);
 }
 
 /** Per year (of the deposit, else the payout): the gross, the fees, what was deposited. Newest first. */
@@ -208,7 +394,8 @@ export function yearTotals(payouts: FeePayout[]) {
     const s = years.get(y) ?? { gross: 0, fees: 0, net: 0, imported_fees: 0, ready_fees: 0 };
     s.gross = r2(s.gross + p.gross);
     s.fees = r2(s.fees + p.fees);
-    s.net = r2(s.net + p.net);
+    // What reached the bank, once that's known: a refund can have come out of it.
+    s.net = r2(s.net + (p.deposit?.amount ?? p.net));
     if (p.status === "imported") s.imported_fees = r2(s.imported_fees + p.fees);
     if (p.status === "ready") s.ready_fees = r2(s.ready_fees + p.fees);
     years.set(y, s);
@@ -246,6 +433,8 @@ export function commitPayoutFees(
       const d = p.deposit!;
       const ids = externalIds(provider.source, p.payout_id!);
       const base = { property_id: pv.property_id, date: d.date, reference: p.payout_id! };
+      // The lists read this (`feePayout`): deposit + fee is then less than what the guests paid.
+      const after = p.refunded ? REFUNDED_MARK : "";
       return [
         {
           ...base,
@@ -253,7 +442,7 @@ export function commitPayoutFees(
           category_id: feeCategory.id,
           subcategory: name,
           // Short on purpose: both are linked to the deposit (linked_to), which the lists show.
-          description: `${name} fee`,
+          description: `${name} fee${after}`,
           external_id: ids.fee,
         },
         {
@@ -261,7 +450,7 @@ export function commitPayoutFees(
           amount: p.fees,
           category: d.category,
           subcategory: `${name} fees`,
-          description: `${name} fee added back`,
+          description: `${name} fee added back${after}`,
           external_id: ids.gross,
         },
       ];

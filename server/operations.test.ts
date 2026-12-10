@@ -83,6 +83,20 @@ describe("operations", () => {
     ).toEqual([]);
   });
 
+  it("passes `property` on to an operation that resolves it itself", async () => {
+    await call("POST", "/api/properties", { name: "One" });
+    const two = (await call("POST", "/api/properties", { name: "Two" })).json.id;
+    const text = "id,Created date (UTC),Amount,Fee,Transfer\n";
+    const r = await call("POST", "/api/import/stripe/preview", { text, property: two });
+    expect(r).toMatchObject({ status: 200, json: { property_id: two } });
+    // an entry's own property too, adding and moving it
+    const entry = { date: "2026-07-01", amount: -5, category: "Supplies", property: two };
+    const added = await call("POST", "/api/transactions", entry);
+    expect(added).toMatchObject({ status: 201, json: { property_id: two } });
+    const moved = await call("PATCH", `/api/transactions/${added.json.id}`, { property: "One" });
+    expect(moved.json.property_id).not.toBe(two);
+  });
+
   it("MCP advertises the schema each operation validates with", () => {
     expect(tools.map((t) => t.name).sort()).toEqual(
       mcpOps()

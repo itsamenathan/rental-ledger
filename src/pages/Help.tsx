@@ -186,9 +186,14 @@ const HELP_SECTIONS: Section[] = [
         <p>
           Importing the same file again adds nothing, and Undo on the done screen removes what was added. The fee and
           its add-back stay a pair: changing one's amount changes the other, deleting one deletes both, and moving or
-          deleting the deposit moves or deletes them with it (Undo brings them back). Refunds and disputes are only
-          listed: Stripe takes them out of a later payout, so enter them by hand. The first import sets Commissions ›
-          Stripe to never need a receipt; the export is the record.
+          deleting the deposit moves or deletes them with it (Undo brings them back). The first import sets Commissions
+          › Stripe to never need a receipt; the export is the record.
+        </p>
+        <p>
+          Stripe takes a refund out of a payout, which makes that deposit smaller, or out of your bank account. The
+          import matches the smaller deposit and says so on the payout; that deposit already counts the refund, so don't
+          enter it again. A refund it can't account for is listed above the payouts until there's a negative Rental
+          Income entry for it, which you only need when the money left your bank on its own. Disputes are only listed.
         </p>
       </>
     ),

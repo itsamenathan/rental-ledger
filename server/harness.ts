@@ -1129,19 +1129,27 @@ async function reset() {
   const shiftIso = (iso: string, n: number) =>
     new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
   const guests = ["Avery Lane", "Blake Moreno", "Casey Ward", "Devon Price", "Emery Stone", "Finley Shaw"];
-  const charge = (n: number, date: string, gross: number, fee: number, payout: string, status = "Paid") => {
+  const charge = (
+    n: number,
+    date: string,
+    gross: number,
+    fee: number,
+    payout: string,
+    status = "Paid",
+    refund?: { amount: number; date: string },
+  ) => {
     const guest = guests[n % guests.length]!;
     return [
       `ch_harness${String(n).padStart(4, "0")}`,
       `${date} 22:05:57`,
       gross.toFixed(2),
-      "0.00",
+      (refund?.amount ?? 0).toFixed(2),
       "usd",
       status === "Paid" ? "true" : "false",
       `"Charge Id: ${9000 + n}, Reservation Id: ${70000 + n}"`,
       status === "Paid" ? fee.toFixed(2) : "0.00",
       "Live",
-      "",
+      refund ? `${refund.date} 15:00:00` : "",
       status,
       `"Channel: homeaway - Guest: ""${guest}"" - Stay ${date.replace(/-/g, ".")} -> ${shiftIso(date, 3).replace(/-/g, ".")} - Payout Fee: ${gross.toFixed(2)} USD"`,
       "",
@@ -1152,16 +1160,23 @@ async function reset() {
   const stripeLines = vrboDeposits.map((r, n) => {
     // gross such that gross − (3.9% + 30¢) is the deposit
     const grossCents = Math.round(((r.amount + 0.3) / 0.961) * 100);
+    // The newest one had $150 refunded before it was paid out: the deposit is that much less than charges − fees.
+    const refund = n === vrboDeposits.length - 1 ? { amount: 150, date: shiftIso(r.date, -1) } : undefined;
     return charge(
       n,
       shiftIso(r.date, -2),
-      grossCents / 100,
+      grossCents / 100 + (refund?.amount ?? 0),
       (grossCents - Math.round(r.amount * 100)) / 100,
       `po_harness${n}`,
+      "Paid",
+      refund,
     );
   });
   const recent = shiftIso(todayIso, -20);
-  stripeLines.push(charge(90, recent, 512.4, 20.28, "po_harness_missing"));
+  // Also refunded since, with nothing in the ledger to show for it: warned about.
+  stripeLines.push(
+    charge(90, recent, 512.4, 20.28, "po_harness_missing", "Paid", { amount: 60, date: shiftIso(recent, 3) }),
+  );
   stripeLines.push(charge(91, shiftIso(recent, 1), 512.4, 0, "", "Failed"));
   stripeLines.push(charge(92, shiftIso(todayIso, -1), 288.1, 11.54, ""));
   const stripeCsv =

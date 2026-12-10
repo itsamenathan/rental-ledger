@@ -144,7 +144,13 @@ function LinkedPanel({ t, onOpen }: { t: Transaction; onOpen: (id: number) => vo
         </h3>
         <ul>
           <li>
-            <span className="lp-label">{p.provider === "Stripe" ? "Guest paid by card" : "Earned before fees"}</span>
+            <span className="lp-label">
+              {p.afterRefund
+                ? "After a refund, before fees"
+                : p.provider === "Stripe"
+                  ? "Guest paid by card"
+                  : "Earned before fees"}
+            </span>
             <span className="lp-amount">{money(p.gross)}</span>
             <span className="lp-where" />
           </li>
@@ -153,8 +159,7 @@ function LinkedPanel({ t, onOpen }: { t: Transaction; onOpen: (id: number) => vo
           {row("Fee added back to income", p.addBack)}
         </ul>
         <p className="muted small">
-          Income on your books is the {money(p.gross)} {grossLabel(p.provider)}; the {money(-p.fee.amount)} fee is an
-          expense.
+          Income on your books is the {money(p.gross)} {grossLabel(p)}; the {money(-p.fee.amount)} fee is an expense.
         </p>
       </section>
     );
