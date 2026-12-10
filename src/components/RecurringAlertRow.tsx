@@ -15,6 +15,9 @@ import { txParts } from "../month-view.ts";
 import { useDismissAlert } from "../recurring-dismiss.ts";
 import TodoRow from "./TodoRow.tsx";
 
+/** What an alert row reads of its bill: it never needs the month-by-month history. */
+type SeriesInfo = Omit<RecurringSeries, "history">;
+
 /** What's wrong with a recurring bill, without repeating its name (the row's title). */
 function alertNote(a: RecurringAlert) {
   // the server's second sentence: "It's usually about $79.99 around the 5th."
@@ -39,7 +42,7 @@ export default function RecurringAlertRow({
   linkMonth = true,
 }: {
   alert: RecurringAlert;
-  series?: RecurringSeries;
+  series?: SeriesInfo;
   property?: string;
   act: Act;
   onChanged: () => void;
@@ -54,7 +57,7 @@ export default function RecurringAlertRow({
   const link = (to: string) => (s ? at(s.property_id, to) : scoped(to));
   const date = s ? dateInMonth(a.month, s.expected_day) : "";
 
-  const quickAdd = (s: RecurringSeries) => {
+  const quickAdd = (s: SeriesInfo) => {
     let id = 0;
     void act(
       async () => {
@@ -113,7 +116,7 @@ export default function RecurringAlertRow({
 }
 
 /** The entries behind a possible duplicate, each with Delete (to the trash, with Undo). */
-function DuplicateEntries({ alert: a, series: s, act }: { alert: RecurringAlert; series: RecurringSeries; act: Act }) {
+function DuplicateEntries({ alert: a, series: s, act }: { alert: RecurringAlert; series: SeriesInfo; act: Act }) {
   const { canWrite } = useSession();
   const list = useApi<TxList>(
     `transactions${qs({

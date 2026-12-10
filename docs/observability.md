@@ -22,6 +22,9 @@ GET /api/todo                          server span: route, status, user, portfol
    └─ todo.receipts
 ```
 
+`GET /api/todo/list` (the To do page, op `get_todo_list`) has the same sections, plus `todo.entry_rows` and
+`todo.duplicate_rows` for the rows it lists.
+
 Every span of ours counts the SQL that ran inside it, its children's included (`app.db.query_count`,
 `app.db.time_ms`). A span whose duration is much longer than its `app.db.time_ms` spent that time in JavaScript. A
 high query count with a low total time is usually the same query repeated in a loop.

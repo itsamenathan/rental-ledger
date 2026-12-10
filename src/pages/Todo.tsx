@@ -6,57 +6,32 @@ import {
   trackRecurring,
   type Recurring,
   type RecurringAlert,
+  type RecurringSeries,
   type RecurringSuggestion,
   type Transaction,
-  type TxList,
 } from "../api.ts";
+import type { TodoSummary } from "../../server/services/todo.ts";
 import TodoRow from "../components/TodoRow.tsx";
 import RecurringSuggestionRow from "../components/RecurringSuggestionRow.tsx";
 import RecurringAlertRow from "../components/RecurringAlertRow.tsx";
 import PossibleDuplicateRow, { type PossibleDuplicateGroup } from "../components/PossibleDuplicateRow.tsx";
 import TxEditModal from "../components/TxEditModal.tsx";
 import { CandidateList, GuestNightList } from "../components/OwnerStays.tsx";
-import type { MonthCompare, StayCandidate } from "../owner-stays.ts";
 import { fmtDate, money, monthTitle } from "../format.ts";
 import { useAct, useApi, usePropertyPath, useProperty, useSession } from "../hooks.ts";
 import { txParts } from "../month-view.ts";
 import { dueText } from "../state-tax.ts";
 import HelpLink from "../components/HelpLink.tsx";
 
-export interface TodoSummary {
-  total: number;
-  flagged: number;
-  unallocated: number;
-  recurring: number;
-  recurring_notes: number;
-  missing_receipts: number;
-  receipts_year: number;
-  tax_season: boolean;
-  manager: number;
-  manager_months: { property_id: number; month: string; to_add: number; to_check: number }[];
-  occupancy: number;
-  occupancy_items: {
-    property_id: number;
-    property: string;
-    owner_stays: StayCandidate[];
-    guest_nights: MonthCompare[];
-  }[];
-  /** groups of saved entries that may be one entered twice; the entries come from `possible-duplicates` */
-  possible_duplicates: number;
-  state_tax: number;
-  state_tax_items: {
-    property_id: number;
-    property: string;
-    year: number;
-    quarter: number;
-    label: string;
-    due_date: string;
-    days_left: number;
-    status: "open" | "overdue";
-    gross: number;
-    complete: boolean;
-    location_id: string;
-  }[];
+export type { TodoSummary };
+
+/** GET /todo/list: the summary with the rows behind it (server/services/todo.ts `todoList`). */
+interface TodoList {
+  summary: TodoSummary;
+  /** flagged entries and expenses with no allocation, each once, oldest first; `total` counts past the list */
+  entries: { total: number; items: Transaction[] };
+  recurring: Pick<Recurring, "alerts" | "suggestions"> & { series: Omit<RecurringSeries, "history">[] };
+  possible_duplicates: { total: number; groups: PossibleDuplicateGroup[] };
 }
 
 /** Rows shown per group before "Show all". */
@@ -77,38 +52,36 @@ export default function Todo() {
   const { key, qs: pq, path: scoped } = useProperty();
   const at = usePropertyPath();
   const { overview, canWrite } = useSession();
-  const flagged = useApi<TxList>(`transactions?needs_review=true&sort=date_asc&limit=500&${pq}`);
-  const unallocated = useApi<TxList>(`transactions?kind=expense&allocation=none&sort=date_asc&limit=500&${pq}`);
-  const rec = useApi<Recurring>(`recurring?${pq}`);
-  const summary = useApi<TodoSummary>(`todo?${pq}`);
-  const dups = useApi<{ total: number; groups: PossibleDuplicateGroup[] }>(`possible-duplicates?limit=200&${pq}`);
+  const list = useApi<TodoList>(`todo/list?${pq}`);
+  const summary = list.data?.summary;
   const [editing, setEditing] = useState<number | null>(null);
 
   // Name each item's property only when the page covers several.
   const all = key === "all";
   const propName = (id: number) => (all ? overview.properties.find((p) => p.id === id)?.name : undefined);
 
-  // One row per entry, even when it's both flagged and missing its allocation.
-  const entries = new Map<number, { tx: Transaction; flagged: boolean; unallocated: boolean }>();
-  for (const tx of flagged.data?.items ?? []) entries.set(tx.id, { tx, flagged: true, unallocated: false });
-  for (const tx of unallocated.data?.items ?? [])
-    entries.set(tx.id, { tx, flagged: entries.has(tx.id), unallocated: true });
-  const entryRows = [...entries.values()].sort((a, b) => a.tx.date.localeCompare(b.tx.date));
-  const flaggedItems = flagged.data?.items ?? [];
+  // One row per entry, even when it's both flagged and missing its allocation (the server lists it once).
+  const entryRows = (list.data?.entries.items ?? []).map((tx) => ({
+    tx,
+    flagged: tx.needs_review,
+    unallocated: tx.kind === "expense" && !tx.allocation,
+  }));
+  const flaggedItems = entryRows.filter((r) => r.flagged).map((r) => r.tx);
 
-  const occ = summary.data?.occupancy_items ?? [];
+  const occ = summary?.occupancy_items ?? [];
   const ownerStays = occ.flatMap((o) =>
     o.owner_stays.map((c) => ({ ...c, property_id: o.property_id, property: propName(o.property_id) })),
   );
   const guestNights = occ.flatMap((o) =>
     o.guest_nights.map((m) => ({ ...m, property_id: o.property_id, property: propName(o.property_id) })),
   );
-  const dupGroups = dups.data?.groups ?? [];
-  const managerMonths = summary.data?.manager_months ?? [];
-  const stateTax = summary.data?.state_tax_items ?? [];
-  const alerts = rec.data?.alerts ?? [];
+  const dupGroups = list.data?.possible_duplicates.groups ?? [];
+  const managerMonths = summary?.manager_months ?? [];
+  const stateTax = summary?.state_tax_items ?? [];
+  const rec = list.data?.recurring;
+  const alerts = rec?.alerts ?? [];
   const bills = [...alerts.filter((a) => a.level === "warning"), ...alerts.filter((a) => a.level === "info")];
-  const suggestions = rec.data?.suggestions ?? [];
+  const suggestions = rec?.suggestions ?? [];
   /** Confirm a suggestion as a bill, or as not one; Undo deletes what was made. */
   const track = (sug: RecurringSuggestion, asBill: boolean) => {
     let id = 0;
@@ -120,14 +93,10 @@ export default function Todo() {
       () => deleteRecurring(id),
     );
   };
-  const seriesOf = (a: RecurringAlert) => rec.data?.series.find((x) => x.id === a.series_id);
+  const seriesOf = (a: RecurringAlert) => rec?.series.find((x) => x.id === a.series_id);
 
   const reloadAll = () => {
-    void flagged.reload();
-    void unallocated.reload();
-    void rec.reload();
-    void summary.reload();
-    void dups.reload();
+    void list.reload();
     window.dispatchEvent(new Event("todo:changed"));
   };
   /** Run a change, then say so, with Undo in the toast when it can be undone. */
@@ -163,8 +132,8 @@ export default function Todo() {
     );
   };
 
-  const total = summary.data?.total;
-  const receipts = summary.data?.tax_season && summary.data.missing_receipts > 0 ? summary.data : null;
+  const total = summary?.total;
+  const receipts = summary?.tax_season && summary.missing_receipts > 0 ? summary : null;
 
   return (
     <div className="page">
@@ -182,7 +151,7 @@ export default function Todo() {
       {entryRows.length > 0 && (
         <Group
           title="Transactions"
-          count={entryRows.length}
+          count={list.data?.entries.total}
           action={
             canWrite &&
             flaggedItems.length >= MARK_ALL_FROM && (
@@ -240,11 +209,7 @@ export default function Todo() {
       )}
 
       {dupGroups.length > 0 && (
-        <Group
-          title="Possible duplicates"
-          count={summary.data?.possible_duplicates ?? dupGroups.length}
-          shown={SHOWN_DUPLICATES}
-        >
+        <Group title="Possible duplicates" count={list.data?.possible_duplicates.total} shown={SHOWN_DUPLICATES}>
           {dupGroups.map((g) => (
             <PossibleDuplicateRow
               key={g.ids.join("-")}
