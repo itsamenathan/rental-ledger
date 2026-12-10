@@ -212,6 +212,33 @@ describe("reconcile + apply", () => {
     expect(again.created_expenses).toEqual([]);
   });
 
+  it("gives a created entry back to its own line when another line on the invoice has the same amount", () => {
+    const { db, actor } = setup(); // no manager subcategory, like a ledger kept without one
+    const text = [
+      "Invoice 88",
+      "Minut 2 $15.00 $30.00\nNoise metering",
+      "Silverware 1 $30.00 $30.00\nSilverware set",
+      "Total: $60.00",
+    ].join("\n");
+    const input = { property_id: HOME, invoice_text: text, month: "2026-10" };
+    const silverware = ms.previewManagerMonth(db, input).lines.find((l) => l.item === "Silverware")!;
+    const res = ms.applyManagerMonth(db, actor, {
+      ...input,
+      create_lines: [silverware.key],
+      overrides: { [silverware.key]: { category: "Supplies" } },
+    });
+    expect(res.created_expenses).toHaveLength(1);
+
+    const after = ms.previewManagerMonth(db, input);
+    expect(after.lines.map((l) => [l.item, l.status, l.transaction_id])).toEqual([
+      ["Minut", "missing", undefined],
+      ["Silverware", "exists", res.created_expenses[0]],
+    ]);
+    // Adding Silverware again does nothing; the Minut line is still offered.
+    const again = ms.applyManagerMonth(db, actor, { ...input, create_lines: [silverware.key] });
+    expect(again.created_expenses).toEqual([]);
+  });
+
   it("matches existing lines loosely when the ledger used a different category, and never overwrites a description", () => {
     const { db, actor } = setup({ history: true });
     const mgmt = ledger.createTransaction(db, null, {
