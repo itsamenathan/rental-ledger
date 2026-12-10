@@ -27,10 +27,11 @@
   `counted_twice` (both do) and `never_paid` (an entry for a refunded payout). Disputes are `warnings`. Stripe's `Fee` already includes `Application Fee` (the booking
   platform's share). Airbnb: fees = Service fee + Fast pay fee, gross = Paid out + fees (resolution adjustments are
   already in the deposit, noted only), remitted tax is left out, and a payout whose "arriving by" date hasn't passed
-  is pending and can only match a deposit dated on or after the payout. A fee and its add-back are deleted and
-  restored together (`feePartner` in ledger.ts), an edit to one's amount, date or property changes the other to match,
-  and a deposit moved to another date or property takes its fee rows along (`syncFeeRows`), as does deleting it (one
-  shared `deleted_at`, which restoring the deposit uses to bring them back); re-adding a deleted payout frees the old rows' external ids, and those
-  rows can't be restored beside the new pair. Header tests live in `fee-export-headers.ts`, shared with the app. The
+  is pending and can only match a deposit dated on or after the payout. The deposit and its pair have one owner,
+  `server/services/fee-pair.ts` (making the rows, their external ids, and what an edit, delete or restore takes along;
+  `ledger.ts` asks it and writes): a fee and its add-back are deleted and restored together, an edit to one's amount,
+  date or property changes the other to match, and a deposit moved to another date or property takes its fee rows
+  along, as does deleting it (one shared `deleted_at`, which restoring the deposit uses to bring them back); re-adding a
+  deleted payout frees the old rows' external ids, and those rows can't be restored beside the new pair. Header tests live in `fee-export-headers.ts`, shared with the app. The
   first import into a fee subcategory with no receipt rule of its own sets it to "never" (the
   export is the record; `receipt_rule_set` in the result).
