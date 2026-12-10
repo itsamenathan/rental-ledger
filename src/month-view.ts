@@ -186,12 +186,15 @@ export function feePayout(
     fee: line(fee),
     addBack: addBack ? line(addBack) : null,
     gross: Math.round((deposit.amount - fee.amount) * 100) / 100,
+    // A refund came out of the payout, so `gross` is that much less than before fees. Mirrors server/services/payout-fees.ts.
+    afterRefund: / \(after a refund\)$/.test(fee.description),
     self: t.id === deposit.id ? ("deposit" as const) : t.id === fee.id ? ("fee" as const) : ("addBack" as const),
   };
 }
 
 /** What the amount before fees is called: guests pay Stripe by card; Airbnb's is the host's gross earnings. */
-export const grossLabel = (provider: string) => (provider === "Stripe" ? "the guest paid" : "earned before fees");
+export const grossLabel = (p: { provider: string; afterRefund: boolean }) =>
+  p.afterRefund ? "left after a refund" : p.provider === "Stripe" ? "the guest paid" : "earned before fees";
 
 /**
  * The plain-words line under an entry that belongs with others. `nested`: the row sits right under its deposit, so it
@@ -202,14 +205,15 @@ export function linkSummary(t: Parameters<typeof feePayout>[0], nested = false):
   if (p) {
     const payout = `the ${fmtDate(p.deposit.date)} ${p.deposit.name} payout`;
     const kept = `${p.provider} kept ${money(-p.fee.amount)}`;
+    if (p.self === "deposit" && p.afterRefund) return `${money(p.gross)} after a refund, before fees; ${kept}`;
     if (p.self === "deposit")
       return p.provider === "Stripe"
         ? `Guest paid ${money(p.gross)} by card; ${kept}`
         : `Earned ${money(p.gross)}; ${kept}`;
     if (p.self === "fee") return nested ? `${p.provider}'s cut of this payout` : `${p.provider}'s cut of ${payout}`;
     return nested
-      ? `Brings income up to the ${money(p.gross)} ${grossLabel(p.provider)}`
-      : `Brings ${payout} up to the ${money(p.gross)} ${grossLabel(p.provider)}`;
+      ? `Brings income up to the ${money(p.gross)} ${grossLabel(p)}`
+      : `Brings ${payout} up to the ${money(p.gross)} ${grossLabel(p)}`;
   }
   const links = t.links ?? [];
   const name = (l: TxLink) => `${txParts(l).main} ${money(l.amount)}`;

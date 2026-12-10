@@ -15,8 +15,13 @@
   plain-words line (`linkSummary`: "Guest paid … by card; Stripe kept …", "Earned …; Airbnb kept …"); the edit dialog
   shows the payout's breakdown (`LinkedPanel`, from `feePayout` in month-view.ts) above Delete/Save, each line opening
   that entry. Anything that matches entries by amount filters them out with `notFeeImport` (manager `ledgerRows`, bank
-  CSV `findMatches`, recurring, and the fee imports' own deposit matching). Stripe refunds and disputes are warnings
-  only (the export doesn't say which payout they hit); Stripe's `Fee` already includes `Application Fee` (the booking
+  CSV `findMatches`, recurring, and the fee imports' own deposit matching). Stripe's export doesn't say
+  which payout a refund came out of, so none is ever added: payouts with no exact deposit are then tried against
+  smaller ones, short by refunds made from 35 days before the payout's date to 7 after (exact matches go first, each
+  refund is used once). Their fee rows' descriptions end "(after a refund)", which the lists read to not call the total
+  what the guest paid, and "Deposited" per year counts the matched deposit. A refund neither a deposit nor a negative
+  income entry of its amount (or of that day's refunds together) accounts for is a warning, as is one both do (counted
+  twice); disputes are always warnings. Stripe's `Fee` already includes `Application Fee` (the booking
   platform's share). Airbnb: fees = Service fee + Fast pay fee, gross = Paid out + fees (resolution adjustments are
   already in the deposit, noted only), remitted tax is left out, and a payout whose "arriving by" date hasn't passed
   is pending and can only match a deposit dated on or after the payout. A fee and its add-back are deleted and

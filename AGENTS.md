@@ -160,7 +160,8 @@ entry, a pair of equal entries a day apart ("Possible duplicates"), plus last mo
   Fidelity-style cash account: Airbnb deposits among money market reinvestment/dividend pairs) for trying skip rules,
   `data/sample-stripe-payments.csv` (Stripe payments export for Harbor View's VRBO deposits, plus one payout with no
   deposit and one not paid out yet; the older half is already imported, so those deposits show their linked Stripe
-  fee and add-back) for the Stripe fee import, `data/sample-airbnb-transactions.csv` (Airbnb earnings export for
+  fee and add-back; the newest charge had a refund taken out of its deposit, and the one with no deposit a refund that
+  gets warned about) for the Stripe fee import, `data/sample-airbnb-transactions.csv` (Airbnb earnings export for
   Harbor View's Airbnb deposits, one with a resolution adjustment, one with no deposit and one on its way; older half
   imported) for the Airbnb fee import, `data/sample-airbnb.ics` (one new
   reservation) for trying "Import .ics file" on the Calendar page, and `data/sample-airbnb-reservations.csv` for
