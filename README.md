@@ -147,7 +147,8 @@ build time. Building from a copy without `.git`, pass `--build-arg GIT_SHA=… -
 shows the build date only. See `compose.example.yaml`. Everything persistent lives in `/data` (`rental.db` plus `uploads/` for receipts);
 back up that volume. Run the CLI inside the container with `docker exec <ctr> node server/cli.ts …`.
 
-CI publishes an image for every commit on `main` once the checks pass: `ghcr.io/itsamenathan/rental-ledger:<short sha>`
+CI publishes an image for every commit on `main` once the checks pass and the built image has started with an empty
+`/data` and answered `/healthz` (`scripts/container-smoke-test.sh`; pull requests run the same start): `ghcr.io/itsamenathan/rental-ledger:<short sha>`
 (e.g. `:5d17935`) and `:latest`, which follows the newest one. The package is public, so pulling needs no login. Only
 the 10 newest images are kept: pin a `<short sha>` and it will stop being pullable once it's older than that.
 
