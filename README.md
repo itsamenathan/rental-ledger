@@ -66,7 +66,7 @@ Income and expense tracking for short-term rental properties, built for year-end
 
 ## Stack
 
-Vite+ (`vp`) · React 19 + React Router · Hono on Node 24 · SQLite (better-sqlite3) + Drizzle ORM · Zod · MCP SDK.
+Vite+ (`vp`) · React 19 + React Router · Hono on Node 26 · SQLite (better-sqlite3) + Drizzle ORM · Zod · MCP SDK.
 The server is TypeScript run directly by Node (type stripping), so there is no server build step.
 
 ```
@@ -84,9 +84,9 @@ src/                React SPA
 
 ## Development
 
-Requires Node 24 (pinned in `.node-version`). The server and CLI run TypeScript directly, which needs a Node
+Requires Node 26 (pinned in `.node-version`). The server and CLI run TypeScript directly, which needs a Node
 built with TypeScript support. If `node -p process.features.typescript` prints `false`, let Vite+ manage Node
-with `vp env on node`, or prefix commands with `vp env exec --node 24`.
+with `vp env on node`, or prefix commands with `vp env exec --node 26`.
 
 ```sh
 vp install

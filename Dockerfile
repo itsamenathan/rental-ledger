@@ -10,7 +10,7 @@ COPY --chown=vp:vp . .
 ARG GIT_SHA
 ARG GIT_DATE
 RUN vp build
-# Export the exact Node.js from .node-version for the runtime stage. .node-version is a range ("24"), which resolves to
+# Export the exact Node.js from .node-version for the runtime stage. .node-version is a range ("26"), which resolves to
 # the newest release, so install it first: the image only ships the Node it was built with, and a newer release
 # (24.23.0 after the image's 24.22.x) made `vp env which node` fail.
 RUN vp env install && cp "$(vp env which node | head -1)" /tmp/node
@@ -24,6 +24,8 @@ RUN vp install --frozen-lockfile --prod
 # --- runtime: Node + built SPA + server source (run via Node type stripping) ---
 FROM debian:bookworm-slim AS runtime
 WORKDIR /app
+# Node 26 links against libatomic, which the slim image doesn't have.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 && rm -rf /var/lib/apt/lists/*
 ENV NODE_ENV=production \
     PORT=3000 \
     DATA_DIR=/data \
