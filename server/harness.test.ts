@@ -42,6 +42,8 @@ describe("test harness data", () => {
       "light bulbs",
       "queen flat sheet",
     ]);
+    // two lines of one amount, each to be added (and recognised) on its own
+    expect(parsed[2]!.lines.filter((l) => l.amount === 15).map((l) => l.item)).toEqual(["Minut", "Supplies"]);
   });
 
   it("has a hand-typed entry that looks like last month's invoiced hot tub charge (a possible duplicate)", () => {

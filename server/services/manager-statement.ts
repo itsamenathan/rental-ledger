@@ -1061,25 +1061,28 @@ function analyze(db: DB, input: PreviewInput, ctx?: ManagerContext): Analysis {
     const used = new Set<number>();
     const suggested = flat.map((f) => suggestCategory(f.l.item, history, categoryByName));
     const matchOf = new Map<number, LedgerRow>();
-    // Own pass: an entry this page created from the line (`apply` writes the invoice number as its reference and the
-    // line's text as its description), whatever category it was given afterwards.
+    // Own passes: an entry this page created from the line (`apply` writes the invoice number as its reference and the
+    // line's text as its description), whatever category it was given afterwards. ownExact (reference and text) runs
+    // for every line first, so two equal-amount lines on one invoice each get their own entry back; ownReference
+    // (reference alone) then catches an entry whose description was edited since.
     // Strict pass: same amount and category. Loose pass: same amount on this manager's rows (category may differ);
     // without a manager subcategory there is nothing to tell their rows from any other purchase, so skip it.
-    for (const pass of ["own", "strict", ...(subcategory ? ["loose"] : [])] as const) {
+    for (const pass of ["ownExact", "ownReference", "strict", ...(subcategory ? ["loose"] : [])] as const) {
       flat.forEach((f, n) => {
         if (matchOf.has(n)) return;
         const own = createdReference(f.inv.number);
+        if (pass === "ownReference" && !own) return;
         const hit = pool.find(
           (p) =>
             !used.has(p.id) &&
             p.amountCents === -cents(f.l.amount) &&
-            (pass === "own"
-              ? own
+            (pass === "ownExact"
+              ? p.reference === own && p.description === createdDescription(f.l)
+              : pass === "ownReference"
                 ? p.reference === own
-                : p.reference === "" && p.description === createdDescription(f.l)
-              : pass === "strict"
-                ? suggested[n] != null && p.categoryId === suggested[n]!.id
-                : p.subcategory === subcategory),
+                : pass === "strict"
+                  ? suggested[n] != null && p.categoryId === suggested[n]!.id
+                  : p.subcategory === subcategory),
         );
         if (hit) {
           used.add(hit.id);
