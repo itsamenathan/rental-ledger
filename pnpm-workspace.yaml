@@ -3,6 +3,8 @@ catalog:
   vite-plus: 1.10.0
 overrides:
   vite@*: "catalog:"
+  # drizzle-kit still loads an esbuild with a dev-server advisory (GHSA-67mh-4wv8-2f99) through this deprecated loader.
+  "@esbuild-kit/core-utils>esbuild": ^0.25.0
 peerDependencyRules:
   allowAny:
     - vite
