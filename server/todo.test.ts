@@ -18,6 +18,7 @@ const { seedDefaults } = await import("./seed.ts");
 const { TEST_CATEGORIES } = await import("./test-categories.ts");
 const { users } = await import("./db/schema.ts");
 const ledger = await import("./services/ledger.ts");
+const props = await import("./services/properties.ts");
 const { todoList, todoSummary } = await import("./services/todo.ts");
 
 const TODAY = "2026-11-11";
@@ -27,7 +28,7 @@ function setup() {
   seedDefaults(db, TEST_CATEGORIES);
   const user = db.insert(users).values({ email: "t@example.com", role: "admin" }).returning().get();
   const actor = { user: { ...user, role: "admin" as const }, apiKeyId: null, canWrite: true, via: "web" as const };
-  const cottage = ledger.listProperties(db)[0]!;
+  const cottage = props.listProperties(db)[0]!;
   const add = (date: string, amount: number, extra: Record<string, unknown> = {}) =>
     ledger.createTransaction(db, actor, {
       property_id: cottage.id,
