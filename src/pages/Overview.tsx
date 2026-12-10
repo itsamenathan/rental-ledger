@@ -13,7 +13,7 @@ import {
 } from "../components/Charts.tsx";
 import TxEditModal from "../components/TxEditModal.tsx";
 import { TxRow, type RowCtx } from "../components/TxRows.tsx";
-import type { TodoSummary } from "./Todo.tsx";
+import type { TodoSummary } from "../../server/services/todo.ts";
 import { money, money0, monthLabel, percent, thisMonth, THIS_YEAR, todoCount } from "../format.ts";
 import { useApi, usePendingByEntry, usePropertyPath, useSession, useWorkingYear, useProperty } from "../hooks.ts";
 import { YearSelect } from "../lib.tsx";

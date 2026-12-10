@@ -15,7 +15,8 @@
   `recurring_id`; the entry form's More → Recurring sets it, or starts a bill from the entry (`trackSeries` after the
   save). `monthChecklist` items carry `candidates`: unlinked entries of the month with the bill's property, category and
   subcategory, offered as "Is it …? Link" while the bill is unpaid. Suggestions also show on To do ("Look like recurring bills",
-  and `recurring_suggestions` in `todoSummary`), never counted in the badge. `backfillRecurringSeries` (db.ts, after migrating, once per
+  and `recurring_suggestions` in `todoSummary`; the page reads series, alerts and suggestions from `todoList`, `GET
+  /api/todo/list`, which works them out once with the counts), never counted in the badge. `backfillRecurringSeries` (db.ts, after migrating, once per
   portfolio via `portfolios.recurring_backfilled`; the migration set existing portfolios to false) converted the old
   detection's bills and legacy dismissals (`series_key`, read only there) and linked later entries by the same rule;
   the `series_key` column and the `recurring_dismissals` month = '' meaning are legacy. Tests in `server/recurring.test.ts`

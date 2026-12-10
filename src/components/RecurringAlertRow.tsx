@@ -1,22 +1,11 @@
 import { Link, useLocation } from "react-router";
-import {
-  addLinkFor,
-  api,
-  qs,
-  type RecurringAlert,
-  type RecurringSeries,
-  type Transaction,
-  type TxList,
-} from "../api.ts";
+import { addLinkFor, api, qs, type RecurringAlert, type SeriesInfo, type Transaction, type TxList } from "../api.ts";
 import { dateInMonth, fmtDate, money, monthTitle } from "../format.ts";
 import { useApi, usePropertyPath, useScopedPath, useSession, type Act } from "../hooks.ts";
 import { Amount } from "../lib.tsx";
 import { txParts } from "../month-view.ts";
 import { useDismissAlert } from "../recurring-dismiss.ts";
 import TodoRow from "./TodoRow.tsx";
-
-/** What an alert row reads of its bill: it never needs the month-by-month history. */
-type SeriesInfo = Omit<RecurringSeries, "history">;
 
 /** What's wrong with a recurring bill, without repeating its name (the row's title). */
 function alertNote(a: RecurringAlert) {

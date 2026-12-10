@@ -6,7 +6,7 @@ import {
   trackRecurring,
   type Recurring,
   type RecurringAlert,
-  type RecurringSeries,
+  type SeriesInfo,
   type RecurringSuggestion,
   type Transaction,
 } from "../api.ts";
@@ -23,14 +23,12 @@ import { txParts } from "../month-view.ts";
 import { dueText } from "../state-tax.ts";
 import HelpLink from "../components/HelpLink.tsx";
 
-export type { TodoSummary };
-
 /** GET /todo/list: the summary with the rows behind it (server/services/todo.ts `todoList`). */
 interface TodoList {
   summary: TodoSummary;
   /** flagged entries and expenses with no allocation, each once, oldest first; `total` counts past the list */
   entries: { total: number; items: Transaction[] };
-  recurring: Pick<Recurring, "alerts" | "suggestions"> & { series: Omit<RecurringSeries, "history">[] };
+  recurring: Pick<Recurring, "alerts" | "suggestions"> & { series: SeriesInfo[] };
   possible_duplicates: { total: number; groups: PossibleDuplicateGroup[] };
 }
 

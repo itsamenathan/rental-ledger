@@ -45,7 +45,8 @@
   Entries already saved are scanned by the same rule (`server/services/duplicate-scan.ts`): connected groups (day 1, 4,
   7 are one) over the whole history, one To do row each ("Possible duplicates", `PossibleDuplicateRow`; the newest 5,
   then "Show all"), counted in the badge (`todoSummary`: `possible_duplicates` + `possible_duplicate_groups`; REST
-  `GET /api/possible-duplicates`, MCP `list_possible_duplicates`). A group a recurring bill's duplicate alert already
+  `GET /api/possible-duplicates`, MCP `list_possible_duplicates`; the To do page reads the newest 200 groups with their
+  entries from `GET /api/todo/list`, `todoList`). A group a recurring bill's duplicate alert already
   names is left out (`recurring().duplicate_alert_ids`, which counts dismissed alerts too). It writes nothing and never
   sets `needs_review`. "Not a duplicate" (`POST /api/possible-duplicates/dismiss {ids}`, MCP
   `dismiss_possible_duplicates`, undo = `/restore`) stores each matching pair of the group in
