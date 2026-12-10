@@ -12,3 +12,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Node types follow the runtime (.node-version and the image). Raise them by hand when Node's major moves.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
