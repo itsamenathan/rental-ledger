@@ -31,6 +31,12 @@
   `details.failures`, and returns `before` (each entry's `RESTORABLE_ENTRY_FIELDS`, the same list change history puts
   back, + `refund: true` so a refund passes the sign check + `expected_updated_at`); Undo sends them back as
   `{changes: [{id, patch}]}` (`src/bulk-update.ts`), and a payout fee's partner follows as on any edit.
+- Entry form (`src/components/TxForm.tsx`: Add, the edit dialog, and editing an entry waiting in the outbox) only
+  renders a draft; its rules live in `src/entry-draft.ts` (no React, tested in `src/entry-draft.test.ts`): how a draft
+  starts (saved entry, outbox payload or prefill), what each pick changes (the amount's sign from kind + refund,
+  direct/indirect following the category until picked, a known payee filling the category, the category carried over
+  by "Save & add another"), and the create payload and offline edit's patch (`changedFields`). A new entry field goes in
+  that file only: `Seed`, `seedFromPayload`, `PATCH_KEYS`, `Draft`, `startDraft`, `EntryPayload` and `toSave`; payloads already in someone's outbox keep opening.
 - Possible duplicates (`GLOSSARY.md`, `possibleDuplicates` in `ledger.ts`): a warning, never a refusal. One rule: live
   entries of the same property with exactly the same signed amount within `POSSIBLE_DUPLICATE_DAYS` (3,
   `server/services/duplicate-window.ts`, shared with the CSV import's default `window_days` and the app), payout fee rows
