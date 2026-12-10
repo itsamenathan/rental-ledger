@@ -64,9 +64,7 @@ async function restInput(c: Context, op: Operation, b: RestBinding): Promise<{ o
   }
   if (typeof body !== "object" || body === null) throw badRequest("Expected a JSON object");
   // A body's property_id / property, else the query string's, is the property `execute` resolves.
-  const merged: Record<string, unknown> = { ...query, ...body, ...params, ...b.with };
-  if (merged.property == null && merged.property_id != null) merged.property = merged.property_id;
-  return { op, raw: merged };
+  return { op, raw: { ...query, ...body, ...params, ...b.with } };
 }
 
 function mount(op: Operation, b: RestBinding) {

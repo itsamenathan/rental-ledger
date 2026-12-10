@@ -17,6 +17,8 @@ const receipts = await import("./services/receipts.ts");
 const cats = await import("./services/categories.ts");
 const { todoSummary } = await import("./services/todo.ts");
 const { undoAudit } = await import("./services/undo.ts");
+/** seedDefaults' property */
+const HOME = 1;
 
 function setup() {
   const db = openDb(":memory:");
@@ -324,7 +326,7 @@ describe("one list everywhere", () => {
     const sorted = (ids: number[]) => [...ids].sort((a, b) => a - b);
     const service = sorted(needing().filter((id) => ledger.getTransaction(db, id).date.startsWith("2026")));
     const files2026 = library.listFiles(db, { year: 2026 });
-    const tax = reports.taxReport(db, 2026).checks.find((c) => c.code === "missing_receipts");
+    const tax = reports.taxReport(db, 2026, HOME).checks.find((c) => c.code === "missing_receipts");
     const filter = ledger.listTransactions(db, { needs_receipt: "true", year: 2026, limit: 500 });
     const todo = todoSummary(db, { today: "2026-11-16" });
 

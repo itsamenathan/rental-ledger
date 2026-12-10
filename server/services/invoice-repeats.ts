@@ -14,8 +14,7 @@ import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { invoiceRepeatDismissals } from "../db/schema.ts";
 import { audit, badRequest, notFound, requireWrite, type Actor } from "../context.ts";
-import { propertyScope } from "../portfolio.ts";
-import { resolvePropertyId } from "./ledger.ts";
+import { propertyScope, ownPropertyId } from "../portfolio.ts";
 import type { InvoiceLine } from "./manager-statement.ts";
 
 const MONTH_NAMES = [
@@ -281,10 +280,8 @@ export interface RepeatDismissal {
   created_at: string;
 }
 
-const ref = z.union([z.number().int(), z.string()]);
-
-export function listRepeatDismissals(db: DB, raw: { property?: number | string } = {}): RepeatDismissal[] {
-  const propertyId = resolvePropertyId(db, raw.property);
+export function listRepeatDismissals(db: DB, raw: { property_id: number }): RepeatDismissal[] {
+  const propertyId = ownPropertyId(db, raw.property_id);
   const d = invoiceRepeatDismissals;
   return db
     .select({ id: d.id, property_id: d.propertyId, phrase: d.phrase, note: d.note, created_at: d.createdAt })
@@ -315,8 +312,7 @@ export function dismissedPhrases(db: DB, propertyId: number): Map<string, number
 }
 
 export const repeatDismissInput = z.object({
-  property: ref.optional(),
-  property_id: z.number().int().optional(),
+  property_id: z.number().int(),
   phrase: z
     .string()
     .trim()
@@ -330,7 +326,7 @@ export const repeatDismissInput = z.object({
 export function dismissRepeat(db: DB, actor: Actor, raw: unknown) {
   requireWrite(actor);
   const i = repeatDismissInput.parse(raw);
-  const propertyId = resolvePropertyId(db, i.property_id ?? i.property);
+  const propertyId = ownPropertyId(db, i.property_id);
   const phrase = normalizePhrase(i.phrase);
   if (!phrase) throw badRequest("Nothing left of that phrase to remember");
   return tx(db, () => {

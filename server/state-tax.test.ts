@@ -14,6 +14,8 @@ const docs = await import("./services/manager-documents.ts");
 const st = await import("./services/state-tax.ts");
 const { todoSummary } = await import("./services/todo.ts");
 const { eq } = await import("drizzle-orm");
+/** seedDefaults' property */
+const HOME = 1;
 
 // All names, ids and amounts below are invented. Columns match by suffix, like any manager's export.
 const HEADER = 'Guest,Channel,"Check-in date","Check-out date",XyzOwnerPayout,XyzTaxes,Nights,"Reservation ID"';
@@ -31,7 +33,7 @@ function setup(categories: Parameters<typeof seedDefaults>[1] = TEST_CATEGORIES)
       db,
       actor,
       [{ filename: `${month}.csv`, contentType: "text/csv", data: new TextEncoder().encode(body) }],
-      { month },
+      { property_id: HOME, month },
     );
   return { db, actor, save };
 }
@@ -86,7 +88,7 @@ describe("quarter gross", () => {
       ),
     );
 
-    const q1 = st.stateTaxQuarter(db, { year: 2026, quarter: 1, today: "2026-04-10" });
+    const q1 = st.stateTaxQuarter(db, { property_id: HOME, year: 2026, quarter: 1, today: "2026-04-10" });
     expect(q1.reservations.map((r) => r.reservation_id)).toEqual(["V0", "V1", "D1"]);
     expect(q1.gross).toBe(2100.3);
     expect(q1.taxes_collected).toBe(112);
@@ -96,11 +98,11 @@ describe("quarter gross", () => {
     expect(q1.complete).toBe(true);
     expect(q1.status).toBe("open");
 
-    const q2 = st.stateTaxQuarter(db, { year: 2026, quarter: 2, today: "2026-04-10" });
+    const q2 = st.stateTaxQuarter(db, { property_id: HOME, year: 2026, quarter: 2, today: "2026-04-10" });
     expect(q2.reservations.map((r) => r.reservation_id)).toEqual(["V2", "V3"]);
     expect(q2.gross).toBe(1599);
     expect(q2.status).toBe("in_progress");
-    const q4 = st.stateTaxQuarter(db, { year: 2025, quarter: 4, today: "2026-04-10" });
+    const q4 = st.stateTaxQuarter(db, { property_id: HOME, year: 2025, quarter: 4, today: "2026-04-10" });
     expect(q4.reservations).toEqual([]);
     expect(q4.missing_months).toEqual(["2025-10", "2025-11", "2025-12"]);
   });
@@ -115,12 +117,12 @@ describe("quarter gross", () => {
         row("X3", "vrbo", "2026-12-29", "2027-01-01", "$50.00"), // out on the first day
       ),
     );
-    const y = st.stateTaxYear(db, { year: 2026, today: "2027-02-01" });
+    const y = st.stateTaxYear(db, { property_id: HOME, year: 2026, today: "2027-02-01" });
     expect(y.quarters[3]!.reservations.map((r) => r.reservation_id)).toEqual(["X1"]);
     expect(y.quarters[3]!.gross).toBe(300);
     expect(y.quarters[3]!.due_date).toBe("2027-01-20");
     expect(y.quarters[3]!.status).toBe("overdue");
-    const q1 = st.stateTaxQuarter(db, { year: 2027, quarter: 1, today: "2027-02-01" });
+    const q1 = st.stateTaxQuarter(db, { property_id: HOME, year: 2027, quarter: 1, today: "2027-02-01" });
     expect(q1.reservations.map((r) => r.reservation_id)).toEqual(["X3", "X2"]);
     expect(q1.gross).toBe(250);
     expect(q1.taxes_collected).toBe(16);
@@ -136,10 +138,10 @@ describe("quarter gross", () => {
         row("M3", "Booking Engine", "2026-06-29", "2026-07-02", "$3.00"),
       ),
     );
-    const q2 = st.stateTaxQuarter(db, { year: 2026, quarter: 2, today: "2026-08-01" });
+    const q2 = st.stateTaxQuarter(db, { property_id: HOME, year: 2026, quarter: 2, today: "2026-08-01" });
     expect(q2.reservations.map((r) => r.reservation_id)).toEqual(["M1"]);
     expect(q2.gross).toBe(100);
-    const q3 = st.stateTaxQuarter(db, { year: 2026, quarter: 3, today: "2026-08-01" });
+    const q3 = st.stateTaxQuarter(db, { property_id: HOME, year: 2026, quarter: 3, today: "2026-08-01" });
     expect(q3.reservations.map((r) => r.reservation_id)).toEqual(["M2", "M3"]);
     expect(q3.gross).toBe(23);
   });
@@ -148,7 +150,7 @@ describe("quarter gross", () => {
     const { db, save } = setup();
     await save("2026-07", csv(row("V1", "vrbo", "2026-07-05", "2026-07-08", "$100.00")));
     await save("2026-09", csv(row("V2", "vrbo", "2026-09-05", "2026-09-08", "$100.00")));
-    const q = st.stateTaxQuarter(db, { year: 2026, quarter: 3, today: "2026-10-05" });
+    const q = st.stateTaxQuarter(db, { property_id: HOME, year: 2026, quarter: 3, today: "2026-10-05" });
     expect(q.missing_months).toEqual(["2026-08"]);
     expect(q.warnings).toHaveLength(1);
     expect(q.warnings[0]).toContain("No manager statement is saved for August 2026");
@@ -159,7 +161,7 @@ describe("quarter gross", () => {
   it("warns when counted reservations have no channel", async () => {
     const { db, save } = setup();
     await save("2026-07", csv(row("N1", "", "2026-07-05", "2026-07-08", "$100.00")));
-    const q = st.stateTaxQuarter(db, { year: 2026, quarter: 3, today: "2026-07-20" });
+    const q = st.stateTaxQuarter(db, { property_id: HOME, year: 2026, quarter: 3, today: "2026-07-20" });
     expect(q.gross).toBe(100);
     expect(q.warnings.some((w) => w.includes("no channel"))).toBe(true);
   });
@@ -174,7 +176,14 @@ describe("paying a quarter", () => {
     await save("2026-07", csv(row("V1", "vrbo", "2026-07-05", "2026-07-08", "$1,234.56")));
     await save("2026-08", csv(row("A1", "airbnb", "2026-08-05", "2026-08-08", "$10.00")));
     await save("2026-09", csv(row("A2", "airbnb", "2026-09-05", "2026-09-08", "$10.00")));
-    const input = { year: 2026, quarter: 3, paid_date: "2026-10-15", amount_paid: 98.76, confirmation: "CONF-1" };
+    const input = {
+      property_id: HOME,
+      year: 2026,
+      quarter: 3,
+      paid_date: "2026-10-15",
+      amount_paid: 98.76,
+      confirmation: "CONF-1",
+    };
     const r = st.markStateTaxPaid(db, actor, input);
     expect(r.status).toBe("paid");
     expect(r.filing).toMatchObject({ amount_paid: 98.76, gross_filed: 1234.56, confirmation: "CONF-1" });
@@ -201,15 +210,15 @@ describe("paying a quarter", () => {
   it('records the payment under "Taxes - other" in a portfolio with the starter categories, or the named category', async () => {
     // the starter list has no plain "Taxes"; "Taxes - other" (direct) is its stand-in
     const { db, actor } = setup(DEFAULT_CATEGORIES);
-    const input = { year: 2026, quarter: 1, paid_date: "2026-04-15", amount_paid: 40 };
-    expect(st.stateTaxYear(db, { year: 2026 }).category).toBe("Taxes - other");
+    const input = { property_id: HOME, year: 2026, quarter: 1, paid_date: "2026-04-15", amount_paid: 40 };
+    expect(st.stateTaxYear(db, { property_id: HOME, year: 2026 }).category).toBe("Taxes - other");
     st.markStateTaxPaid(db, actor, input);
     const rows = ledger.listTransactions(db, { category: "Taxes - other", limit: 50 }).items;
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ amount: -40, subcategory: "", allocation: "direct" });
     // it's offered as a candidate for a later quarter's link too
     ledger.createTransaction(db, actor, { date: "2026-07-14", amount: -9, category: "Taxes - other" });
-    expect(st.stateTaxQuarter(db, { year: 2026, quarter: 2 }).candidates).toHaveLength(1);
+    expect(st.stateTaxQuarter(db, { property_id: HOME, year: 2026, quarter: 2 }).candidates).toHaveLength(1);
     // an explicit category wins
     st.markStateTaxPaid(db, actor, { ...input, quarter: 2, paid_date: "2026-07-15", category: "Miscellaneous" });
     expect(ledger.listTransactions(db, { category: "Miscellaneous", limit: 50 }).items).toHaveLength(1);
@@ -221,9 +230,15 @@ describe("paying a quarter", () => {
   it("links an existing expense instead of creating one, and won't link it twice", () => {
     const { db, actor } = setup();
     const t = ledger.createTransaction(db, actor, { date: "2026-04-18", amount: -55.5, category: "Taxes" });
-    const q1 = st.stateTaxQuarter(db, { year: 2026, quarter: 1, today: "2026-05-01" });
+    const q1 = st.stateTaxQuarter(db, { property_id: HOME, year: 2026, quarter: 1, today: "2026-05-01" });
     expect(q1.candidates.map((c) => c.id)).toEqual([t.id]);
-    const r = st.markStateTaxPaid(db, actor, { year: 2026, quarter: 1, transaction_id: t.id, gross_filed: 900 });
+    const r = st.markStateTaxPaid(db, actor, {
+      property_id: HOME,
+      year: 2026,
+      quarter: 1,
+      transaction_id: t.id,
+      gross_filed: 900,
+    });
     expect(r.filing).toMatchObject({
       amount_paid: 55.5,
       paid_date: "2026-04-18",
@@ -234,12 +249,13 @@ describe("paying a quarter", () => {
     // without statements the computed gross ($0) isn't recorded as what was filed
     const other = ledger.createTransaction(db, actor, { date: "2025-10-15", amount: -20, category: "Taxes" });
     expect(
-      st.markStateTaxPaid(db, actor, { year: 2025, quarter: 3, transaction_id: other.id }).filing!.gross_filed,
+      st.markStateTaxPaid(db, actor, { property_id: HOME, year: 2025, quarter: 3, transaction_id: other.id }).filing!
+        .gross_filed,
     ).toBeNull();
-    expect(() => st.markStateTaxPaid(db, actor, { year: 2026, quarter: 2, transaction_id: t.id })).toThrow(
-      /already the payment for Q1 2026/,
-    );
-    expect(st.stateTaxQuarter(db, { year: 2026, quarter: 2 }).candidates).toEqual([]);
+    expect(() =>
+      st.markStateTaxPaid(db, actor, { property_id: HOME, year: 2026, quarter: 2, transaction_id: t.id }),
+    ).toThrow(/already the payment for Q1 2026/);
+    expect(st.stateTaxQuarter(db, { property_id: HOME, year: 2026, quarter: 2 }).candidates).toEqual([]);
   });
 
   it("refuses an income row or another property's expense as the payment", () => {
@@ -254,7 +270,7 @@ describe("paying a quarter", () => {
     const props = ledger.listProperties(db);
     const mine = props.find((p) => p.id !== other.id)!;
     expect(() =>
-      st.markStateTaxPaid(db, actor, { property: mine.id, year: 2026, quarter: 1, transaction_id: theirs.id }),
+      st.markStateTaxPaid(db, actor, { property_id: mine.id, year: 2026, quarter: 1, transaction_id: theirs.id }),
     ).toThrow(/another property/);
     const income = ledger.createTransaction(db, actor, {
       property_id: mine.id,
@@ -263,29 +279,41 @@ describe("paying a quarter", () => {
       category: "Rental Income",
     });
     expect(() =>
-      st.markStateTaxPaid(db, actor, { property: mine.id, year: 2026, quarter: 1, transaction_id: income.id }),
+      st.markStateTaxPaid(db, actor, { property_id: mine.id, year: 2026, quarter: 1, transaction_id: income.id }),
     ).toThrow(/isn't an expense/);
   });
 
   it("clearing keeps the expense unless asked to trash it, and shows a trashed or changed expense", () => {
     const { db, actor } = setup();
-    const paid = st.markStateTaxPaid(db, actor, { year: 2026, quarter: 2, paid_date: "2026-07-10", amount_paid: 40 });
+    const paid = st.markStateTaxPaid(db, actor, {
+      property_id: HOME,
+      year: 2026,
+      quarter: 2,
+      paid_date: "2026-07-10",
+      amount_paid: 40,
+    });
     const txId = paid.filing!.transaction_id!;
     ledger.updateTransaction(db, actor, txId, { amount: -41 });
-    expect(st.stateTaxQuarter(db, { year: 2026, quarter: 2 }).filing!.expense_warning).toContain("$41.00");
+    expect(st.stateTaxQuarter(db, { property_id: HOME, year: 2026, quarter: 2 }).filing!.expense_warning).toContain(
+      "$41.00",
+    );
 
-    const cleared = st.clearStateTaxPaid(db, actor, { year: 2026, quarter: 2 });
+    const cleared = st.clearStateTaxPaid(db, actor, { property_id: HOME, year: 2026, quarter: 2 });
     expect(cleared).toMatchObject({ transaction_id: txId, expense_trashed: false });
     expect(cleared.quarter.filing).toBeNull();
     expect(ledger.getTransaction(db, txId).amount).toBe(-41); // still in the ledger, as edited
     // the kept expense is offered for linking again
-    expect(st.stateTaxQuarter(db, { year: 2026, quarter: 2 }).candidates.map((c) => c.id)).toEqual([txId]);
+    expect(st.stateTaxQuarter(db, { property_id: HOME, year: 2026, quarter: 2 }).candidates.map((c) => c.id)).toEqual([
+      txId,
+    ]);
 
-    st.markStateTaxPaid(db, actor, { year: 2026, quarter: 2, transaction_id: txId });
+    st.markStateTaxPaid(db, actor, { property_id: HOME, year: 2026, quarter: 2, transaction_id: txId });
     ledger.deleteTransaction(db, actor, txId);
-    expect(st.stateTaxQuarter(db, { year: 2026, quarter: 2 }).filing!.expense_warning).toContain("trash");
+    expect(st.stateTaxQuarter(db, { property_id: HOME, year: 2026, quarter: 2 }).filing!.expense_warning).toContain(
+      "trash",
+    );
     ledger.restoreTransaction(db, actor, txId);
-    const trashed = st.clearStateTaxPaid(db, actor, { year: 2026, quarter: 2, trash_expense: true });
+    const trashed = st.clearStateTaxPaid(db, actor, { property_id: HOME, year: 2026, quarter: 2, trash_expense: true });
     expect(trashed.expense_trashed).toBe(true);
     expect(() => ledger.getTransaction(db, txId)).toThrow(/not found/);
     expect(db.select().from(stateTaxFilings).all()).toEqual([]);
@@ -306,8 +334,14 @@ describe("paying a quarter", () => {
         },
       ),
     ).toThrow(/read-only/);
-    st.markStateTaxPaid(db, actor, { year: 2026, quarter: 1, paid_date: "2026-04-10", amount_paid: 1 });
-    st.clearStateTaxPaid(db, actor, { year: 2026, quarter: 1 });
+    st.markStateTaxPaid(db, actor, {
+      property_id: HOME,
+      year: 2026,
+      quarter: 1,
+      paid_date: "2026-04-10",
+      amount_paid: 1,
+    });
+    st.clearStateTaxPaid(db, actor, { property_id: HOME, year: 2026, quarter: 1 });
     const log = db.$client
       .prepare("SELECT action, entity FROM audit_log WHERE entity = 'state_tax_filing' ORDER BY id")
       .all();
@@ -325,7 +359,7 @@ describe("To do", () => {
     const id = ledger.listProperties(db)[0]!.id;
     // no Location ID and nothing paid: this property doesn't file, so no reminder
     expect(st.stateTaxAttention(db, { today: "2026-10-10" })).toEqual([]);
-    st.setLocationId(db, actor, { property: id, location_id: "12345-0001" });
+    st.setLocationId(db, actor, { property_id: id, location_id: "12345-0001" });
 
     expect(st.stateTaxAttention(db, { today: "2026-10-05" })).toEqual([]); // 15 days left
     const soon = st.stateTaxAttention(db, { today: "2026-10-06" });
@@ -339,7 +373,13 @@ describe("To do", () => {
 
     const before = todoSummary(db, { propertyId: id, today: "2026-11-21" });
     expect(before.state_tax).toBe(1);
-    st.markStateTaxPaid(db, actor, { year: 2026, quarter: 3, paid_date: "2026-11-21", amount_paid: 3 });
+    st.markStateTaxPaid(db, actor, {
+      property_id: HOME,
+      year: 2026,
+      quarter: 3,
+      paid_date: "2026-11-21",
+      amount_paid: 3,
+    });
     const after = todoSummary(db, { propertyId: id, today: "2026-11-21" });
     expect(after.state_tax).toBe(0);
     expect(after.total).toBe(before.total - 1);
@@ -347,8 +387,14 @@ describe("To do", () => {
 
   it("doesn't report a quarter that hasn't ended, and looks back at most a year", () => {
     const { db, actor } = setup();
-    st.setLocationId(db, actor, { location_id: "1" });
-    st.markStateTaxPaid(db, actor, { year: 2024, quarter: 1, paid_date: "2024-04-10", amount_paid: 1 });
+    st.setLocationId(db, actor, { property_id: HOME, location_id: "1" });
+    st.markStateTaxPaid(db, actor, {
+      property_id: HOME,
+      year: 2024,
+      quarter: 1,
+      paid_date: "2024-04-10",
+      amount_paid: 1,
+    });
     const items = st.stateTaxAttention(db, { today: "2026-12-25" });
     expect(items.map((i) => i.label)).toEqual(["Q4 2025", "Q1 2026", "Q2 2026", "Q3 2026"]);
   });
@@ -357,8 +403,9 @@ describe("To do", () => {
 describe("preparer summary", () => {
   it("has a line per quarter with gross filed, amount paid and date", () => {
     const { db, actor } = setup();
-    st.setLocationId(db, actor, { location_id: "LOC-9" });
+    st.setLocationId(db, actor, { property_id: HOME, location_id: "LOC-9" });
     st.markStateTaxPaid(db, actor, {
+      property_id: HOME,
       year: 2026,
       quarter: 2,
       paid_date: "2026-07-15",

@@ -211,7 +211,7 @@ export const getStateTax = defineOp({
     { method: "GET", path: "/state-tax/:year/:quarter", doc: "one quarter, with the reservations behind its gross" },
   ],
   run: ({ db }, { year, quarter, property_id }) =>
-    stateTax.stateTax(db, { property: property_id, year: thisYear(year), quarter }),
+    stateTax.stateTax(db, { property_id, year: thisYear(year), quarter }),
 });
 
 export const markStateTaxPaid = defineOp({

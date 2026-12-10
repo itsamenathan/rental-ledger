@@ -82,10 +82,13 @@ release. Add a tool name to select part of the graph. For example, run
   canary values: add ids for a new `:id` route there. `requireAdmin` means portfolio admin, `requireInstanceAdmin` the
   server's.
 - Properties are separate books within a portfolio. Transactions, occupancy, calendars, tax years and manager
-  paperwork belong to one property. Services take an optional `propertyId` (undefined = every property of the
-  portfolio); REST/MCP resolve it with `resolvePropertyId` (writes and per-property reads) or `resolvePropertyScope`
-  (reads that may add up, `property=all`). A missing property only falls back to the sole active one; with several
-  it's a 400, never a guess.
+  paperwork belong to one property. A caller's property (name, id or "all") is resolved once, by the operation runner
+  (`resolveInput` in `server/operations/run.ts`), from the operation's `property: "one" | "scope"`; services take
+  only ids: `property_id: number` for one property (checked first with `ownPropertyId`, so another portfolio's id is
+  a 404 whoever passed it), `number | undefined` for reads that may add up (undefined = every property of the
+  portfolio, filtered with `propertyScope`). Never a name-or-id union or `property_id ?? property` in a service; only
+  imports that read a property name from a file resolve it themselves. A missing property only falls back to the sole
+  active one; with several it's a 400, never a guess.
 - Client URLs: every API URL goes through `apiUrl()` (which `api()` uses) to add `?portfolio=<slug>`: wrap any `/api/…`
   href and server-sent `url`/`preview_url` in it. Build links with `useScopedPath()` (another property's page, e.g. a To
   do row's: `usePropertyPath()(propertyId, to)`, never the id in the URL) and send `useProperty().qs` on API calls; the

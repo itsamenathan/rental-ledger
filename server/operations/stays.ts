@@ -3,7 +3,8 @@ import * as rental from "../services/rental.ts";
 import * as ownerStays from "../services/owner-stays.ts";
 import * as occCal from "../services/occupancy-calendar.ts";
 import * as calendar from "../services/calendar.ts";
-import { defineOp, id, monthField, ref } from "./define.ts";
+import { defineOp, id, monthField, ref, type Operation } from "./define.ts";
+import { resolveInput } from "./run.ts";
 
 const year = z.number().int().min(2000).max(2100);
 const thisMonth = () => new Date().toISOString().slice(0, 7);
@@ -21,15 +22,17 @@ export const listOccupancy = defineOp({
   run: ({ db }, input) => rental.listOccupancy(db, input),
 });
 
-export const setOccupancyRows = defineOp({
+export const setOccupancyRows: Operation = defineOp({
   name: "set_occupancy_rows",
   area: "occupancy",
   mcp: false,
   input: z.object({ rows: z.array(z.unknown()).max(120) }),
-  run: ({ db, actor }, { rows }) => rows.map((row) => rental.upsertOccupancy(db, actor, row)),
+  // Each row names its own property, resolved like one set_occupancy call.
+  run: ({ db, actor }, { rows }) =>
+    rows.map((row) => rental.upsertOccupancy(db, actor, resolveInput(setOccupancy, db, row))),
 });
 
-export const setOccupancy = defineOp({
+export const setOccupancy: Operation = defineOp({
   name: "set_occupancy",
   area: "occupancy",
   description: "Create or replace a month's occupancy (nights booked, owner/personal nights, check-ins).",

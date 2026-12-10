@@ -12,6 +12,8 @@ const { users } = await import("./db/schema.ts");
 const ledger = await import("./services/ledger.ts");
 const { POSSIBLE_DUPLICATE_DAYS } = await import("./services/duplicate-window.ts");
 const csvImport = await import("./services/csv-import.ts");
+const { findPossibleDuplicates } = await import("./operations/entries.ts");
+const { resolveInput } = await import("./operations/run.ts");
 
 function setup() {
   const db = openDb(":memory:");
@@ -27,8 +29,12 @@ function setup() {
       { property_id: cottage.id, date, amount, category: amount < 0 ? "Supplies" : "Rental Income", ...extra },
       source ? { source } : {},
     );
+  // as find_possible_duplicates runs it: the property resolved first (by id or name)
   const like = (date: string, amount: number, extra: Record<string, unknown> = {}) =>
-    ledger.similarTransactions(db, { property_id: cottage.id, date, amount, ...extra });
+    ledger.similarTransactions(
+      db,
+      resolveInput(findPossibleDuplicates, db, { property_id: cottage.id, date, amount, ...extra }),
+    );
   return { db, actor, cottage, cabin, add, like };
 }
 
@@ -106,7 +112,9 @@ describe("possible duplicates", () => {
   it("refuses a property that isn't there or isn't named when several exist", () => {
     const { db, like } = setup();
     expect(() => like("2026-06-15", -75, { property_id: 9999 })).toThrow(/Unknown property/);
-    expect(() => ledger.similarTransactions(db, { date: "2026-06-15", amount: -75 })).toThrow(/Several properties/);
+    expect(() => resolveInput(findPossibleDuplicates, db, { date: "2026-06-15", amount: -75 })).toThrow(
+      /Several properties/,
+    );
   });
 });
 

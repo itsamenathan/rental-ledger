@@ -14,6 +14,8 @@ const ledger = await import("./services/ledger.ts");
 const ms = await import("./services/manager-statement.ts");
 const docs = await import("./services/manager-documents.ts");
 const stripe = await import("./services/stripe-import.ts");
+/** seedDefaults' property */
+const HOME = 1;
 
 // All names, ids and amounts below are invented.
 const HEADER =
@@ -117,7 +119,7 @@ describe("invoice text", () => {
 describe("reconcile + apply", () => {
   it("proposes everything on an empty ledger, including two equal-amount lines", () => {
     const { db } = setup({ history: true });
-    const p = ms.previewManagerMonth(db, { statement_csv: STATEMENT, invoice_text: INVOICE_TEXT });
+    const p = ms.previewManagerMonth(db, { property_id: HOME, statement_csv: STATEMENT, invoice_text: INVOICE_TEXT });
     expect(p.month).toBe("2026-10");
     expect(p.subcategory).toBe("Acme");
     expect(p.summary).toMatchObject({ income_missing: 2, lines_missing: 6 });
@@ -142,7 +144,7 @@ describe("reconcile + apply", () => {
       category: "Rental Income",
       external_id: "grist:doc:1",
     });
-    const input = { statement_csv: STATEMENT, invoice_text: INVOICE_TEXT };
+    const input = { property_id: HOME, statement_csv: STATEMENT, invoice_text: INVOICE_TEXT };
     const p = ms.previewManagerMonth(db, input);
     expect(p.income.map((i) => [i.reservation_id, i.status, i.transaction_id])).toEqual([
       ["R1", "matched", grist.id],
@@ -188,7 +190,7 @@ describe("reconcile + apply", () => {
 
   it("recognises a line it created under a category the user chose, even with no manager subcategory", () => {
     const { db, actor } = setup(); // no history: no manager subcategory, so only same-category matches would work
-    const input = { invoice_text: INVOICE_TEXT, month: "2026-10" };
+    const input = { property_id: HOME, invoice_text: INVOICE_TEXT, month: "2026-10" };
     const before = ms.previewManagerMonth(db, input);
     expect(before.subcategory).toBe("");
     const line = before.lines.find((l) => l.item === "Minut")!;
@@ -230,13 +232,13 @@ describe("reconcile + apply", () => {
       category: "Rental Income",
       description: "my own note",
     });
-    const p = ms.previewManagerMonth(db, { statement_csv: STATEMENT, invoice_text: INVOICE_TEXT });
+    const p = ms.previewManagerMonth(db, { property_id: HOME, statement_csv: STATEMENT, invoice_text: INVOICE_TEXT });
     expect(p.lines.find((l) => l.item === "Management")).toMatchObject({ status: "exists", transaction_id: mgmt.id });
     const exists50 = p.lines.filter((l) => l.amount === 50);
     expect(exists50.map((l) => l.status).sort()).toEqual(["exists", "missing"]);
     expect(exists50.find((l) => l.status === "exists")!.transaction_id).toBe(hot.id);
 
-    ms.applyManagerMonth(db, actor, { statement_csv: STATEMENT, invoice_text: INVOICE_TEXT });
+    ms.applyManagerMonth(db, actor, { property_id: HOME, statement_csv: STATEMENT, invoice_text: INVOICE_TEXT });
     expect(ledger.getTransaction(db, written.id).description).toBe("my own note");
   });
 
@@ -244,7 +246,7 @@ describe("reconcile + apply", () => {
     const { db } = setup(); // no history: no subcategory can be inferred
     ledger.createTransaction(db, null, { date: "2026-10-12", amount: -30, category: "Supplies" });
     const text = "Minut 2 $15.00 $30.00\nTotal: $30.00";
-    const p = ms.previewManagerMonth(db, { invoice_text: text, month: "2026-10" });
+    const p = ms.previewManagerMonth(db, { property_id: HOME, invoice_text: text, month: "2026-10" });
     expect(p.subcategory).toBe("");
     expect(p.lines[0]).toMatchObject({ category: "Services", status: "missing" });
   });
@@ -259,7 +261,7 @@ describe("reconcile + apply", () => {
     const statement = csv(row("G", "vrbo", "2026-10-02", "2026-10-05", "$1,000.50", "V1", "$40.00"));
     // a $40 commission line on the invoice, the same amount as the Stripe fee below
     const invoice = "Management 1 $30.00 $30.00\nVrbo Commission Reimbursement 1 $40.00 $40.00\nTotal: $70.00";
-    const input = { statement_csv: statement, invoice_text: invoice };
+    const input = { property_id: HOME, statement_csv: statement, invoice_text: invoice };
     const before = ms.previewManagerMonth(db, input);
     const text = [
       "id,Created date (UTC),Amount,Fee,Status,Transfer",
@@ -280,12 +282,12 @@ describe("reconcile + apply", () => {
     add("2026-10-07", 250); // unrelated
     const statement = csv(row("G", "vrbo", "2026-10-02", "2026-10-05", "$1,000.50", "V1", "$40.00"));
     const invoice = "Management 1 $30.00 $30.00\nVrbo Commission Reimbursement 1 $40.00 $40.00\nTotal: $70.00";
-    const p = ms.previewManagerMonth(db, { statement_csv: statement, invoice_text: invoice });
+    const p = ms.previewManagerMonth(db, { property_id: HOME, statement_csv: statement, invoice_text: invoice });
     expect(p.income[0]).toMatchObject({ status: "matched", transactions: [{ id: deposit.id }, { id: balance.id }] });
     expect(p.checks).toContainEqual({ level: "ok", text: "VRBO commission matches: $40.00 on both" });
     expect(p.unlisted_income.map((u) => u.amount)).toEqual([250]);
 
-    const res = ms.applyManagerMonth(db, actor, { statement_csv: statement, invoice_text: invoice });
+    const res = ms.applyManagerMonth(db, actor, { property_id: HOME, statement_csv: statement, invoice_text: invoice });
     expect(res.tagged).toEqual([deposit.id, balance.id]);
     expect(ledger.getTransaction(db, balance.id).description).toBe("Reservation V1 (check-in 2026-10-02, balance)");
   });
@@ -294,6 +296,7 @@ describe("reconcile + apply", () => {
     const { db } = setup();
     ledger.createTransaction(db, null, { date: "2026-10-04", amount: 800.5, category: "Rental Income" });
     const p = ms.previewManagerMonth(db, {
+      property_id: HOME,
       statement_csv: csv(
         row("A", "airbnbOfficial", "2026-10-02", "2026-10-05", "$1,000.50", "R1"),
         row("B", "vrbo", "2026-10-10", "2026-10-12", "$400.00", "V2"),
@@ -326,37 +329,40 @@ describe("reconcile + apply", () => {
     const { db, actor } = setup();
     const row1 = ledger.createTransaction(db, null, { date: "2026-10-04", amount: 800.5, category: "Rental Income" });
     const statement = csv(row("A", "airbnbOfficial", "2026-10-02", "2026-10-05", "$1,000.50", "R1"));
-    const res = ms.applyManagerMonth(db, actor, { statement_csv: statement });
+    const res = ms.applyManagerMonth(db, actor, { property_id: HOME, statement_csv: statement });
     expect(res.flagged).toEqual([row1.id]);
     expect(ledger.getTransaction(db, row1.id)).toMatchObject({ needs_review: true, description: "" }); // not tagged
     expect(ledger.getTransaction(db, row1.id).review_note).toContain("this deposit is $200.00 less");
     // Cleared by hand: the next save leaves it alone.
     ledger.updateTransaction(db, actor, row1.id, { needs_review: false });
-    expect(ms.applyManagerMonth(db, actor, { statement_csv: statement }).flagged).toEqual([]);
+    expect(ms.applyManagerMonth(db, actor, { property_id: HOME, statement_csv: statement }).flagged).toEqual([]);
     expect(ledger.getTransaction(db, row1.id).needs_review).toBe(false);
     ledger.updateTransaction(db, actor, row1.id, { description: "Reservation R1" }); // tagged by hand
-    const p = ms.previewManagerMonth(db, { statement_csv: statement });
+    const p = ms.previewManagerMonth(db, { property_id: HOME, statement_csv: statement });
     expect(p.income[0]).toMatchObject({ status: "differs", difference: -200 });
   });
 
   it("gives a deposit to the stay on whichever saved statement it matches exactly, whatever month is viewed", async () => {
     const { db, actor } = setup();
     const save = (name: string, body: string) =>
-      docs.saveDocuments(db, actor, [
-        { filename: name, contentType: "text/csv", data: new TextEncoder().encode(body) },
-      ]);
+      docs.saveDocuments(
+        db,
+        actor,
+        [{ filename: name, contentType: "text/csv", data: new TextEncoder().encode(body) }],
+        { property_id: HOME },
+      );
     // August's last stay is paid Sep 1; September's first stay checks in that day for a similar amount.
     await save("aug.csv", csv(row("A", "airbnbOfficial", "2026-08-28", "2026-08-31", "$1,291.86", "AUG1")));
     await save("sep.csv", csv(row("B", "airbnbOfficial", "2026-09-01", "2026-09-04", "$1,371.70", "SEP1")));
     const dep = ledger.createTransaction(db, null, { date: "2026-09-01", amount: 1291.86, category: "Rental Income" });
 
-    const sep = ms.previewManagerMonth(db, { month: "2026-09" });
+    const sep = ms.previewManagerMonth(db, { property_id: HOME, month: "2026-09" });
     expect(sep.income[0]).toMatchObject({ reservation_id: "SEP1", status: "missing" }); // not "differs"
     expect(sep.unlisted_income).toEqual([]); // explained by August's statement
-    const aug = ms.previewManagerMonth(db, { month: "2026-08" });
+    const aug = ms.previewManagerMonth(db, { property_id: HOME, month: "2026-08" });
     expect(aug.income[0]).toMatchObject({ reservation_id: "AUG1", status: "matched", transaction_id: dep.id });
 
-    const year = ms.managerYear(db, { year: 2026 });
+    const year = ms.managerYear(db, { property_id: HOME, year: 2026 });
     expect(year.months.filter((m) => m.status !== "empty").map((m) => [m.month, m.status])).toEqual([
       ["2026-08", "check"], // no invoice saved yet
       ["2026-09", "todo"],
@@ -366,20 +372,32 @@ describe("reconcile + apply", () => {
   it("lists unexplained months as a to-do until the difference is marked as explained", async () => {
     const { db, actor } = setup();
     const { todoSummary } = await import("./services/todo.ts");
-    await docs.saveDocuments(db, actor, [
-      {
-        filename: "oct.csv",
-        contentType: "text/csv",
-        data: new TextEncoder().encode(csv(row("A", "airbnbOfficial", "2026-10-02", "2026-10-05", "$1,000.50", "R1"))),
-      },
-    ]);
+    await docs.saveDocuments(
+      db,
+      actor,
+      [
+        {
+          filename: "oct.csv",
+          contentType: "text/csv",
+          data: new TextEncoder().encode(
+            csv(row("A", "airbnbOfficial", "2026-10-02", "2026-10-05", "$1,000.50", "R1")),
+          ),
+        },
+      ],
+      { property_id: HOME },
+    );
     ledger.createTransaction(db, null, { date: "2026-10-04", amount: 800.5, category: "Rental Income" });
     const before = todoSummary(db);
     expect(before.manager_months).toEqual([{ property_id: 1, month: "2026-10", to_add: 0, to_check: 2 }]); // + no invoice
-    const p = ms.previewManagerMonth(db, { month: "2026-10" });
+    const p = ms.previewManagerMonth(db, { property_id: HOME, month: "2026-10" });
     for (const c of p.checks.filter((c) => c.level === "warn" && !c.code))
-      ms.acknowledgeCheck(db, actor, { month: "2026-10", key: c.key!, note: "Guest refund, confirmed" });
-    const after = ms.previewManagerMonth(db, { month: "2026-10" });
+      ms.acknowledgeCheck(db, actor, {
+        property_id: HOME,
+        month: "2026-10",
+        key: c.key!,
+        note: "Guest refund, confirmed",
+      });
+    const after = ms.previewManagerMonth(db, { property_id: HOME, month: "2026-10" });
     expect(after.summary.to_check).toBe(0);
     expect(after.checks.find((c) => c.text.includes("#R1"))).toMatchObject({
       level: "info",
@@ -387,26 +405,35 @@ describe("reconcile + apply", () => {
     });
     expect(todoSummary(db).manager_months).toEqual([]);
     expect(todoSummary(db).total).toBe(before.total - 1);
-    ms.unacknowledgeCheck(db, actor, { month: "2026-10", key: after.checks.find((c) => c.text.includes("#R1"))!.key! });
-    expect(ms.previewManagerMonth(db, { month: "2026-10" }).summary.to_check).toBe(1);
+    ms.unacknowledgeCheck(db, actor, {
+      property_id: HOME,
+      month: "2026-10",
+      key: after.checks.find((c) => c.text.includes("#R1"))!.key!,
+    });
+    expect(ms.previewManagerMonth(db, { property_id: HOME, month: "2026-10" }).summary.to_check).toBe(1);
   });
 
   it("reads the month from a mid-month invoice", () => {
     const { db } = setup();
     const text = (issued: string) => `Invoice 5\nIssued ${issued}\nCleaning 1 $10.00 $10.00\nTotal: $10.00`;
-    expect(ms.previewManagerMonth(db, { invoice_text: text("September 19, 2026") }).month).toBe("2026-09");
-    expect(ms.previewManagerMonth(db, { invoice_text: text("November 6, 2026") }).month).toBe("2026-10");
+    expect(ms.previewManagerMonth(db, { property_id: HOME, invoice_text: text("September 19, 2026") }).month).toBe(
+      "2026-09",
+    );
+    expect(ms.previewManagerMonth(db, { property_id: HOME, invoice_text: text("November 6, 2026") }).month).toBe(
+      "2026-10",
+    );
   });
 
   it("needs a category for lines it can't classify, and refuses read-only actors", () => {
     const { db, actor } = setup();
     const text = "Widget polishing 1 $25.00 $25.00\nTotal: $25.00";
-    const p = ms.previewManagerMonth(db, { invoice_text: text, month: "2026-10" });
+    const p = ms.previewManagerMonth(db, { property_id: HOME, invoice_text: text, month: "2026-10" });
     expect(p.lines[0]!.status).toBe("uncategorized");
-    expect(() => ms.applyManagerMonth(db, actor, { invoice_text: text, month: "2026-10", create_lines: [0] })).toThrow(
-      /needs a category/,
-    );
+    expect(() =>
+      ms.applyManagerMonth(db, actor, { property_id: HOME, invoice_text: text, month: "2026-10", create_lines: [0] }),
+    ).toThrow(/needs a category/);
     const done = ms.applyManagerMonth(db, actor, {
+      property_id: HOME,
       invoice_text: text,
       month: "2026-10",
       create_lines: [0],
@@ -414,7 +441,11 @@ describe("reconcile + apply", () => {
     });
     expect(done.created_expenses).toHaveLength(1);
     expect(() =>
-      ms.applyManagerMonth(db, { ...actor, canWrite: false }, { invoice_text: text, month: "2026-10" }),
+      ms.applyManagerMonth(
+        db,
+        { ...actor, canWrite: false },
+        { property_id: HOME, invoice_text: text, month: "2026-10" },
+      ),
     ).toThrow();
   });
 });
@@ -424,7 +455,7 @@ describe("possible duplicates of what would be added", () => {
     const { db, actor } = setup({ history: true });
     // The invoice's $30 Minut line (Services), typed by hand as a Supplies purchase three days before the line's date.
     const typed = ledger.createTransaction(db, null, { date: "2026-10-28", amount: -30, category: "Supplies" });
-    const p = ms.previewManagerMonth(db, { statement_csv: STATEMENT, invoice_text: INVOICE_TEXT });
+    const p = ms.previewManagerMonth(db, { property_id: HOME, statement_csv: STATEMENT, invoice_text: INVOICE_TEXT });
     const minut = p.lines.find((l) => l.item === "Minut")!;
     expect(minut.status).toBe("missing");
     expect(minut.possible_duplicates).toMatchObject({ total: 1, days: 3, items: [{ id: typed.id }] });
@@ -434,6 +465,7 @@ describe("possible duplicates of what would be added", () => {
 
     // Creating it doesn't flag or refuse anything: the warning was only in the preview.
     const res = ms.applyManagerMonth(db, actor, {
+      property_id: HOME,
       statement_csv: STATEMENT,
       invoice_text: INVOICE_TEXT,
       create_lines: [minut.index],
@@ -441,7 +473,11 @@ describe("possible duplicates of what would be added", () => {
     const made = ledger.getTransaction(db, res.created_expenses[0]!);
     expect(made.needs_review).toBe(false);
     // Once it exists, the line is "exists" and no longer warns.
-    const after = ms.previewManagerMonth(db, { statement_csv: STATEMENT, invoice_text: INVOICE_TEXT });
+    const after = ms.previewManagerMonth(db, {
+      property_id: HOME,
+      statement_csv: STATEMENT,
+      invoice_text: INVOICE_TEXT,
+    });
     expect(after.lines.find((l) => l.item === "Minut")).toMatchObject({ status: "exists" });
     expect(after.lines.find((l) => l.item === "Minut")!.possible_duplicates).toBeUndefined();
   });
@@ -450,7 +486,7 @@ describe("possible duplicates of what would be added", () => {
     const { db } = setup({ history: true });
     // Propane ($50, Supplies) is matched to this entry; the dump run ($50, Maintenance) is still missing.
     ledger.createTransaction(db, null, { date: "2026-10-31", amount: -50, category: "Supplies" });
-    const p = ms.previewManagerMonth(db, { statement_csv: STATEMENT, invoice_text: INVOICE_TEXT });
+    const p = ms.previewManagerMonth(db, { property_id: HOME, statement_csv: STATEMENT, invoice_text: INVOICE_TEXT });
     const fifty = p.lines.filter((l) => l.amount === 50);
     expect(fifty.map((l) => l.status).sort()).toEqual(["exists", "missing"]);
     expect(fifty.every((l) => !l.possible_duplicates)).toBe(true);
@@ -465,7 +501,7 @@ describe("possible duplicates of what would be added", () => {
       category: "Rental Income",
       description: "Reservation R9 (check-in 2026-09-28)",
     });
-    const p = ms.previewManagerMonth(db, { statement_csv: STATEMENT, invoice_text: INVOICE_TEXT });
+    const p = ms.previewManagerMonth(db, { property_id: HOME, statement_csv: STATEMENT, invoice_text: INVOICE_TEXT });
     const r2 = p.income.find((i) => i.reservation_id === "R2")!;
     expect(r2.status).toBe("missing");
     expect(r2.possible_duplicates).toBeUndefined();
