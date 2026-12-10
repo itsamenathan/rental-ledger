@@ -1,7 +1,7 @@
 /** Everything that needs the user's attention, in one place (the To do page, nav badge and agents). */
 import type { DB } from "../db.ts";
 import { listTransactions } from "./ledger.ts";
-import { possibleDuplicateGroups } from "./duplicate-scan.ts";
+import { possibleDuplicateGroups, withEntries } from "./duplicate-scan.ts";
 import { recurring } from "./recurring.ts";
 import { managerAttention } from "./manager-statement.ts";
 import { occupancyAttention } from "./occupancy-calendar.ts";
@@ -14,7 +14,18 @@ const TAX_SEASON_END = 4;
 /** Each check is its own span (`todo.<check>`), so a slow To do shows which check costs the time. */
 const check = <T>(name: string, fn: () => T) => withSpan(`todo.${name}`, {}, fn);
 
-export function todoSummary(db: DB, opts: { propertyId?: number; today?: string } = {}) {
+/** Entries listed on the To do page (the oldest first); `total` still counts every one. */
+const TODO_ENTRIES_SHOWN = 500;
+/** Possible-duplicate groups listed on the To do page (the newest first). */
+const TODO_DUPLICATES_SHOWN = 200;
+
+type TodoOptions = { propertyId?: number; today?: string };
+
+/**
+ * The counts (what the nav badge, Overview and agents read) and the pieces the To do page lists, from one pass: the
+ * recurring bills are worked out once and the duplicate scan reuses them.
+ */
+function assemble(db: DB, opts: TodoOptions) {
   const count = (q: Record<string, unknown>) =>
     listTransactions(db, { ...q, property_id: opts.propertyId, limit: 1 }).total;
   const rec = check("recurring", () => recurring(db, opts));
@@ -43,7 +54,7 @@ export function todoSummary(db: DB, opts: { propertyId?: number; today?: string 
   const duplicateGroups = check("duplicates", () =>
     possibleDuplicateGroups(db, { ...opts, coveredBy: rec.duplicate_alert_ids }),
   );
-  return {
+  const summary = {
     /** what the badge shows: things that are probably wrong or missing */
     total:
       flagged +
@@ -80,5 +91,48 @@ export function todoSummary(db: DB, opts: { propertyId?: number; today?: string 
       ...s,
       transaction_id: transaction_ids[0],
     })),
+  };
+  return { summary, rec, duplicateGroups, unallocatedNotFlagged };
+}
+
+/** The counts behind the nav badge, Overview and agents' get_todo: never the rows themselves. */
+export function todoSummary(db: DB, opts: TodoOptions = {}) {
+  return assemble(db, opts).summary;
+}
+
+export type TodoSummary = ReturnType<typeof todoSummary>;
+
+/**
+ * The To do page: the summary, with the rows behind its groups. `entries` is every flagged entry and every expense
+ * with no allocation, each once (an entry that's both is one row), oldest first, at most TODO_ENTRIES_SHOWN of them;
+ * its `total` counts them all, like `possible_duplicates.total` counts every group.
+ */
+export function todoList(db: DB, opts: TodoOptions = {}) {
+  const { summary, rec, duplicateGroups, unallocatedNotFlagged } = assemble(db, opts);
+  const entries = check("entry_rows", () => {
+    const rows = (q: Record<string, unknown>) =>
+      listTransactions(db, { ...q, property_id: opts.propertyId, sort: "date_asc", limit: TODO_ENTRIES_SHOWN }).items;
+    // the first rows of each list hold the first rows of their union
+    const byId = new Map(rows({ needs_review: "true" }).map((tx) => [tx.id, tx]));
+    for (const tx of rows({ kind: "expense", allocation: "none", needs_review: "false" })) byId.set(tx.id, tx);
+    const items = [...byId.values()]
+      .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id)
+      .slice(0, TODO_ENTRIES_SHOWN);
+    return { total: summary.flagged + unallocatedNotFlagged, items };
+  });
+  return {
+    summary,
+    entries,
+    /** recurring bills as GET /recurring answers without history: the alerts' series, alerts and suggestions */
+    recurring: {
+      series: rec.series.map(({ history: _h, expected_months: _e, ...s }) => s),
+      alerts: rec.alerts,
+      suggestions: rec.suggestions,
+    },
+    /** as GET /possible-duplicates answers: the newest groups with their entries; `total` counts every group */
+    possible_duplicates: {
+      total: duplicateGroups.length,
+      groups: check("duplicate_rows", () => withEntries(db, duplicateGroups.slice(0, TODO_DUPLICATES_SHOWN))),
+    },
   };
 }

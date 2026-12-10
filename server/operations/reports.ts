@@ -3,7 +3,7 @@ import * as reports from "../services/reports.ts";
 import * as recurring from "../services/recurring.ts";
 import * as rental from "../services/rental.ts";
 import * as stateTax from "../services/state-tax.ts";
-import { todoSummary } from "../services/todo.ts";
+import { todoList, todoSummary } from "../services/todo.ts";
 import { preparerPackage, preparerWorksheet } from "../services/preparer.ts";
 import { worksheetSvg } from "../services/worksheet-pdf.ts";
 import {
@@ -294,6 +294,24 @@ export const getTodo = defineOp({
   run: ({ db }, { property_id }) => todoSummary(db, { propertyId: property_id }),
 });
 
+/** The To do page: the summary with the rows behind it, in one pass. Agents read get_todo and the lists it names. */
+export const getTodoList = defineOp({
+  name: "get_todo_list",
+  area: "todo",
+  property: "scope",
+  readOnly: true,
+  mcp: false,
+  rest: {
+    method: "GET",
+    path: "/todo/list",
+    doc:
+      "the To do page: {summary (as GET /todo), entries {total, items: flagged entries and expenses with no " +
+      "allocation, each once, oldest 500}, recurring {series, alerts, suggestions}, possible_duplicates {total, " +
+      "groups: the newest 200 with their entries}}",
+  },
+  run: ({ db }, { property_id }) => todoList(db, { propertyId: property_id }),
+});
+
 export const getRecurring = defineOp({
   name: "get_recurring",
   area: "todo",
@@ -404,6 +422,7 @@ export const reportOperations = [
   linkStateTaxExpense,
   clearStateTaxPaid,
   getTodo,
+  getTodoList,
   getRecurring,
   trackRecurring,
   updateRecurring,

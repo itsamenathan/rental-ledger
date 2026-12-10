@@ -1,13 +1,5 @@
 import { Link, useLocation } from "react-router";
-import {
-  addLinkFor,
-  api,
-  qs,
-  type RecurringAlert,
-  type RecurringSeries,
-  type Transaction,
-  type TxList,
-} from "../api.ts";
+import { addLinkFor, api, qs, type RecurringAlert, type SeriesInfo, type Transaction, type TxList } from "../api.ts";
 import { dateInMonth, fmtDate, money, monthTitle } from "../format.ts";
 import { useApi, usePropertyPath, useScopedPath, useSession, type Act } from "../hooks.ts";
 import { Amount } from "../lib.tsx";
@@ -39,7 +31,7 @@ export default function RecurringAlertRow({
   linkMonth = true,
 }: {
   alert: RecurringAlert;
-  series?: RecurringSeries;
+  series?: SeriesInfo;
   property?: string;
   act: Act;
   onChanged: () => void;
@@ -54,7 +46,7 @@ export default function RecurringAlertRow({
   const link = (to: string) => (s ? at(s.property_id, to) : scoped(to));
   const date = s ? dateInMonth(a.month, s.expected_day) : "";
 
-  const quickAdd = (s: RecurringSeries) => {
+  const quickAdd = (s: SeriesInfo) => {
     let id = 0;
     void act(
       async () => {
@@ -113,7 +105,7 @@ export default function RecurringAlertRow({
 }
 
 /** The entries behind a possible duplicate, each with Delete (to the trash, with Undo). */
-function DuplicateEntries({ alert: a, series: s, act }: { alert: RecurringAlert; series: RecurringSeries; act: Act }) {
+function DuplicateEntries({ alert: a, series: s, act }: { alert: RecurringAlert; series: SeriesInfo; act: Act }) {
   const { canWrite } = useSession();
   const list = useApi<TxList>(
     `transactions${qs({

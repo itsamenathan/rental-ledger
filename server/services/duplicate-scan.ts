@@ -131,18 +131,19 @@ export const listQuery = z.object({
 /** The groups with their entries as the transaction list returns them (`total` counts every group). */
 export function listPossibleDuplicates(db: DB, opts: { propertyId?: number; limit?: number; coveredBy?: number[][] }) {
   const all = possibleDuplicateGroups(db, opts);
-  const shown = all.slice(0, opts.limit ?? 20);
-  const ids = shown.flatMap((g) => g.ids);
+  return { total: all.length, groups: withEntries(db, all.slice(0, opts.limit ?? 20)) };
+}
+
+/** Each group with its entries as the transaction list returns them. */
+export function withEntries(db: DB, groups: DuplicateGroup[]) {
+  const ids = groups.flatMap((g) => g.ids);
   // the list's `ids` filter takes at most 500 at a time
   const rows = new Map<number, ReturnType<typeof listTransactions>["items"][number]>();
   for (let i = 0; i < ids.length; i += 400) {
     const chunk = ids.slice(i, i + 400);
     for (const item of listTransactions(db, { ids: chunk, limit: chunk.length }).items) rows.set(item.id, item);
   }
-  return {
-    total: all.length,
-    groups: shown.map((g) => ({ ...g, entries: g.ids.flatMap((id) => (rows.has(id) ? [rows.get(id)!] : [])) })),
-  };
+  return groups.map((g) => ({ ...g, entries: g.ids.flatMap((id) => (rows.has(id) ? [rows.get(id)!] : [])) }));
 }
 
 export const dismissInput = z.object({

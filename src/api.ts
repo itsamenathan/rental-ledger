@@ -377,6 +377,9 @@ export interface RecurringSeries extends RecurringCore {
   history: { month: string; amount: number; count: number; ids: number[]; dates: string[] }[];
 }
 
+/** A bill without its month-by-month history, as the To do list sends it (`GET /todo/list`). */
+export type SeriesInfo = Omit<RecurringSeries, "history">;
+
 /** Entries that look like a bill nobody has confirmed. Pass any of `transaction_ids` to `trackRecurring`. */
 export interface RecurringSuggestion extends RecurringCore {
   transaction_ids: number[];
