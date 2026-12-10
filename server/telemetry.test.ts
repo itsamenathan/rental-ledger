@@ -86,7 +86,7 @@ describe("traces", () => {
     expect(missing).toEqual([]);
   });
 
-  it("give every operation called over REST a span named after it, under the request's", async () => {
+  it("give every operation called over REST a span named after it, under the request's named by its route", async () => {
     const missing: string[] = [];
     for (const op of operations)
       for (const b of op.rest) {
@@ -98,7 +98,8 @@ describe("traces", () => {
         if (
           !span ||
           typeof span.attributes["app.portfolio.id"] !== "number" ||
-          !root?.name.startsWith(`${b.method} /api`)
+          root?.name !== `${b.method} /api${b.path}` ||
+          root.attributes["http.route"] !== `/api${b.path}`
         )
           missing.push(`${b.method} ${b.path} (${op.name})`);
       }

@@ -47,10 +47,8 @@ function pathInput(c: Context, op: Operation, b: RestBinding) {
 
 /** The request as the operation's input: query string, then body, then path parameters and fixed values. */
 async function restInput(c: Context, op: Operation, b: RestBinding): Promise<{ op: Operation; raw: unknown }> {
-  const query = fromStrings(
-    op,
-    Object.fromEntries(Object.entries(c.req.query()).map(([k, v]) => [b.params?.[k] ?? k, v])),
-  );
+  const query: Record<string, string> = {};
+  for (const [k, v] of Object.entries(c.req.query())) if (v !== undefined) query[b.params?.[k] ?? k] = v;
   const params = pathInput(c, op, b);
   let body: unknown = {};
   if (b.body === "text") body = { text: await c.req.text() };
@@ -64,7 +62,7 @@ async function restInput(c: Context, op: Operation, b: RestBinding): Promise<{ o
   }
   if (typeof body !== "object" || body === null) throw badRequest("Expected a JSON object");
   // A body's property_id / property, else the query string's, is the property `execute` resolves.
-  return { op, raw: { ...query, ...body, ...params, ...b.with } };
+  return { op, raw: { ...fromStrings(op, query), ...body, ...params, ...b.with } };
 }
 
 function mount(op: Operation, b: RestBinding) {

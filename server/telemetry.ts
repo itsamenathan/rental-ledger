@@ -286,13 +286,13 @@ export function setRequestAttributes(attributes: Attributes) {
 
 /**
  * The route pattern that handled the request (e.g. /api/transactions/:id), for low-cardinality span names.
- * Prefers the method-specific handler over ALL-method middleware and catch-alls.
+ * Prefers the method-specific handler over ALL-method middleware and catch-alls: the first that matched, since it
+ * answered (/api/transactions/similar, not the /api/transactions/:id registered after it).
  */
 function routeOf(c: Parameters<MiddlewareHandler>[0]) {
   const routes = matchedRoutes(c);
   const pick =
-    routes.findLast((r) => r.method !== "ALL" && !r.path.endsWith("*")) ??
-    routes.findLast((r) => !r.path.endsWith("*"));
+    routes.find((r) => r.method !== "ALL" && !r.path.endsWith("*")) ?? routes.findLast((r) => !r.path.endsWith("*"));
   return pick?.path ?? "unmatched";
 }
 
