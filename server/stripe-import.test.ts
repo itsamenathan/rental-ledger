@@ -10,6 +10,8 @@ const { seedDefaults } = await import("./seed.ts");
 const { TEST_CATEGORIES } = await import("./test-categories.ts");
 const { users } = await import("./db/schema.ts");
 const ledger = await import("./services/ledger.ts");
+const props = await import("./services/properties.ts");
+const cats = await import("./services/categories.ts");
 const stripe = await import("./services/stripe-import.ts");
 const imp = await import("./services/csv-import.ts");
 const { undoAudit } = await import("./services/undo.ts");
@@ -53,7 +55,7 @@ const row = (
 function setup() {
   const db = openDb(":memory:");
   seedDefaults(db, TEST_CATEGORIES);
-  ledger.createCategory(db, null, { name: "Commissions", kind: "expense", default_allocation: "direct" });
+  cats.createCategory(db, null, { name: "Commissions", kind: "expense", default_allocation: "direct" });
   const user = db.insert(users).values({ email: "t@example.com", role: "admin" }).returning().get();
   const actor = { user: { ...user, role: "admin" as const }, apiKeyId: null, canWrite: true, via: "web" as const };
   const add = (date: string, amount: number, category = "Rental Income", extra: Record<string, unknown> = {}) =>
@@ -399,7 +401,7 @@ describe("Stripe payments export", () => {
     expect(() => ledger.updateTransaction(db, actor, pair().back.id, { amount: -45, refund: true })).toThrow(/sign/);
     expect([pair().fee.amount, pair().back.amount]).toEqual([-45, 45]);
     // moving the deposit takes both along
-    const other = ledger.createProperty(db, actor, { name: "Other" }).id;
+    const other = props.createProperty(db, actor, { name: "Other" }).id;
     ledger.updateTransaction(db, actor, dep.id, { date: "2026-07-05", property_id: other });
     for (const r of Object.values(pair())) expect(r).toMatchObject({ date: "2026-07-05", property_id: other });
     // and undoing the move brings them back

@@ -4,7 +4,9 @@ import { categories, occupancy as occupancyTable, ownerStays, properties, transa
 import { listOwnerStays, occupancyRows, type OccupancyRow } from "./owner-stays.ts";
 import { compareOccupancyCalendar } from "./occupancy-calendar.ts";
 import { needsReceipt } from "./receipts.ts";
-import { categoriesInPortfolio, getProperty, txInPortfolio, type Property } from "./ledger.ts";
+import { txInPortfolio } from "./ledger.ts";
+import { categoriesInPortfolio } from "./categories.ts";
+import { getProperty, type Property } from "./properties.ts";
 import { currentPortfolioId, propertyScope } from "../portfolio.ts";
 import { getTaxYear, type TaxYear } from "./rental.ts";
 import {

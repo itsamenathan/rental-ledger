@@ -10,6 +10,7 @@ const { seedDefaults } = await import("./seed.ts");
 const { TEST_CATEGORIES } = await import("./test-categories.ts");
 const { users } = await import("./db/schema.ts");
 const ledger = await import("./services/ledger.ts");
+const cats = await import("./services/categories.ts");
 const airbnb = await import("./services/airbnb-import.ts");
 const stripe = await import("./services/stripe-import.ts");
 const recurring = await import("./services/recurring.ts");
@@ -52,7 +53,7 @@ const TODAY = "2026-12-05";
 function setup() {
   const db = openDb(":memory:");
   seedDefaults(db, TEST_CATEGORIES);
-  ledger.createCategory(db, null, {
+  cats.createCategory(db, null, {
     name: "Commissions",
     kind: "expense",
     default_allocation: "direct",

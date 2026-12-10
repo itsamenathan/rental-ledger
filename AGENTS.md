@@ -54,9 +54,10 @@ release. Add a tool name to select part of the graph. For example, run
   drizzle-kit's `ADD COLUMN … NOT NULL` without a default fails on tables with rows: fill it in the unapplied
   migration (see `0017_portfolios.sql`).
 - Use `tx(db, fn)` from `server/db.ts` for multi-statement writes; nested calls join the outer transaction.
-- PATCH bodies go through `parsePatch` in `ledger.ts`: zod 4 fills `.default()` values even inside `.partial()`.
-  An operation that takes a PATCH body declares its input with `patchOf(schema)` (`server/operations/define.ts`) for
-  the same reason.
+- PATCH bodies go through `parsePatch` (`server/services/patch.ts`): zod 4 fills `.default()` values even inside
+  `.partial()`, so an update that takes its fields from a create schema reads its patch with it, never with a plain
+  `.partial()` (a hand-written patch schema without defaults may parse directly). An operation that takes a PATCH body
+  declares its input with `patchOf(schema)` (`server/operations/define.ts`) for the same reason.
 - Logging: use `log` from `server/telemetry.ts` (pino); lint rejects `console.*` outside the command-line tools.
   Tracing is automatic for API/MCP requests, each operation (`op <name>`, from the adapters) and SQL (counted on the
   enclosing span; only slow statements get a span). A service that runs several independent parts (To do's checks, a
@@ -112,10 +113,11 @@ release. Add a tool name to select part of the graph. For example, run
 Read a feature's doc before changing it.
 
 - `docs/features/portfolios.md`: portfolios, properties, logins, invites, roles, slugs and URLs, the property switcher,
-  Settings pages (`server/services/portfolios.ts`, `server/portfolio.ts`, `src/portfolio.ts`).
+  Settings pages (`server/services/portfolios.ts`, `server/services/properties.ts`, `server/portfolio.ts`,
+  `src/portfolio.ts`).
 - `docs/features/preferences.md`: a new per-login UI choice (`server/services/user-settings.ts`).
 - `docs/features/entries.md`: the Month and Transactions pages, bulk edit, subcategories, possible duplicates
-  (`ledger.ts`).
+  (`ledger.ts` for Entries, `categories.ts` for categories and subcategories).
 - `docs/features/files-and-receipts.md`: uploads, the Files page, "Needs a receipt", zip downloads.
 - `docs/features/scanner.md`: Scan and Photo (`src/scanner/`, `ReceiptPicker`).
 - `docs/features/recurring.md`: recurring bills and suggestions (`server/services/recurring.ts`).

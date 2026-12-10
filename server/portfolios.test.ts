@@ -18,6 +18,7 @@ const { createApp } = await import("./app.ts");
 const { inPortfolio } = await import("./portfolio.ts");
 const schema = await import("./db/schema.ts");
 const ledger = await import("./services/ledger.ts");
+const props = await import("./services/properties.ts");
 const auth = await import("./services/auth.ts");
 const rental = await import("./services/rental.ts");
 const calendar = await import("./services/calendar.ts");
@@ -49,11 +50,11 @@ type Ids = Awaited<ReturnType<typeof seedPortfolio>>;
 /** One portfolio, every kind of row. `tag` is "Alpha" (A) or "Canary" (B). */
 async function seedPortfolio(actor: Actor, tag: string, amount: number) {
   seedDefaults(db);
-  const property = ledger.createProperty(db, actor, { name: `${tag} Cottage`, address: `${tag} Lane` });
-  ledger.updateProperty(db, actor, ledger.listProperties(db).find((p) => p.name === "My Rental")!.id, {
+  const property = props.createProperty(db, actor, { name: `${tag} Cottage`, address: `${tag} Lane` });
+  props.updateProperty(db, actor, props.listProperties(db).find((p) => p.name === "My Rental")!.id, {
     archived: true,
   });
-  const category = ledger.createCategory(db, actor, { name: `${tag}Category`, kind: "expense" });
+  const category = cats.createCategory(db, actor, { name: `${tag}Category`, kind: "expense" });
   cats.addSubcategory(db, actor, { category: category.id, name: `${tag}SavedSub` });
   const t = ledger.createTransaction(db, actor, {
     property_id: property.id,
@@ -1382,7 +1383,7 @@ describe("roles, the server's administrator and invites", () => {
     expect(JSON.parse((await created({ name: "Settings place" })).text).slug).toBe("settings-place");
     expect(JSON.parse((await created({ name: "#1" })).text).slug).toBe("property");
     // per portfolio: A's property's slug is free in B
-    const aSlug = inPortfolio(1, () => ledger.listProperties(db)).find((p) => p.id === A.property)?.slug;
+    const aSlug = inPortfolio(1, () => props.listProperties(db)).find((p) => p.id === A.property)?.slug;
     expect(aSlug).toBe("alpha-cottage");
     const renamed = await call("PATCH", `/api/properties/${cottage.id}`, { name: "Lakeside" }, key);
     expect(JSON.parse(renamed.text).slug).toBe("lake-and-pines-cafe");

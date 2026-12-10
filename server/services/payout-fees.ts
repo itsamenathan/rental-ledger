@@ -26,7 +26,7 @@ import { tx } from "../db.ts";
 import { auditLog, categories, subcategories, transactions as t } from "../db/schema.ts";
 import { currentPortfolioId } from "../portfolio.ts";
 import { audit, badRequest, cents, requireWrite, type Actor } from "../context.ts";
-import { setSubcategoryReceiptRule } from "./categories.ts";
+import { resolveCategory, setSubcategoryReceiptRule } from "./categories.ts";
 import * as ledger from "./ledger.ts";
 import { FEE_SOURCES, notFeeImport, type FeeSource } from "./fee-sources.ts";
 import type { Audits } from "./reversal.ts";
@@ -438,7 +438,7 @@ export function commitPayoutFees(
   requireWrite(actor);
   const input = feeCommitInput.parse(raw);
   const name = FEE_SOURCES[provider.source];
-  const feeCategory = ledger.resolveCategory(db, input.category);
+  const feeCategory = resolveCategory(db, input.category);
   if (feeCategory.kind !== "expense")
     throw badRequest(`${feeCategory.name} is an income category; pick an expense category for the fees`);
   return tx(db, () => {

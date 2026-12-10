@@ -1,7 +1,8 @@
 # Entries and entry lists
 
 - Subcategories are free text on transactions (Grist layout, e.g. Management Fee → Acme PM). The `subcategories`
-  table only remembers names for suggestions; rename/remove/merge go through `server/services/categories.ts`.
+  table only remembers names for suggestions; categories, their subcategories and rename/remove/merge live in
+  `server/services/categories.ts`.
 - Month page (`src/pages/Month.tsx`, `src/components/MonthTransactions.tsx`): the Transactions card's filter chips,
   search, category, date order and List/By category layout live in the URL (`show`, `q`, `cat`, `sort`, `view`;
   `src/month-view.ts`, defaults left out) and are applied in the browser to the month's entries. The search and
