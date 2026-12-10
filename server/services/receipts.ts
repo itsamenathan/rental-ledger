@@ -19,6 +19,7 @@ import { attachments, categories, receiptExclusions, subcategories, transactions
 import { currentPortfolioId } from "../portfolio.ts";
 import { audit, notFound, requireWrite, type Actor } from "../context.ts";
 import { isMortgagePayments, worksheetLine } from "../worksheet.ts";
+import type { Audits } from "./reversal.ts";
 
 /** App-wide default threshold for categories with policy 'threshold' and no override. */
 export const RECEIPT_MIN_DOLLARS = 75;
@@ -143,3 +144,24 @@ export function removeReceiptExclusion(db: DB, actor: Actor, ref: number | strin
   audit(db, actor, "delete", "receipt_exclusion", row.id, { name: row.name, note: row.note });
   return { removed: row.name };
 }
+
+// ======================= undo (reversal.ts) =======================
+
+export const receiptAudits = {
+  "receipt_exclusion:create": ({ entityId: id, changes: { name } }) =>
+    typeof name === "string"
+      ? {
+          describe: `Ask for receipts for ${name} again`,
+          run: (db, a) => {
+            if (listReceiptExclusions(db).some((x) => x.id === id)) removeReceiptExclusion(db, a, id!);
+          },
+        }
+      : null,
+  "receipt_exclusion:delete": ({ changes: { name, note } }) =>
+    typeof name === "string"
+      ? {
+          describe: `Stop asking for receipts for ${name} again`,
+          run: (db, a) => addReceiptExclusion(db, a, { name, note: note ?? "" }),
+        }
+      : null,
+} satisfies Audits;

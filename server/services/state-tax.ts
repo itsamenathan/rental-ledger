@@ -32,6 +32,7 @@ import { currentPortfolioId, ownPropertyId } from "../portfolio.ts";
 import { isAirbnb, savedReservations, savedStatements } from "./manager-statement.ts";
 import { claimUploads, uploadIds } from "./uploads.ts";
 import { localToday } from "../dates.ts";
+import type { Audits } from "./reversal.ts";
 
 /**
  * The categories a payment is recorded under, in order of preference: "Taxes" (the owner's own convention, from the
@@ -721,3 +722,9 @@ export function stateTax(db: DB, opts: { property_id: number; year: number; quar
     ? stateTaxQuarter(db, { property_id: opts.property_id, year: opts.year, quarter: opts.quarter })
     : stateTaxYear(db, { property_id: opts.property_id, year: opts.year });
 }
+
+/** A recorded return is cleared on the Tax page, not from the history. */
+export const stateTaxAudits = {
+  "state_tax_filing:create": null,
+  "state_tax_filing:delete": null,
+} satisfies Audits;

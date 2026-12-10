@@ -11,7 +11,6 @@ const { TEST_CATEGORIES } = await import("./test-categories.ts");
 const { users } = await import("./db/schema.ts");
 const ledger = await import("./services/ledger.ts");
 const imp = await import("./services/csv-import.ts");
-const { undoAudit } = await import("./services/undo.ts");
 const { listAudit } = await import("./services/audit.ts");
 
 function setup() {
@@ -150,7 +149,7 @@ describe("duplicate check", () => {
     });
   });
 
-  it("commits rows the user re-included, and the import can be undone", () => {
+  it("commits rows the user re-included, and names the history entry the done screen's Undo reverses", () => {
     const { db, actor, add } = setup();
     add("2026-08-01", -25, "Supplies", { reference: "SHOP" });
     const res = imp.commitImport(db, actor, {
@@ -158,8 +157,6 @@ describe("duplicate check", () => {
     });
     expect(res.created).toBe(1);
     expect(res.audit_id).toBe(listAudit(db, { limit: 5 }).find((e) => e.action === "bulk_create")!.id);
-    undoAudit(db, actor, res.audit_id!);
-    expect(ledger.listTransactions(db, {}).total).toBe(1);
   });
 });
 

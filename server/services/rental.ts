@@ -5,6 +5,7 @@ import { occupancy, properties, taxYears } from "../db/schema.ts";
 import { propertyScope, ownPropertyId } from "../portfolio.ts";
 import { audit, cents, diff, dollars, notFound, requireWrite, type Actor } from "../context.ts";
 import { monthHasStays, occupancyRows } from "./owner-stays.ts";
+import { valuesBefore, type Audits } from "./reversal.ts";
 
 // ======================= occupancy =======================
 
@@ -162,3 +163,53 @@ export function setTaxYear(db: DB, actor: Actor | null, raw: unknown) {
   audit(db, actor, "update", "tax_year", propertyId * 10000 + i.year, diff(before as never, after as never));
   return after;
 }
+
+// ======================= undo (reversal.ts) =======================
+
+export const RESTORABLE_OCCUPANCY_FIELDS = [
+  "nights_available",
+  "nights_booked",
+  "owner_nights",
+  "check_ins",
+  "notes",
+] as const satisfies readonly (keyof z.output<typeof occupancyInput>)[];
+/** Which month it is, not something about it. */
+export const OCCUPANCY_FIELDS_NOT_RESTORED = ["property_id", "month"] as const satisfies readonly (keyof z.output<
+  typeof occupancyInput
+>)[];
+
+export const rentalAudits = {
+  "occupancy:create": ({ entityId: id }) =>
+    id ? { describe: "Delete that month's occupancy", run: (db, a) => deleteOccupancy(db, a, id) } : null,
+  "occupancy:update": ({ entityId: id, changes }) => {
+    if (!id) return null;
+    const patch = valuesBefore(changes, RESTORABLE_OCCUPANCY_FIELDS);
+    if (!Object.keys(patch).length) return null;
+    return {
+      describe: `Put back ${Object.keys(patch).join(", ")} for the month`,
+      run: (db, a) => {
+        const cur = db.select().from(occupancy).where(eq(occupancy.id, id)).get();
+        if (!cur) throw notFound("Occupancy month");
+        upsertOccupancy(db, a, {
+          property_id: cur.propertyId,
+          month: cur.month,
+          nights_available: cur.nightsAvailable,
+          nights_booked: cur.nightsBooked,
+          owner_nights: cur.ownerNights,
+          check_ins: cur.checkIns,
+          notes: cur.notes,
+          ...patch,
+        });
+      },
+    };
+  },
+  // the whole row was recorded
+  "occupancy:delete": ({ changes }) =>
+    typeof changes.month === "string"
+      ? {
+          describe: `Re-create occupancy for ${changes.month}`,
+          run: (db, a) => upsertOccupancy(db, a, changes),
+        }
+      : null,
+  "tax_year:update": null,
+} satisfies Audits;

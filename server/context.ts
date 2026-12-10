@@ -1,6 +1,7 @@
 import type { DB } from "./db.ts";
 import { auditLog } from "./db/schema.ts";
 import { currentPortfolioIdOrNull } from "./portfolio.ts";
+import type { AuditPair } from "./services/audits.ts";
 import { log } from "./telemetry.ts";
 
 export type Role = "admin" | "member" | "viewer";
@@ -64,11 +65,18 @@ export function requireInstanceAdminWrite(actor: Actor) {
 /** Audit entities about a login or the whole server rather than one portfolio. */
 const LOGIN_ENTITIES = new Set(["user", "user_settings", "backup"]);
 
-export function audit(
+type EntityOf<P> = P extends `${infer E}:${string}` ? E : never;
+type ActionOf<P, E extends string> = P extends `${E}:${infer A}` ? A : never;
+
+/**
+ * Record a write. The pair must be declared by a `…Audits` object (`services/reversal.ts`), which also says whether
+ * and how it can be undone.
+ */
+export function audit<E extends EntityOf<AuditPair>>(
   db: DB,
   actor: Actor | null,
-  action: string,
-  entity: string,
+  action: ActionOf<AuditPair, NoInfer<E>>,
+  entity: E,
   entityId: number | null,
   changes?: unknown,
 ) {

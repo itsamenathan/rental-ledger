@@ -12,6 +12,7 @@ import { currentPortfolioId, inPortfolio } from "../portfolio.ts";
 import { audit, badRequest, requireWrite, type Actor } from "../context.ts";
 import { attachStored } from "./attachments.ts";
 import { checkPreview, checkUpload, cleanFilename, releaseFile, savePreview, sha256, storeBytes } from "./storage.ts";
+import type { Audits } from "./reversal.ts";
 
 export const STALE_HOURS = 24;
 
@@ -142,3 +143,9 @@ export async function pruneStaleUploads(db: DB, hours = STALE_HOURS) {
   }
   return stale.length;
 }
+
+/** Uploads not yet saved on an entry: nothing to undo. */
+export const uploadAudits = {
+  "pending_upload:create": null,
+  "pending_upload:delete": null,
+} satisfies Audits;

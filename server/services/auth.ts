@@ -17,6 +17,7 @@ import {
   type Role,
   type User,
 } from "../context.ts";
+import type { Audits } from "./reversal.ts";
 
 const scrypt = promisify(scryptCb) as (
   pw: string,
@@ -282,3 +283,13 @@ export async function changeOwnPassword(db: DB, actor: Actor, current: string, n
 export function roleCanWrite(role: Role) {
   return role !== "viewer";
 }
+
+/** Logins and keys, including the sign-ins `http/auth-routes.ts` records. None are undone from the history. */
+export const authAudits = {
+  "api_key:create": null,
+  "api_key:revoke": null,
+  "user:create": null,
+  "user:change_password": null,
+  "user:login": null,
+  "user:login_sso": null,
+} satisfies Audits;

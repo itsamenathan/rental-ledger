@@ -55,6 +55,7 @@ import {
 import { currentPortfolioId, ownPropertyId } from "../portfolio.ts";
 import { claimUploads, uploadIds } from "./uploads.ts";
 import { assertSeriesFits, autoLinkEntry } from "./recurring.ts";
+import { valuesBefore, type Audits } from "./reversal.ts";
 
 // ======================= shared schema bits =======================
 
@@ -1574,3 +1575,123 @@ export function suggestions(db: DB) {
     .map((s) => ({ ...s, uses: 0 }));
   return { vendors, subcategories: [...subcategories, ...saved], accounts, category_use: categoryUse };
 }
+
+// ======================= undo (reversal.ts) =======================
+
+export const RESTORABLE_ENTRY_FIELDS = [
+  "property_id",
+  "date",
+  "amount",
+  "category_id",
+  "subcategory",
+  "vendor",
+  "allocation",
+  "description",
+  "account",
+  "reference",
+  "needs_review",
+  "review_note",
+  "possible_depreciation",
+  "depreciation_note",
+  "recurring_id",
+] as const satisfies readonly (keyof z.output<typeof transactionPatch>)[];
+export const ENTRY_FIELDS_NOT_RESTORED = [
+  // names for property_id and category_id
+  "property",
+  "category",
+  // how to write, not what was written
+  "refund",
+  "expected_updated_at",
+] as const satisfies readonly (keyof z.output<typeof transactionPatch>)[];
+
+export const RESTORABLE_CATEGORY_FIELDS = [
+  "name",
+  "kind",
+  "default_allocation",
+  "description",
+  "sort_order",
+  "archived",
+  "receipt_policy",
+  "receipt_min",
+] as const satisfies readonly (keyof z.output<typeof categoryInput>)[];
+
+export const RESTORABLE_PROPERTY_FIELDS = [
+  "name",
+  "address",
+  "city",
+  "state",
+  "zip",
+  "property_type",
+  "notes",
+  "archived",
+  "state_tax_location_id",
+] as const satisfies readonly (keyof z.output<typeof propertyInput>)[];
+/** The web address isn't put back (#90). */
+export const PROPERTY_FIELDS_NOT_RESTORED = ["slug"] as const satisfies readonly (keyof z.output<
+  typeof propertyInput
+>)[];
+
+export const ledgerAudits = {
+  "transaction:create": ({ entityId: id }) =>
+    id ? { describe: `Delete transaction #${id}`, run: (db, a) => deleteTransaction(db, a, id) } : null,
+  "transaction:update": ({ entityId: id, changes }) => {
+    // a category merge names no single entry
+    if (!id) return null;
+    const patch = valuesBefore(changes, RESTORABLE_ENTRY_FIELDS);
+    if (!Object.keys(patch).length) return null;
+    return {
+      describe: `Put back ${Object.keys(patch).join(", ")} on transaction #${id}`,
+      // refund:true skips the sign check: we're restoring values that were valid before
+      run: (db, a) => updateTransaction(db, a, id, { ...patch, refund: true }),
+    };
+  },
+  "transaction:delete": ({ entityId: id }) =>
+    id ? { describe: `Restore transaction #${id}`, run: (db, a) => restoreTransaction(db, a, id) } : null,
+  "transaction:restore": ({ entityId: id }) =>
+    id ? { describe: `Delete transaction #${id} again`, run: (db, a) => deleteTransaction(db, a, id) } : null,
+  "transaction:bulk_create": ({ changes }) => {
+    const ids = (changes.ids ?? changes.transactions) as number[] | undefined;
+    if (!ids?.length) return null;
+    return {
+      describe: `Delete the ${ids.length} transaction(s) that were added`,
+      run: (db, a) => {
+        const live = db
+          .select({ id: t.id })
+          .from(t)
+          .where(and(inArray(t.id, ids), isNull(t.deletedAt)))
+          .all();
+        bulkDelete(
+          db,
+          a,
+          live.map((r) => r.id),
+        );
+      },
+    };
+  },
+
+  "category:create": ({ entityId: id }) =>
+    id ? { describe: "Delete the category (only if unused)", run: (db, a) => deleteCategory(db, a, id) } : null,
+  "category:update": ({ entityId: id, changes }) => {
+    if (!id) return null;
+    const patch = valuesBefore(changes, RESTORABLE_CATEGORY_FIELDS);
+    return Object.keys(patch).length
+      ? {
+          describe: `Put back ${Object.keys(patch).join(", ")} on the category`,
+          run: (db, a) => updateCategory(db, a, id, patch),
+        }
+      : null;
+  },
+  "category:delete": null,
+
+  "property:create": null,
+  "property:update": ({ entityId: id, changes }) => {
+    if (!id) return null;
+    const patch = valuesBefore(changes, RESTORABLE_PROPERTY_FIELDS);
+    return Object.keys(patch).length
+      ? {
+          describe: `Put back ${Object.keys(patch).join(", ")} on the property`,
+          run: (db, a) => updateProperty(db, a, id, patch),
+        }
+      : null;
+  },
+} satisfies Audits;

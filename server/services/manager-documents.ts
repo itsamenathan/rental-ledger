@@ -23,6 +23,7 @@ import {
   type SavedDoc,
 } from "./manager-statement.ts";
 import { readStored, releaseFile, sha256, storeBytes } from "./storage.ts";
+import type { Audits } from "./reversal.ts";
 
 export interface UploadFile {
   filename: string;
@@ -312,3 +313,10 @@ export function saveDocumentFrom(
     property_id: i.property_id,
   });
 }
+
+/** Manager paperwork isn't undone from the history. */
+export const managerDocumentAudits = {
+  "manager_document:create": null,
+  "manager_document:update": null,
+  "manager_document:delete": null,
+} satisfies Audits;

@@ -20,6 +20,7 @@ import { parseCsv } from "./csv.ts";
 import { POSSIBLE_DUPLICATE_DAYS } from "./duplicate-window.ts";
 import { notFeeImport } from "./fee-sources.ts";
 import * as ledger from "./ledger.ts";
+import type { Audits } from "./reversal.ts";
 
 // ======================= mapping =======================
 
@@ -923,3 +924,10 @@ export function commitImport(db: DB, actor: Actor, raw: unknown) {
     : undefined;
   return { ...r, audit_id: entry?.id ?? null };
 }
+
+/** Saved import settings aren't undone from the history. */
+export const csvImportAudits = {
+  "import_profile:create": null,
+  "import_profile:update": null,
+  "import_profile:delete": null,
+} satisfies Audits;

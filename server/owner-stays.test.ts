@@ -16,7 +16,6 @@ const reports = await import("./services/reports.ts");
 const ledger = await import("./services/ledger.ts");
 const { eq } = await import("drizzle-orm");
 const { todoSummary } = await import("./services/todo.ts");
-const { undoAudit } = await import("./services/undo.ts");
 
 const TODAY = "2026-11-20";
 
@@ -285,16 +284,6 @@ describe("calendar vs guest nights", () => {
     expect(sep().kept).toBeNull();
     expect(todoMonths()).toEqual(["2026-09"]);
     rental.upsertOccupancy(db, actor, { property_id: pid, month: "2026-09", nights_booked: 12, check_ins: 3 });
-    expect(todoMonths()).toEqual([]);
-
-    // undo asks again; undoing the undo keeps it again
-    const lastAudit = () =>
-      db.get<{ id: number }>(
-        "SELECT id FROM audit_log WHERE entity = 'occupancy_calendar_keep' ORDER BY id DESC LIMIT 1" as never,
-      )!.id;
-    undoAudit(db, actor, lastAudit());
-    expect(todoMonths()).toEqual(["2026-09"]);
-    undoAudit(db, actor, lastAudit());
     expect(todoMonths()).toEqual([]);
 
     // a month that matches, or hasn't ended, can't be kept

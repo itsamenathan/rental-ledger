@@ -16,6 +16,7 @@ import { invoiceRepeatDismissals } from "../db/schema.ts";
 import { audit, badRequest, notFound, requireWrite, type Actor } from "../context.ts";
 import { propertyScope, ownPropertyId } from "../portfolio.ts";
 import type { InvoiceLine } from "./manager-statement.ts";
+import type { Audits } from "./reversal.ts";
 
 const MONTH_NAMES = [
   "january",
@@ -368,3 +369,24 @@ export function undismissRepeat(db: DB, actor: Actor, id: number) {
     return { ok: true };
   });
 }
+
+// ======================= undo (reversal.ts) =======================
+
+export const invoiceRepeatAudits = {
+  "invoice_repeat_dismissal:create": ({ entityId: id, changes: { property_id, phrase } }) =>
+    id && typeof property_id === "number" && typeof phrase === "string"
+      ? {
+          describe: `Flag "${phrase}" on invoices again`,
+          run: (db, a) => {
+            if (repeatDismissalExists(db, id)) undismissRepeat(db, a, id);
+          },
+        }
+      : null,
+  "invoice_repeat_dismissal:delete": ({ changes: { property_id, phrase, note } }) =>
+    typeof phrase === "string"
+      ? {
+          describe: `Stop flagging "${phrase}" on invoices again`,
+          run: (db, a) => dismissRepeat(db, a, { property_id, phrase, note: note ?? "" }),
+        }
+      : null,
+} satisfies Audits;

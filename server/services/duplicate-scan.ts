@@ -19,6 +19,7 @@ import { POSSIBLE_DUPLICATE_DAYS } from "./duplicate-window.ts";
 import { notFeeImport } from "./fee-sources.ts";
 import { listTransactions, txInPortfolio } from "./ledger.ts";
 import { recurring } from "./recurring.ts";
+import type { Audits } from "./reversal.ts";
 
 export interface DuplicateGroup {
   /** the entries, oldest first */
@@ -210,3 +211,16 @@ export function restorePossibleDuplicates(db: DB, actor: Actor, raw: unknown) {
     return { restored: removed };
   });
 }
+
+// ======================= undo (reversal.ts) =======================
+
+export const duplicateScanAudits = {
+  "possible_duplicate_dismissal:create": ({ changes: { ids } }) =>
+    Array.isArray(ids)
+      ? { describe: "Show it as a possible duplicate again", run: (db, a) => restorePossibleDuplicates(db, a, { ids }) }
+      : null,
+  "possible_duplicate_dismissal:delete": ({ changes: { ids } }) =>
+    Array.isArray(ids)
+      ? { describe: "Mark it as not a duplicate again", run: (db, a) => dismissPossibleDuplicates(db, a, { ids }) }
+      : null,
+} satisfies Audits;

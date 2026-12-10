@@ -19,6 +19,7 @@ import { currentPortfolioId, inPortfolio, propertyScope } from "../portfolio.ts"
 import { audit, badRequest, diff, notFound, requireWrite, type Actor } from "../context.ts";
 import { isFeeSource, notFeeImport } from "./fee-sources.ts";
 import { localToday } from "../dates.ts";
+import { valuesBefore, type Audits } from "./reversal.ts";
 
 const CADENCES = [1, 2, 3, 4, 6, 12] as const;
 const CADENCE_LABEL: Record<number, string> = {
@@ -906,3 +907,52 @@ export function recurringBills(db: DB, opts: RecurringOptions & { includeHistory
   const r = recurring(db, opts);
   return opts.includeHistory ? r : { ...r, series: r.series.map(({ history: _h, expected_months: _e, ...s }) => s) };
 }
+
+// ======================= undo (reversal.ts) =======================
+
+export const recurringAudits = {
+  "recurring_series:create": ({ entityId: id }) =>
+    id
+      ? {
+          describe: "Stop tracking it as a recurring bill (the entries stay)",
+          run: (db, a) => {
+            if (db.select({ id: recurringSeries.id }).from(recurringSeries).where(eq(recurringSeries.id, id)).get())
+              deleteSeries(db, a, id);
+          },
+        }
+      : null,
+  "recurring_series:update": ({ entityId: id, changes }) => {
+    if (!id) return null;
+    const patch = valuesBefore(changes, Object.keys(seriesPatch.shape));
+    return Object.keys(patch).length
+      ? {
+          describe: `Put back ${Object.keys(patch).join(", ")} on the recurring bill`,
+          run: (db, a) => updateSeries(db, a, id, patch),
+        }
+      : null;
+  },
+  "recurring_series:delete": null,
+  "recurring_series:backfill": null,
+
+  "recurring_dismissal:create": ({ entityId: id }) =>
+    id
+      ? {
+          describe: "Flag it again",
+          run: (db, a) => {
+            if (
+              db
+                .select({ id: recurringDismissals.id })
+                .from(recurringDismissals)
+                .where(eq(recurringDismissals.id, id))
+                .get()
+            )
+              undismiss(db, a, id);
+          },
+        }
+      : null,
+  // Entries from before recurring bills were stored name the bill by a text key and can't be put back.
+  "recurring_dismissal:delete": ({ changes: { series_id, month } }) =>
+    typeof series_id === "number" && typeof month === "string"
+      ? { describe: "Mark it as fine again", run: (db, a) => dismiss(db, a, { series_id, month }) }
+      : null,
+} satisfies Audits;

@@ -19,6 +19,7 @@ import { gatedZipStream, type ZipSource } from "./zip.ts";
 import { listTransactions, txInPortfolio, type Transaction } from "./ledger.ts";
 import { propertyScope } from "../portfolio.ts";
 import { localToday } from "../dates.ts";
+import type { Audits } from "./reversal.ts";
 
 export const fileQuery = z
   .object({
@@ -333,3 +334,8 @@ export function filesZip(db: DB, actor: Actor | null, raw: unknown) {
   });
   return { filename: `Files ${label}.zip`, stream: gatedZipStream(entries).stream, files: entries.length, missing };
 }
+
+/** A download: nothing to undo. */
+export const fileAudits = {
+  "files:export": null,
+} satisfies Audits;

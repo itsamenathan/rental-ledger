@@ -5,6 +5,7 @@ import { attachments, filePreviews, transactions } from "../db/schema.ts";
 import { audit, notFound, requireWrite, type Actor } from "../context.ts";
 import { getTransaction, linksFor, txInPortfolio } from "./ledger.ts";
 import { checkUpload, cleanFilename, readPreview, readStored, releaseFile, sha256, storeBytes } from "./storage.ts";
+import type { Audits } from "./reversal.ts";
 
 export { ALLOWED, cleanFilename } from "./storage.ts";
 
@@ -252,3 +253,10 @@ export function transactionDetail(db: DB, id: number) {
   const t = getTransaction(db, id);
   return { ...t, links: linksFor(db, [t]).get(id) ?? [], attachments: listAttachments(db, id) };
 }
+
+/** Files aren't undone from the history. */
+export const attachmentAudits = {
+  "attachment:create": null,
+  "attachment:update": null,
+  "attachment:delete": null,
+} satisfies Audits;

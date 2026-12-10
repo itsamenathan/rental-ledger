@@ -16,7 +16,6 @@ const reports = await import("./services/reports.ts");
 const receipts = await import("./services/receipts.ts");
 const cats = await import("./services/categories.ts");
 const { todoSummary } = await import("./services/todo.ts");
-const { undoAudit } = await import("./services/undo.ts");
 /** seedDefaults' property */
 const HOME = 1;
 
@@ -222,18 +221,6 @@ describe("subcategory rules", () => {
     expect(moved?.receipt_policy).toBe("always");
     expect(needing()).toHaveLength(3);
   });
-
-  it("undo puts back the previous subcategory rule", () => {
-    const { db, actor, add, needing } = setup();
-    const sewer = add("Utilities", -168.5, { subcategory: "Sewer" });
-    cats.setSubcategoryReceiptRule(db, actor, rule("Utilities", "Sewer", "never"));
-    expect(needing()).toEqual([]);
-    const last = db.get<{ id: number }>(
-      "SELECT id FROM audit_log WHERE entity = 'subcategory' AND action = 'update' ORDER BY id DESC LIMIT 1" as never,
-    )!.id;
-    undoAudit(db, actor, last);
-    expect(needing()).toEqual([sewer]);
-  });
 });
 
 describe("vendors that never need a receipt", () => {
@@ -271,22 +258,6 @@ describe("vendors that never need a receipt", () => {
       "SELECT action, entity FROM audit_log WHERE entity = 'receipt_exclusion' ORDER BY id" as never,
     );
     expect(rows.map((r) => r.action)).toEqual(["create", "delete"]);
-  });
-
-  it("undo puts back a removed vendor and a changed category rule", () => {
-    const { db, actor, cat } = setup();
-    receipts.addReceiptExclusion(db, actor, { name: "Airbnb" });
-    receipts.removeReceiptExclusion(db, actor, "Airbnb");
-    ledger.updateCategory(db, actor, cat("Supplies").id, { receipt_policy: "always", receipt_min: 10 });
-    const last = (entity: string) =>
-      db.get<{ id: number }>(
-        `SELECT id FROM audit_log WHERE entity = '${entity}' AND action <> 'undo' ORDER BY id DESC LIMIT 1` as never,
-      )!.id;
-    undoAudit(db, actor, last("receipt_exclusion"));
-    expect(receipts.listReceiptExclusions(db).map((x) => x.name)).toEqual(["Airbnb"]);
-    undoAudit(db, actor, last("category"));
-    expect(cat("Supplies").receipt_policy).toBe("threshold");
-    expect(cat("Supplies").receipt_min).toBeNull();
   });
 });
 

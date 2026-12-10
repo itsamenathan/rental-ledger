@@ -17,6 +17,7 @@ import { occupancy, ownerStays, properties } from "../db/schema.ts";
 import { currentPortfolioId, ownPropertyId } from "../portfolio.ts";
 import { audit, badRequest, diff, notFound, requireWrite, type Actor } from "../context.ts";
 import { addDays, listEvents, nightsBetween } from "./calendar.ts";
+import type { Audits } from "./reversal.ts";
 
 export const OWNER_STAY_KINDS = ["owner", "family", "below_market"] as const;
 export type OwnerStayKind = (typeof OWNER_STAY_KINDS)[number];
@@ -376,3 +377,19 @@ export function personalUseRanges(stays: { start_date: string; end_date: string;
     nights: stays.reduce((a, s) => a + s.nights_in_year, 0),
   };
 }
+
+// ======================= undo (reversal.ts) =======================
+
+export const ownerStayAudits = {
+  "owner_stay:create": ({ entityId: id }) =>
+    id ? { describe: "Delete that owner stay", run: (db, a) => deleteOwnerStay(db, a, id) } : null,
+  "owner_stay:delete": ({ changes: { property_id, start_date, end_date, kind, note } }) =>
+    typeof start_date === "string" && typeof end_date === "string"
+      ? {
+          describe: `Re-create the owner stay ${start_date} → ${end_date}`,
+          run: (db, a) =>
+            addOwnerStay(db, a, { property_id, start_date, end_date, kind: kind ?? null, note: note ?? "" }),
+        }
+      : null,
+  "owner_stay:update": null,
+} satisfies Audits;
