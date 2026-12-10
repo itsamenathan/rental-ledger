@@ -157,7 +157,7 @@ describe("Stripe payments export", () => {
     expect(stripe.previewStripe(db, { text: FILE }).summary.imported).toBe(2);
   });
 
-  it("warns about refunds and disputes instead of guessing", () => {
+  it("lists refunds and warns about disputes instead of guessing", () => {
     const { db } = setup();
     const text = [
       HEAD,
@@ -165,9 +165,18 @@ describe("Stripe payments export", () => {
       row("ch_0011", "2026-07-02", "800.00", "25.00", "po_D", { disputed: "800.00" }),
     ].join("\n");
     const p = stripe.previewStripe(db, { text });
-    expect(p.warnings.join("\n")).toMatch(/\$200\.00 of the 2026-07-01 charge .* refunded on 2026-08-01/);
-    expect(p.warnings.join("\n")).toMatch(/already in the ledger, don't add it again/);
-    expect(p.warnings.join("\n")).toMatch(/disputed \(\$800\.00\)/);
+    expect(p.refunds).toEqual([
+      {
+        kind: "check",
+        amount: 200,
+        refunded_date: "2026-08-01",
+        charge_date: "2026-07-01",
+        guest: "Ann Guest",
+        reservation_id: "60010",
+        entry: null,
+      },
+    ]);
+    expect(p.warnings).toEqual([expect.stringMatching(/disputed \(\$800\.00\)/)]);
   });
 
   it("matches a payout whose deposit is smaller by its own refund", () => {
@@ -182,7 +191,7 @@ describe("Stripe payments export", () => {
     expect(p.payouts[0]).toMatchObject({ status: "ready", deposit: { id: dep.id, amount: 770 } });
     expect(p.payouts[0]!.notes.join(" ")).toMatch(/\$200\.00 refund.*Ann Guest.*don't enter it again/);
     // handled, so nothing to warn about
-    expect(p.warnings).toEqual([]);
+    expect(p.refunds).toEqual([]);
     // "Deposited" is what reached the bank
     expect(p.years).toEqual([expect.objectContaining({ gross: 1000, fees: 30, net: 770 })]);
 
@@ -195,7 +204,7 @@ describe("Stripe payments export", () => {
     const again = stripe.previewStripe(db, { text });
     expect(again.payouts[0]!.status).toBe("imported");
     expect(again.payouts[0]!.notes.join(" ")).toMatch(/don't enter it again/);
-    expect(again.warnings).toEqual([]);
+    expect(again.refunds).toEqual([]);
   });
 
   it("matches a later payout that two refunds came out of", () => {
@@ -215,7 +224,7 @@ describe("Stripe payments export", () => {
     expect(byId.po_N).toMatchObject({ status: "ready", refunded: 420, deposit: { id: dep.id } });
     expect(byId.po_M).toMatchObject({ status: "ready", deposit: { amount: 970 } });
     expect(byId.po_M!.refunded).toBeUndefined();
-    expect(p.warnings).toEqual([]);
+    expect(p.refunds).toEqual([]);
   });
 
   it("prefers a deposit of the exact amount over one a refund would explain", () => {
@@ -228,7 +237,7 @@ describe("Stripe payments export", () => {
     ].join("\n");
     const p = stripe.previewStripe(db, { text });
     expect(p.payouts[0]!.deposit?.id).toBe(exact.id);
-    expect(p.warnings).toHaveLength(1);
+    expect(p.refunds).toHaveLength(1);
   });
 
   it("stops warning about a refund once it's entered", () => {
@@ -242,10 +251,10 @@ describe("Stripe payments export", () => {
       charge("ch_0061", "50.00", "2026-09-10"),
       charge("ch_0062", "70.00", "2026-09-10"),
     ].join("\n");
-    expect(stripe.previewStripe(db, { text }).warnings).toHaveLength(3);
+    expect(stripe.previewStripe(db, { text }).refunds).toHaveLength(3);
     add("2026-08-12", -200, "Rental Income", { refund: true });
     add("2026-09-11", -120, "Rental Income", { refund: true });
-    expect(stripe.previewStripe(db, { text }).warnings).toEqual([]);
+    expect(stripe.previewStripe(db, { text }).refunds).toEqual([]);
   });
 
   it("says when a refund is both taken out of a deposit and entered by hand", () => {
@@ -256,8 +265,8 @@ describe("Stripe payments export", () => {
       HEAD,
       row("ch_0070", "2026-07-01", "1000.00", "30.00", "po_R", { refunded: "200.00", refundedOn: "2026-07-02" }),
     ].join("\n");
-    expect(stripe.previewStripe(db, { text }).warnings).toEqual([
-      expect.stringMatching(/\$200\.00 of the 2026-07-01 charge.*-\$200\.00 entry on 2026-07-02.*counted twice/),
+    expect(stripe.previewStripe(db, { text }).refunds).toMatchObject([
+      { kind: "counted_twice", amount: 200, entry: { date: "2026-07-02", amount: -200 } },
     ]);
   });
 
@@ -302,10 +311,10 @@ describe("Stripe payments export", () => {
       row("ch_0088", "2026-07-01", "1000.00", "30.00", "po_1"),
     ].join("\n");
     const before = stripe.previewStripe(db, { text });
-    expect(before.warnings).toEqual([]);
+    expect(before.refunds).toEqual([]);
     stripe.commitStripe(db, actor, { text, payouts: ["po_1", "po_2"] });
     const after = stripe.previewStripe(db, { text });
-    expect(after.warnings).toEqual([]);
+    expect(after.refunds).toEqual([]);
     expect(after.payouts.map((x) => x.refunded)).toEqual(before.payouts.map((x) => x.refunded));
   });
 
@@ -319,7 +328,9 @@ describe("Stripe payments export", () => {
     ].join("\n");
     // 1000 − 30 − 30 − 120
     add("2026-07-05", 820);
-    expect(stripe.previewStripe(db, { text }).warnings).toEqual([expect.stringMatching(/\$120\.00.*counted twice/)]);
+    expect(stripe.previewStripe(db, { text }).refunds).toMatchObject([
+      { kind: "counted_twice", amount: 120, entry: { amount: -120 } },
+    ]);
   });
 
   it("hides an entered refund when the export has no refund date", () => {
@@ -327,9 +338,37 @@ describe("Stripe payments export", () => {
     const text = [HEAD, refunded("ch_0087", "2026-07-01", "po_R", "200.00", "2026-07-02")]
       .join("\n")
       .replace("2026-07-02 00:00:00", "");
-    expect(stripe.previewStripe(db, { text }).warnings).toHaveLength(1);
+    expect(stripe.previewStripe(db, { text }).refunds).toHaveLength(1);
     add("2026-07-09", -200, "Rental Income", { refund: true });
-    expect(stripe.previewStripe(db, { text }).warnings).toEqual([]);
+    expect(stripe.previewStripe(db, { text }).refunds).toEqual([]);
+  });
+
+  it("expects no deposit for a payout refunded in full before it went out", () => {
+    const { db, add } = setup();
+    const text = [
+      HEAD,
+      refunded("ch_0090", "2026-07-01", "po_F", "700.00", "2026-07-01", "700.00"),
+      refunded("ch_0091", "2026-07-01", "po_F", "300.00", "2026-07-01", "300.00"),
+    ].join("\n");
+    const p = stripe.previewStripe(db, { text });
+    expect(p.payouts[0]).toMatchObject({ status: "refunded", deposit: null });
+    expect(p.payouts[0]!.notes.join(" ")).toMatch(/don't add one.*\$60\.00 fee/);
+    expect(p.refunds).toEqual([]);
+    expect(p.years).toEqual([expect.objectContaining({ gross: 1000, fees: 60, net: 0 })]);
+
+    // an entry for money that never arrived would take it out of income
+    add("2026-07-02", -700, "Rental Income", { refund: true });
+    expect(stripe.previewStripe(db, { text }).refunds).toMatchObject([
+      { kind: "never_paid", amount: 700, entry: { date: "2026-07-02", amount: -700 } },
+    ]);
+  });
+
+  it("still looks for the deposit when the full refund came after the payout", () => {
+    const { db } = setup();
+    const text = [HEAD, refunded("ch_0092", "2026-07-01", "po_L", "1000.00", "2026-07-20")].join("\n");
+    const p = stripe.previewStripe(db, { text });
+    expect(p.payouts[0]!.status).toBe("unmatched");
+    expect(p.refunds).toHaveLength(1);
   });
 
   it("refuses an income category for the fees and a file that isn't a Stripe export", () => {
