@@ -8,6 +8,8 @@ two files. A rule that a linter or test can check goes there instead (`vite.conf
 - The UI says **portfolio** for several properties together ("Other portfolios", "All portfolios", "You don't have access
   to this portfolio"). "Books" only means a property's own accounting. Error messages that reach the UI follow the same
   rule.
+- A warning, hint or page intro says what happened and what to do next, in the user's words, in one or two short
+  sentences. Several items are a list, not one paragraph. Explaining how a feature works belongs in Help.
 
 ## Docs match the change
 
