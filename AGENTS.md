@@ -57,7 +57,7 @@ release. Add a tool name to select part of the graph. For example, run
 - PATCH bodies go through `parsePatch` in `ledger.ts`: zod 4 fills `.default()` values even inside `.partial()`.
   An operation that takes a PATCH body declares its input with `patchOf(schema)` (`server/operations/define.ts`) for
   the same reason.
-- Logging: use `log` from `server/telemetry.ts` (pino), not `console.*` (the CLI's human output is the exception).
+- Logging: use `log` from `server/telemetry.ts` (pino); lint rejects `console.*` outside the command-line tools.
   Tracing is automatic for API/MCP requests, each operation (`op <name>`, from the adapters) and SQL (counted on the
   enclosing span; only slow statements get a span). A service that runs several independent parts (To do's checks, a
   month per manager document) wraps each in `withSpan(name, attrs, fn)`, as does slow work outside a request.
@@ -74,12 +74,11 @@ release. Add a tool name to select part of the graph. For example, run
   requests, streamed downloads and the scheduler hold the gate (`enter()`), so new work gets a 503 and running work
   finishes first. Background work outside a request must hold the gate too.
 - UI: read `docs/ui.md` before adding or changing a page or component (page skeleton, which button class for which
-  action, links, shared components, empty/loading/error states, tokens) and keep it current when a pattern changes.
+  action, links, shared components, empty/loading/error states, tokens).
 - Help (`src/pages/Help.tsx`, `/help` in the portfolio, in the sidebar under Settings): one folding section per
-  feature, opened by `#<id>`; pages put `HelpLink topic=…` (a "?") after their title. When a feature changes how it
-  works or which file it reads, update its section in the same change. Outside services are linked by their generic
-  pages (e.g. dashboard.stripe.com/payments, airbnb.com/earnings), never a URL with someone's account id: the repo
-  is public.
+  feature, opened by `#<id>`; pages put `HelpLink topic=…` (a "?") after their title. Outside services are linked by
+  their generic pages (e.g. dashboard.stripe.com/payments, airbnb.com/earnings), never a URL with someone's account id:
+  the repo is public.
 - Portfolios: properties, transactions, categories, rules, keys and audit entries belong to one portfolio
   (`portfolio_id`; everything else hangs off a property); services read the request's with `currentPortfolioId(db)`.
   Every query on portfolio data filters by it: `txInPortfolio`, `categoriesInPortfolio`, or
@@ -101,18 +100,16 @@ release. Add a tool name to select part of the graph. For example, run
   href and server-sent `url`/`preview_url` in it. Build links with `useScopedPath()` (another property's page, e.g. a To
   do row's: `usePropertyPath()(propertyId, to)`, never the id in the URL) and send `useProperty().qs` on API calls; the
   shell's `PropertySwitcher` is the only property picker. Per-portfolio localStorage keys use `portfolioKey()`.
-- Words: the UI says **portfolio** for several properties together ("Other portfolios", "All portfolios", "You don't
-  have access to this portfolio"), never "books" (which only means a property's own accounting), and error messages that
-  reach the UI say the same.
 - The repo is public: no account ids in URLs, and never the preparer's blank PDF.
 - Anything that matches entries by amount leaves payout fee rows out with `notFeeImport`.
 - Read occupancy through `occupancyRows`, never `occupancy.owner_nights` directly: owner stays override it.
 - Whether an entry needs a receipt is decided only by `needsReceipt()` (`server/services/receipts.ts`).
+- `CODING_STANDARDS.md` holds the rules checked at review (UI wording, docs that match the change). A new rule of that
+  kind goes there.
 
 ## Feature notes
 
-Read a feature's doc before changing it. New notes about a feature go in its doc; this file holds only what
-applies across features.
+Read a feature's doc before changing it.
 
 - `docs/features/portfolios.md`: portfolios, properties, logins, invites, roles, slugs and URLs, the property switcher,
   Settings pages (`server/services/portfolios.ts`, `server/portfolio.ts`, `src/portfolio.ts`).
