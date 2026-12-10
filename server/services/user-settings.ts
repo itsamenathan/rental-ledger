@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import type { DB } from "../db.ts";
 import { users } from "../db/schema.ts";
 import { audit, badRequest, diff, type Actor } from "../context.ts";
+import type { Audits } from "./reversal.ts";
 
 /**
  * A person's own preferences (how the app looks and behaves for them, not ledger data), stored as JSON in
@@ -62,3 +63,8 @@ export function updateUserSettings(db: DB, actor: Actor, raw: unknown): UserSett
   if (Object.keys(changes).length) audit(db, actor, "update", "user_settings", userId, changes);
   return after;
 }
+
+/** A login's own preferences aren't undone from the history. */
+export const userSettingsAudits = {
+  "user_settings:update": null,
+} satisfies Audits;

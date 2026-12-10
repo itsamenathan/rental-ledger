@@ -23,6 +23,7 @@ import {
   updateTransaction,
   type Category,
 } from "./ledger.ts";
+import type { Audits } from "./reversal.ts";
 
 // ======================= small helpers =======================
 
@@ -1577,3 +1578,10 @@ export function managerAttention(db: DB, opts: { propertyId?: number } = {}) {
   }
   return out;
 }
+
+/** Applying a statement and explaining its warnings aren't undone from the history. */
+export const managerStatementAudits = {
+  "manager_statement:import": null,
+  "manager_check:acknowledge": null,
+  "manager_check:unacknowledge": null,
+} satisfies Audits;

@@ -18,6 +18,7 @@ import { stateTaxSummaryLines } from "./state-tax.ts";
 import { worksheetPdf } from "./worksheet-pdf.ts";
 import { gatedZipStream, type ZipSource } from "./zip.ts";
 import { localToday } from "../dates.ts";
+import type { Audits } from "./reversal.ts";
 
 const usd = (n: number) =>
   (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -190,3 +191,8 @@ export async function preparerPackage(db: DB, actor: Actor | null, year: number,
     receipts: receipts.length,
   };
 }
+
+/** A download: nothing to undo. */
+export const preparerAudits = {
+  "preparer_package:export": null,
+} satisfies Audits;

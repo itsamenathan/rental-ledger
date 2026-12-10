@@ -25,6 +25,7 @@ import { parseCsv } from "./csv.ts";
 import { savedReservations, toIsoDate } from "./manager-statement.ts";
 import { BlockedAddressError, safeDownload } from "./safe-download.ts";
 import { localToday } from "../dates.ts";
+import type { Audits } from "./reversal.ts";
 
 export type EventKind = "reserved" | "blocked";
 export type EventSource = "feed" | "history" | "statement";
@@ -769,3 +770,13 @@ export async function refreshNow(
 ) {
   return opts.feed_id ? [await refreshFeed(db, actor, opts.feed_id)] : refreshFeeds(db, actor, opts);
 }
+
+/** Calendars and imported reservations aren't undone from the history. */
+export const calendarAudits = {
+  "calendar_feed:create": null,
+  "calendar_feed:update": null,
+  "calendar_feed:delete": null,
+  "calendar_feed:sync": null,
+  "calendar_history:import": null,
+  "calendar_history:delete": null,
+} satisfies Audits;

@@ -40,6 +40,10 @@ release. Add a tool name to select part of the graph. For example, run
   fields), `mcp.defaults`, `mcp.fields` (stricter for agents), `mcpView` (a named projection).
   `server/operations.test.ts` checks every surface against the declarations.
 - Every write goes through a service function that calls `audit()`. Amounts are stored as signed integer cents.
+- Undo: `audit()` only takes an `entity:action` declared once, in the `…Audits` object of the module that owns it: a
+  handler that reverses the row, or `null` (`server/services/reversal.ts`; a new object also goes in
+  `audit-registry.ts`). Handlers keep reading older payloads. `server/undo.test.ts` sweeps every pair: add a new one
+  there.
 - Database: Drizzle ORM over better-sqlite3 (synchronous). Tables are defined in `server/db/schema.ts`; queries use the
   Drizzle query builder, and API responses keep snake_case field names via select aliases.
 - Schema changes: edit `server/db/schema.ts`, then `vp run db:generate --name <change>`, review the SQL in

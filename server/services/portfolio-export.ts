@@ -17,6 +17,7 @@ import { categoriesInPortfolio, listCategories, listProperties, listAllTransacti
 import { listOwnerStays, occupancyRows } from "./owner-stays.ts";
 import { gatedZipStream, type ZipSource } from "./zip.ts";
 import { localToday } from "../dates.ts";
+import type { Audits } from "./reversal.ts";
 
 const safe = (s: string) =>
   s
@@ -154,3 +155,8 @@ export function portfolioExport(db: DB, actor: Actor | null) {
   });
   return { filename: `${safe(portfolio.name)} ${when}.zip`, stream };
 }
+
+/** A download: nothing to undo. */
+export const portfolioExportAudits = {
+  "download:export": null,
+} satisfies Audits;

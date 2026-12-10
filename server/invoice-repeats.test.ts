@@ -13,7 +13,6 @@ const ms = await import("./services/manager-statement.ts");
 const docs = await import("./services/manager-documents.ts");
 const rep = await import("./services/invoice-repeats.ts");
 const { todoSummary } = await import("./services/todo.ts");
-const { undoAudit } = await import("./services/undo.ts");
 const { dismissInvoiceRepeat } = await import("./operations/manager.ts");
 const { resolveInput } = await import("./operations/run.ts");
 /** seedDefaults' property */
@@ -378,18 +377,5 @@ describe("explained, 'this recurs' and the To do count", () => {
     ]);
     // two properties: no guessing which one
     expect(() => resolveInput(dismissInvoiceRepeat, db, { phrase: "light bulbs" })).toThrow(/Several properties/);
-  });
-
-  it("can undo a 'this recurs' from the audit log", async () => {
-    const { db, actor, save, repeats } = setup();
-    await save("2026-08", AUGUST);
-    await save("2026-09", SEPTEMBER);
-    rep.dismissRepeat(db, actor, { property_id: HOME, phrase: "light bulbs" });
-    const { auditLog } = await import("./db/schema.ts");
-    const { desc } = await import("drizzle-orm");
-    const entry = db.select().from(auditLog).orderBy(desc(auditLog.id)).get()!;
-    expect(entry.entity).toBe("invoice_repeat_dismissal");
-    undoAudit(db, actor, entry.id);
-    expect(repeats("2026-09").some((t) => t.startsWith("Light bulbs"))).toBe(true);
   });
 });

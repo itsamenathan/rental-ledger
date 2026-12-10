@@ -22,6 +22,7 @@ import { addDays, calendarMonths, nightsBetween, type CalendarEvent } from "./ca
 import { listOwnerStays, nightsInYear } from "./owner-stays.ts";
 import { upsertOccupancy } from "./rental.ts";
 import { localToday } from "../dates.ts";
+import type { Audits } from "./reversal.ts";
 
 const isoToday = () => localToday();
 const monthRe = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -544,3 +545,23 @@ export function occupancyAttention(db: DB, opts: { propertyId?: number; today?: 
   }
   return out;
 }
+
+// ======================= undo (reversal.ts) =======================
+
+export const occupancyCalendarAudits = {
+  "owner_stay_dismissal:create": ({ entityId: id }) =>
+    id ? { describe: "Suggest it again", run: (db, a) => undismissCandidate(db, a, id) } : null,
+  "owner_stay_dismissal:delete": ({ changes }) =>
+    typeof changes.start_date === "string"
+      ? { describe: "Mark it as not a stay again", run: (db, a) => dismissCandidate(db, a, changes) }
+      : null,
+  "occupancy_calendar_keep:create": ({ entityId: id }) =>
+    id ? { describe: "Ask about the month again", run: (db, a) => unkeepOccupancyNumbers(db, a, id) } : null,
+  "occupancy_calendar_keep:delete": ({ changes: { property_id, month, note } }) =>
+    typeof month === "string"
+      ? {
+          describe: `Keep the saved guest nights for ${month} again`,
+          run: (db, a) => keepOccupancyNumbers(db, a, { property_id, month, note: note ?? "" }),
+        }
+      : null,
+} satisfies Audits;
