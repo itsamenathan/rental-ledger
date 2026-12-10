@@ -100,6 +100,16 @@ function savedRow(db: DB, categoryId: number, name: string) {
     .get();
 }
 
+/** A saved subcategory as it was, in rename and removal audit entries, so their undo can put it back. */
+interface SavedSubcategory {
+  name: string;
+  receipt_policy: string | null;
+  /** dollars */
+  receipt_min: number | null;
+}
+const savedState = (row: typeof subcategories.$inferSelect | undefined): SavedSubcategory | null =>
+  row ? { name: row.name, receipt_policy: row.receiptPolicy, receipt_min: dollars(row.receiptMinCents) } : null;
+
 function touch(actor: Actor) {
   return { updatedAt: sql`strftime('%Y-%m-%dT%H:%M:%fZ','now')`, updatedBy: actor.user.id };
 }
@@ -299,7 +309,10 @@ export function renameSubcategory(db: DB, actor: Actor, raw: unknown) {
       .all()
       .map((r) => r.id);
     const src = savedRow(db, cat.id, p.from);
-    const dst = lower(p.from) === lower(p.to) ? undefined : savedRow(db, cat.id, p.to);
+    const sameName = lower(p.from) === lower(p.to);
+    const dst = sameName ? undefined : savedRow(db, cat.id, p.to);
+    // both names' saved rows as they were; a case-only rename has one
+    const saved = { from: savedState(src), ...(sameName ? {} : { to: savedState(dst) }) };
     if (src && dst) db.delete(subcategories).where(eq(subcategories.id, src.id)).run();
     else if (src) db.update(subcategories).set({ name: p.to }).where(eq(subcategories.id, src.id)).run();
     if (!src && !ids.length) throw badRequest(`No subcategory "${p.from}" in ${cat.name}`);
@@ -308,6 +321,7 @@ export function renameSubcategory(db: DB, actor: Actor, raw: unknown) {
       from: p.from,
       to: p.to,
       transactions: ids,
+      saved,
     });
     return { category: cat.name, from: p.from, to: p.to, updated: ids.length };
   });
@@ -333,6 +347,7 @@ export function removeSubcategory(db: DB, actor: Actor, raw: unknown) {
       .returning({ id: t.id })
       .all()
       .map((r) => r.id);
+    const saved = savedState(savedRow(db, cat.id, p.name));
     db.delete(subcategories)
       .where(and(eq(subcategories.categoryId, cat.id), eq(sql`lower(${subcategories.name})`, lower(p.name))))
       .run();
@@ -341,6 +356,7 @@ export function removeSubcategory(db: DB, actor: Actor, raw: unknown) {
       name: p.name,
       moved_to: p.move_to || null,
       transactions: ids,
+      saved,
     });
     return { category: cat.name, removed: p.name, moved_to: p.move_to || null, updated: ids.length };
   });
@@ -482,24 +498,89 @@ export const RESTORABLE_CATEGORY_FIELDS = [
   "receipt_min",
 ] as const satisfies readonly (keyof z.output<typeof categoryInput>)[];
 
-/** Put a renamed or removed subcategory's name back on the entries it was on, and save it again. */
-function restoreSubcategory(db: DB, actor: Actor, categoryId: number, name: string, ids: number[]) {
+/**
+ * Put a name's saved subcategory back as it was: its spelling and receipt rule, or, if it wasn't saved, no saved row.
+ * A name still used on entries keeps its row, with the category's rule, as if it hadn't been saved.
+ */
+function putSavedBack(db: DB, categoryId: number, name: string, before: SavedSubcategory | null) {
+  const row = savedRow(db, categoryId, name);
+  if (before) {
+    const values = {
+      name: before.name,
+      receiptPolicy: before.receipt_policy as ReceiptPolicy | null,
+      receiptMinCents: before.receipt_min == null ? null : cents(before.receipt_min),
+    };
+    if (row) db.update(subcategories).set(values).where(eq(subcategories.id, row.id)).run();
+    else
+      db.insert(subcategories)
+        .values({ categoryId, ...values })
+        .run();
+    return;
+  }
+  if (!row) return;
+  const used = db
+    .select({ id: t.id })
+    .from(t)
+    .where(and(eq(t.categoryId, categoryId), sameSub(name), isNull(t.deletedAt), txInPortfolio(db)))
+    .get();
+  if (used)
+    db.update(subcategories)
+      .set({ receiptPolicy: null, receiptMinCents: null })
+      .where(eq(subcategories.id, row.id))
+      .run();
+  else db.delete(subcategories).where(eq(subcategories.id, row.id)).run();
+}
+
+/**
+ * Put a renamed or removed subcategory's name back on the entries it was on, and the saved subcategories of the names
+ * involved back as they were. Entries written before the audit recorded them (`saved` missing) only save the old name.
+ */
+function restoreSubcategory(
+  db: DB,
+  actor: Actor,
+  categoryId: number,
+  name: string,
+  ids: number[],
+  saved: [string, SavedSubcategory | null][] | undefined,
+) {
   requireWrite(actor);
   if (ids.length)
     db.update(t)
       .set({ subcategory: name, ...touch(actor) })
       .where(and(inArray(t.id, ids), txInPortfolio(db)))
       .run();
-  if (!savedRow(db, categoryId, name)) db.insert(subcategories).values({ categoryId, name }).run();
+  if (saved) for (const [n, before] of saved) putSavedBack(db, categoryId, n, before);
+  else if (!savedRow(db, categoryId, name)) db.insert(subcategories).values({ categoryId, name }).run();
   audit(db, actor, "update", "transaction", null, { subcategory: name, transactions: ids });
 }
 
-/** The reversal of a rename or a removal: both record the entries that had the old name. */
-function restoreOldName(categoryId: number | null, name: unknown, ids: unknown) {
+const savedOrNull = (v: unknown) => (v && typeof v === "object" ? (v as SavedSubcategory) : null);
+
+/**
+ * The reversal of a rename or a removal: both record the entries that had the old name and, since #90, the saved
+ * rows as they were (`saved`): a rename `{from, to?}`, a removal the row or null.
+ */
+function restoreOldName(categoryId: number | null, changes: Record<string, unknown>, rename: boolean) {
+  const name = rename ? changes.from : changes.name;
+  const ids = changes.transactions;
   if (typeof name !== "string" || !name || !categoryId || !Array.isArray(ids)) return null;
+  let saved: [string, SavedSubcategory | null][] | undefined;
+  if ("saved" in changes) {
+    const s = changes.saved as Record<string, unknown> | null;
+    // the new name first: a rename may have moved the old name's row onto it
+    saved =
+      rename && s
+        ? [
+            ...("to" in s && typeof changes.to === "string"
+              ? [[changes.to, savedOrNull(s.to)] as [string, SavedSubcategory | null]]
+              : []),
+            [name, savedOrNull(s.from)],
+          ]
+        : [[name, savedOrNull(s)]];
+  }
   return {
     describe: `Set ${ids.length} transaction(s) back to subcategory "${name}"`,
-    run: (db: DB, actor: Actor) => restoreSubcategory(db, actor, categoryId, name, ids as number[]),
+    run: (db: DB, actor: Actor) => restoreSubcategory(db, actor, categoryId, name, ids as number[], saved),
   };
 }
 
@@ -527,8 +608,8 @@ export const categoryAudits = {
           },
         }
       : null,
-  "subcategory:rename": ({ entityId, changes }) => restoreOldName(entityId, changes.from, changes.transactions),
-  "subcategory:delete": ({ entityId, changes }) => restoreOldName(entityId, changes.name, changes.transactions),
+  "subcategory:rename": ({ entityId, changes }) => restoreOldName(entityId, changes, true),
+  "subcategory:delete": ({ entityId, changes }) => restoreOldName(entityId, changes, false),
   // a receipt rule change: {name, receipt_policy: [before, after], receipt_min: [before, after]}
   "subcategory:update": ({ entityId: id, changes }) => {
     const { name } = changes;
