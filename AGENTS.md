@@ -86,8 +86,9 @@ release. Add a tool name to select part of the graph. For example, run
   (`resolveInput` in `server/operations/run.ts`), from the operation's `property: "one" | "scope"`; services take
   only ids: `property_id: number` for one property (checked first with `ownPropertyId`, so another portfolio's id is
   a 404 whoever passed it), `number | undefined` for reads that may add up (undefined = every property of the
-  portfolio, filtered with `propertyScope`). Never a name-or-id union or `property_id ?? property` in a service; only
-  imports that read a property name from a file resolve it themselves. A missing property only falls back to the sole
+  portfolio, filtered with `propertyScope`). An operation's property never reaches a service as a name. A property
+  that is data rather than the operation's (an entry's own `property`, like its `category`: add/update transaction and
+  bulk rows) and the imports (CSV, Stripe, Airbnb, Grist) still resolve a name or id where they read it. A missing property only falls back to the sole
   active one; with several it's a 400, never a guess.
 - Client URLs: every API URL goes through `apiUrl()` (which `api()` uses) to add `?portfolio=<slug>`: wrap any `/api/…`
   href and server-sent `url`/`preview_url` in it. Build links with `useScopedPath()` (another property's page, e.g. a To

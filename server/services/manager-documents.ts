@@ -245,11 +245,10 @@ export async function readDocument(db: DB, id: number) {
  * entries for its lines, and the statement to the management-fee entry. One transaction: the entries and their
  * attachments are saved together or not at all. The files are already stored, so attaching only adds rows.
  */
-export function applySavedMonth(
-  db: DB,
-  actor: Actor,
-  raw: Record<string, unknown> & { property_id: number; attach?: boolean },
-) {
+/** A month to apply (the review's fields), on one property; `attach` keeps the saved paperwork with the entries. */
+type ApplyInput = Record<string, unknown> & { property_id: number; attach?: boolean };
+
+export function applySavedMonth(db: DB, actor: Actor, raw: ApplyInput) {
   const { attach = true, ...rest } = raw;
   return tx(db, () => {
     const result = applyManagerMonth(db, actor, rest);
@@ -281,11 +280,7 @@ export function applySavedMonth(
  * Apply a month: from the statement/invoice given, or (with only `month`) from its saved documents, which are then
  * attached to the entries.
  */
-export function applyMonth(
-  db: DB,
-  actor: Actor,
-  raw: Record<string, unknown> & { property_id: number; attach?: boolean },
-) {
+export function applyMonth(db: DB, actor: Actor, raw: ApplyInput) {
   return raw.statement_csv == null && raw.statement == null && raw.invoice_text == null && raw.invoice == null
     ? applySavedMonth(db, actor, raw)
     : applyManagerMonth(db, actor, raw);
