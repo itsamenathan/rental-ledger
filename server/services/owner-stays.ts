@@ -10,14 +10,15 @@
  * on the Occupancy page (or imported from Grist), and it comes back if the last stay in a month is deleted.
  * `occupancyRows` is the one place that combines the two; every report reads occupancy through it.
  */
-import { and, asc, eq, gt, inArray, like, lt, ne } from "drizzle-orm";
+import { and, asc, eq, gt, like, lt, ne } from "drizzle-orm";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { occupancy, ownerStays, properties } from "../db/schema.ts";
-import { currentPortfolioId, ownPropertyId } from "../portfolio.ts";
+import { ownPropertyId } from "../portfolio.ts";
 import { audit, badRequest, diff, notFound, requireWrite, type Actor } from "../context.ts";
 import { addDays, listEvents, nightsBetween } from "./calendar.ts";
 import type { Audits } from "./reversal.ts";
+import { owned, ownedId, ownedIds } from "../ownership.ts";
 
 export const OWNER_STAY_KINDS = ["owner", "family", "below_market"] as const;
 export type OwnerStayKind = (typeof OWNER_STAY_KINDS)[number];
@@ -106,7 +107,6 @@ const cols = {
 };
 
 /** Rows joined to properties: in the current portfolio. */
-const mine = (db: DB) => eq(properties.portfolioId, currentPortfolioId(db));
 
 function selectStays(db: DB) {
   return db.select(cols).from(ownerStays).innerJoin(properties, eq(properties.id, ownerStays.propertyId));
@@ -125,7 +125,7 @@ function staysBetween(db: DB, opts: { from?: string; to?: string; property_id?: 
         opts.to ? lt(ownerStays.startDate, opts.to) : undefined,
         opts.from ? gt(ownerStays.endDate, opts.from) : undefined,
         opts.property_id ? eq(ownerStays.propertyId, opts.property_id) : undefined,
-        mine(db),
+        owned(db, properties),
       ),
     )
     .orderBy(asc(ownerStays.startDate), asc(ownerStays.id))
@@ -144,7 +144,7 @@ export function listOwnerStays(db: DB, opts: { year?: number; property_id?: numb
 
 export function getOwnerStay(db: DB, id: number): OwnerStay {
   const r = selectStays(db)
-    .where(and(eq(ownerStays.id, id), mine(db)))
+    .where(ownedId(db, ownerStays, id))
     .get();
   if (!r) throw notFound("Owner stay");
   return withNights(r);
@@ -224,7 +224,7 @@ export function updateOwnerStay(db: DB, actor: Actor, id: number, raw: unknown) 
         note: p.note ?? before.note,
         updatedAt: new Date().toISOString(),
       })
-      .where(eq(ownerStays.id, id))
+      .where(ownedId(db, ownerStays, id))
       .run();
     const stay = getOwnerStay(db, id);
     const { updated_at: _a, ...b } = before;
@@ -238,7 +238,9 @@ export function deleteOwnerStay(db: DB, actor: Actor, id: number) {
   requireWrite(actor);
   return tx(db, () => {
     const before = getOwnerStay(db, id);
-    db.delete(ownerStays).where(eq(ownerStays.id, id)).run();
+    db.delete(ownerStays)
+      .where(ownedId(db, ownerStays, id))
+      .run();
     audit(db, actor, "delete", "owner_stay", id, before);
     return before;
   });
@@ -313,7 +315,7 @@ export function occupancyRows(db: DB, opts: { year?: number; month?: string; pro
       and(
         prefix ? like(o.month, opts.month ? prefix : `${prefix}%`) : undefined,
         opts.propertyId ? eq(o.propertyId, opts.propertyId) : undefined,
-        mine(db),
+        owned(db, properties),
       ),
     )
     .all();
@@ -340,7 +342,7 @@ export function occupancyRows(db: DB, opts: { year?: number; month?: string; pro
       db
         .select({ id: properties.id, name: properties.name })
         .from(properties)
-        .where(inArray(properties.id, ids))
+        .where(ownedIds(db, properties, ids))
         .all()
         .map((p) => [p.id, p.name]),
     );

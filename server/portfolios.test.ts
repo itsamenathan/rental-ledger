@@ -34,6 +34,9 @@ const uploads = await import("./services/uploads.ts");
 const cats = await import("./services/categories.ts");
 const invites = await import("./services/invites.ts");
 const portfolios = await import("./services/portfolios.ts");
+const stateTax = await import("./services/state-tax.ts");
+const { OWNED_TABLES, ownedBy } = await import("./ownership.ts");
+const { getTableName } = await import("drizzle-orm");
 
 const db = openDb(":memory:");
 setDb(db);
@@ -170,6 +173,24 @@ async function seedPortfolio(actor: Actor, tag: string, amount: number) {
     property_id: property.id,
     phrase: `${tag} light bulbs`,
     note: `${tag} recurs`,
+  });
+  // two equal entries a day apart, dismissed as not duplicates
+  const same = ["2026-05-02", "2026-05-03"].map((date) =>
+    ledger.createTransaction(db, actor, {
+      property_id: property.id,
+      date,
+      amount: -amount,
+      category: category.id,
+      vendor: `${tag}Twin`,
+    }),
+  );
+  scan.dismissPossibleDuplicates(db, actor, { ids: same.map((x) => x.id) });
+  stateTax.markStateTaxPaid(db, actor, {
+    property_id: property.id,
+    year: 2026,
+    quarter: 1,
+    paid_date: "2026-04-15",
+    amount_paid: amount,
   });
   const key = auth.createApiKey(db, actor, { name: `${tag}Key`, scope: "write" });
   const invite = invites.createInvite(db, actor, { role: "member", note: `${tag} invitee` });
@@ -314,41 +335,20 @@ beforeAll(async () => {
   B = await inPortfolio(p2.id, () => seedPortfolio(actorB, CANARY, Number(B_AMOUNT)));
 });
 
-/** Every row of portfolio B, to check nothing A does changes it. */
+/** Every row of portfolio B (by the ownership rules, plus its login and itself), to check nothing A does changes it. */
 function snapshotB() {
-  const raw = db.$client;
-  const bProps = `(SELECT id FROM properties WHERE portfolio_id = 2)`;
-  const tables = raw
-    .prepare(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '__drizzle%'",
-    )
-    .all() as { name: string }[];
   const out: Record<string, unknown[]> = {};
-  for (const { name } of tables) {
-    if (["sessions", "file_previews"].includes(name)) continue;
-    const cols = (raw.prepare(`PRAGMA table_info(${name})`).all() as { name: string }[]).map((c) => c.name);
-    const where = cols.includes("portfolio_id")
-      ? "portfolio_id = 2"
-      : name === "portfolios"
-        ? "id = 2"
-        : cols.includes("property_id")
-          ? `property_id IN ${bProps}`
-          : cols.includes("transaction_id")
-            ? `transaction_id IN (SELECT id FROM transactions WHERE portfolio_id = 2)`
-            : cols.includes("category_id")
-              ? `category_id IN (SELECT id FROM categories WHERE portfolio_id = 2)`
-              : name === "users"
-                ? `id = ${bUserId}`
-                : null;
-    if (!where) throw new Error(`snapshotB doesn't know how to find portfolio B's rows in ${name}`);
-    out[name] = raw
-      .prepare(`SELECT * FROM ${name} WHERE ${where} ORDER BY rowid`)
-      .all()
-      .map((r) => {
-        const { last_used_at: _l, ...rest } = r as Record<string, unknown>;
-        return rest;
-      });
-  }
+  const strip = (rows: Record<string, unknown>[]) => rows.map(({ lastUsedAt: _l, ...rest }) => rest);
+  for (const table of OWNED_TABLES)
+    out[getTableName(table)] = strip(
+      db
+        .select()
+        .from(table)
+        .where(ownedBy(db, table, 2))
+        .all(),
+    );
+  out.portfolios = db.select().from(schema.portfolios).where(eq(schema.portfolios.id, 2)).all();
+  out.users = db.select().from(schema.users).where(eq(schema.users.id, bUserId)).all();
   return JSON.stringify(out);
 }
 
@@ -448,6 +448,36 @@ const apiRoutes = () => {
       return true;
     });
 };
+
+describe("portfolio ownership rules (ownership.ts), table by table", () => {
+  // Both portfolios hold a row of every kind; the rules must split each table between them exactly.
+  it.each(OWNED_TABLES.map((t) => [getTableName(t), t] as const))("%s", (_name, table) => {
+    const rows = (portfolioId: number) =>
+      db
+        .select()
+        .from(table)
+        .where(ownedBy(db, table, portfolioId))
+        .all()
+        .map((r) => JSON.stringify(r));
+    const a = rows(1);
+    const b = rows(2);
+    const all = db.select().from(table).all();
+    expect(a.length, "portfolio A has rows").toBeGreaterThan(0);
+    expect(b.length, "portfolio B has rows").toBeGreaterThan(0);
+    expect(
+      a.filter((r) => b.includes(r)),
+      "rows in both",
+    ).toEqual([]);
+    // every row is one portfolio's: only the log's own entries for logins (no portfolio) are in neither
+    const neither =
+      table === schema.auditLog ? all.filter((r) => (r as { portfolioId: unknown }).portfolioId == null) : [];
+    expect(a.length + b.length + neither.length, "rows in neither").toBe(all.length);
+    expect(
+      a.filter((r) => leaks(r)),
+      "B's canaries among A's rows",
+    ).toEqual([]);
+  });
+});
 
 describe("portfolio isolation", () => {
   // First: the later tests call write routes and tools as A, which changes what A sees.

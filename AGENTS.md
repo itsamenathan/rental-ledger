@@ -81,12 +81,15 @@ release. Add a tool name to select part of the graph. For example, run
   their generic pages (e.g. dashboard.stripe.com/payments, airbnb.com/earnings), never a URL with someone's account id:
   the repo is public.
 - Portfolios: properties, transactions, categories, rules, keys and audit entries belong to one portfolio
-  (`portfolio_id`; everything else hangs off a property); services read the request's with `currentPortfolioId(db)`.
-  Every query on portfolio data filters by it: `txInPortfolio`, `categoriesInPortfolio`, or
-  `propertyScope(db, col, propertyId)` instead of `propertyId ? eq(col, propertyId) : undefined`; lookups by id include
-  it, so another portfolio's id is a 404. Stored-file reference counting and backup/restore are the deliberate
-  exceptions. `server/portfolios.test.ts` calls every REST route and MCP tool as one portfolio looking for the other's
-  canary values: add ids for a new `:id` route there. `requireAdmin` means portfolio admin, `requireInstanceAdmin` the
+  (`portfolio_id`; everything else hangs off a property or another row). Each table's rule is written once, in
+  `server/ownership.ts` (a new table gets one there, or a reason in `NOT_OWNED`). Every query on portfolio data filters
+  with `owned(db, table)` (`txInPortfolio` and `categoriesInPortfolio` are the same for entries and categories), or
+  `propertyScope(db, col, propertyId)` instead of `propertyId ? eq(col, propertyId) : undefined`; a lookup by id is
+  `ownedId(db, table, id)` / `ownedIds(…)`, so another portfolio's id is a 404. `server/ownership.test.ts` fails on
+  `eq(<table>.id, …)` on portfolio data unless the line says `// unscoped: <why>`. Stored-file reference counting and
+  backup/restore are the deliberate exceptions. `server/portfolios.test.ts` checks each table's rule against two
+  portfolios' rows (seed a row of a new table in `seedPortfolio`), and calls every REST route and MCP tool as one
+  portfolio looking for the other's canary values: add ids for a new `:id` route there. `requireAdmin` means portfolio admin, `requireInstanceAdmin` the
   server's.
 - Properties are separate books within a portfolio. Transactions, occupancy, calendars, tax years and manager
   paperwork belong to one property. A caller's property (name, id or "all") is resolved once, by the operation runner

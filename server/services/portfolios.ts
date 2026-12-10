@@ -2,7 +2,7 @@
  * Portfolios and who belongs to them (docs/plans/portfolios.md): picking the request's portfolio and role, the
  * members screen (portfolio admins), and the server-wide screens (instance admin: every portfolio and login).
  */
-import { and, asc, count, eq, gte, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, gte, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import {
@@ -36,6 +36,7 @@ import { createUser, hashPassword } from "./auth.ts";
 import { releaseFile } from "./storage.ts";
 import { RESERVED_PORTFOLIO_SLUGS, slugProblem, uniqueSlug } from "../slugs.ts";
 import type { Audits } from "./reversal.ts";
+import { owned, ownedIds } from "../ownership.ts";
 
 /** A free web address for a new portfolio with this name (server/slugs.ts). */
 export const newSlug = (db: DB, name: string) =>
@@ -206,7 +207,7 @@ export function listMembers(db: DB, actor: Actor) {
     })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
-    .where(eq(memberships.portfolioId, currentPortfolioId(db)))
+    .where(owned(db, memberships))
     .orderBy(users.id)
     .all();
 }
@@ -216,7 +217,7 @@ function membership(db: DB, userId: number) {
     .select({ role: memberships.role, email: users.email })
     .from(memberships)
     .innerJoin(users, eq(users.id, memberships.userId))
-    .where(and(eq(memberships.userId, userId), eq(memberships.portfolioId, currentPortfolioId(db))))
+    .where(and(eq(memberships.userId, userId), owned(db, memberships)))
     .get();
   if (!m) throw notFound("Member");
   return m;
@@ -230,7 +231,7 @@ function assertAnotherAdmin(db: DB, userId: number) {
     .innerJoin(users, eq(users.id, memberships.userId))
     .where(
       and(
-        eq(memberships.portfolioId, currentPortfolioId(db)),
+        owned(db, memberships),
         eq(memberships.role, "admin"),
         eq(users.disabled, false),
         sql`${memberships.userId} <> ${userId}`,
@@ -254,7 +255,7 @@ function changeRole(db: DB, actor: Actor, userId: number, role: Role) {
   if (before.role === "admin") assertAnotherAdmin(db, userId);
   db.update(memberships)
     .set({ role })
-    .where(and(eq(memberships.userId, userId), eq(memberships.portfolioId, currentPortfolioId(db))))
+    .where(and(eq(memberships.userId, userId), owned(db, memberships)))
     .run();
   audit(db, actor, "update", "membership", userId, { email: before.email, role: [before.role, role] });
   return { id: userId, role };
@@ -289,7 +290,11 @@ function dropMembership(db: DB, actor: Actor, userId: number, left: boolean) {
       .where(and(eq(apiKeys.userId, userId), eq(apiKeys.portfolioId, pid), isNull(apiKeys.revokedAt)))
       .all()
       .map((k) => k.id);
-    if (stopped.length) db.update(apiKeys).set({ revokedAt: removedAt }).where(inArray(apiKeys.id, stopped)).run();
+    if (stopped.length)
+      db.update(apiKeys)
+        .set({ revokedAt: removedAt })
+        .where(ownedIds(db, apiKeys, stopped))
+        .run();
     audit(db, actor, "delete", "membership", userId, {
       email: before.email,
       role: before.role,
@@ -332,7 +337,7 @@ export function restoreMember(db: DB, actor: Actor, userId: number) {
     db.insert(memberships).values({ userId, portfolioId: pid, role: was.role! }).run();
     // Entries written before key ids were recorded fall back to matching the removal's timestamp.
     const keys = was.revoked_keys
-      ? inArray(apiKeys.id, was.revoked_keys)
+      ? ownedIds(db, apiKeys, was.revoked_keys)
       : was.removed_at
         ? eq(apiKeys.revokedAt, was.removed_at)
         : undefined;
@@ -657,7 +662,7 @@ export async function deleteLogin(db: DB, actor: Actor, id: number) {
       .where(eq(pendingUploads.createdBy, id))
       .all();
     for (const f of staged) {
-      db.delete(pendingUploads).where(eq(pendingUploads.id, f.id)).run();
+      db.delete(pendingUploads).where(eq(pendingUploads.id, f.id)).run(); // unscoped: a deleted login's uploads, in every portfolio
       inPortfolio(f.portfolioId, () => audit(db, actor, "delete", "pending_upload", f.id, { login_deleted: true }));
     }
     db.update(users)

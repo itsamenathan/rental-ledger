@@ -9,7 +9,7 @@
  * that joins them, still shows up, while the same entries don't come back. A group a recurring bill's own duplicate
  * alert already reports is left to that alert (`recurring().duplicate_alert_ids`, dismissed alerts included).
  */
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { possibleDuplicateDismissals, transactions as t } from "../db/schema.ts";
@@ -20,6 +20,7 @@ import { notFeeImport } from "./fee-sources.ts";
 import { listTransactions, txInPortfolio } from "./ledger.ts";
 import { recurring } from "./recurring.ts";
 import type { Audits } from "./reversal.ts";
+import { owned, ownedIds } from "../ownership.ts";
 
 export interface DuplicateGroup {
   /** the entries, oldest first */
@@ -79,7 +80,7 @@ export function possibleDuplicateGroups(
     db
       .select({ low: possibleDuplicateDismissals.lowId, high: possibleDuplicateDismissals.highId })
       .from(possibleDuplicateDismissals)
-      .where(eq(possibleDuplicateDismissals.portfolioId, currentPortfolioId(db)))
+      .where(owned(db, possibleDuplicateDismissals))
       .all()
       .map((d) => pairKey(d.low, d.high)),
   );
@@ -159,7 +160,7 @@ function pairsAmong(db: DB, ids: number[]) {
   const rows = db
     .select({ id: t.id, propertyId: t.propertyId, date: t.date, amountCents: t.amountCents })
     .from(t)
-    .where(and(inArray(t.id, ids), isNull(t.deletedAt), txInPortfolio(db)))
+    .where(and(ownedIds(db, t, ids), isNull(t.deletedAt)))
     .all();
   if (rows.length !== new Set(ids).size) throw notFound("Entry");
   const byKey = new Map<string, Row[]>();
@@ -202,7 +203,7 @@ export function restorePossibleDuplicates(db: DB, actor: Actor, raw: unknown) {
       .delete(possibleDuplicateDismissals)
       .where(
         and(
-          eq(possibleDuplicateDismissals.portfolioId, currentPortfolioId(db)),
+          owned(db, possibleDuplicateDismissals),
           inArray(possibleDuplicateDismissals.lowId, ids),
           inArray(possibleDuplicateDismissals.highId, ids),
         ),

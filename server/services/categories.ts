@@ -4,7 +4,7 @@
  * text on transactions (the Grist layout); the subcategories table only remembers names so they can be offered before
  * first use.
  */
-import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { categories, subcategories, transactions } from "../db/schema.ts";
@@ -19,6 +19,7 @@ import {
   requireWrite,
   type Actor,
 } from "../context.ts";
+import { owned, ownedId, ownedIds } from "../ownership.ts";
 import { currentPortfolioId } from "../portfolio.ts";
 import { allocation, byName, money } from "./fields.ts";
 import { txInPortfolio } from "./ledger.ts";
@@ -172,7 +173,8 @@ const categoryValues = (c: Partial<z.infer<typeof categoryInput>>) => ({
 });
 
 /** Categories of the current portfolio. */
-export const categoriesInPortfolio = (db: DB) => eq(categories.portfolioId, currentPortfolioId(db));
+/** Categories of the current portfolio (`ownership.ts`). */
+export const categoriesInPortfolio = (db: DB) => owned(db, categories);
 
 export function listCategories(db: DB, includeArchived = true): Category[] {
   return db
@@ -187,7 +189,7 @@ export function getCategory(db: DB, id: number): Category {
   const r = db
     .select(categoryCols)
     .from(categories)
-    .where(and(eq(categories.id, id), categoriesInPortfolio(db)))
+    .where(ownedId(db, categories, id))
     .get();
   if (!r) throw notFound("Category");
   return r;
@@ -234,7 +236,11 @@ export function updateCategory(db: DB, actor: Actor, id: number, raw: unknown) {
   if (c.kind && c.kind !== before.kind && usageCount(db, id, false)) {
     throw badRequest("Cannot change income/expense kind of a category that has transactions");
   }
-  if (Object.keys(c).length) db.update(categories).set(categoryValues(c)).where(eq(categories.id, id)).run();
+  if (Object.keys(c).length)
+    db.update(categories)
+      .set(categoryValues(c))
+      .where(ownedId(db, categories, id))
+      .run();
   const after = getCategory(db, id);
   audit(db, actor, "update", "category", id, diff(before as never, after as never));
   return after;
@@ -244,7 +250,9 @@ export function deleteCategory(db: DB, actor: Actor, id: number) {
   requireAdminWrite(actor);
   const before = getCategory(db, id);
   if (usageCount(db, id, true)) throw badRequest("Category has transactions; archive it instead");
-  db.delete(categories).where(eq(categories.id, id)).run();
+  db.delete(categories)
+    .where(ownedId(db, categories, id))
+    .run();
   audit(db, actor, "delete", "category", id, before);
 }
 
@@ -253,10 +261,9 @@ export function resolveCategory(db: DB, ref: number | string): Category {
     .select(categoryCols)
     .from(categories)
     .where(
-      and(
-        typeof ref === "number" || /^\d+$/.test(ref) ? eq(categories.id, Number(ref)) : byName(categories.name, ref),
-        categoriesInPortfolio(db),
-      ),
+      typeof ref === "number" || /^\d+$/.test(ref)
+        ? ownedId(db, categories, Number(ref))
+        : and(byName(categories.name, ref), owned(db, categories)),
     )
     .get();
   if (!row) {
@@ -313,8 +320,15 @@ export function renameSubcategory(db: DB, actor: Actor, raw: unknown) {
     const dst = sameName ? undefined : savedRow(db, cat.id, p.to);
     // both names' saved rows as they were; a case-only rename has one
     const saved = { from: savedState(src), ...(sameName ? {} : { to: savedState(dst) }) };
-    if (src && dst) db.delete(subcategories).where(eq(subcategories.id, src.id)).run();
-    else if (src) db.update(subcategories).set({ name: p.to }).where(eq(subcategories.id, src.id)).run();
+    if (src && dst)
+      db.delete(subcategories)
+        .where(ownedId(db, subcategories, src.id))
+        .run();
+    else if (src)
+      db.update(subcategories)
+        .set({ name: p.to })
+        .where(ownedId(db, subcategories, src.id))
+        .run();
     if (!src && !ids.length) throw badRequest(`No subcategory "${p.from}" in ${cat.name}`);
     audit(db, actor, "rename", "subcategory", cat.id, {
       category: cat.name,
@@ -403,7 +417,7 @@ export function setSubcategoryReceiptRule(db: DB, actor: Actor, raw: unknown) {
     const before = { receipt_policy: row.receiptPolicy, receipt_min: dollars(row.receiptMinCents) };
     db.update(subcategories)
       .set({ receiptPolicy: policy, receiptMinCents: minCents })
-      .where(eq(subcategories.id, row.id))
+      .where(ownedId(db, subcategories, row.id))
       .run();
     const after = { receipt_policy: policy, receipt_min: dollars(minCents) };
     audit(db, actor, "update", "subcategory", cat.id, {
@@ -510,7 +524,11 @@ function putSavedBack(db: DB, categoryId: number, name: string, before: SavedSub
       receiptPolicy: before.receipt_policy as ReceiptPolicy | null,
       receiptMinCents: before.receipt_min == null ? null : cents(before.receipt_min),
     };
-    if (row) db.update(subcategories).set(values).where(eq(subcategories.id, row.id)).run();
+    if (row)
+      db.update(subcategories)
+        .set(values)
+        .where(ownedId(db, subcategories, row.id))
+        .run();
     else
       db.insert(subcategories)
         .values({ categoryId, ...values })
@@ -526,9 +544,12 @@ function putSavedBack(db: DB, categoryId: number, name: string, before: SavedSub
   if (used)
     db.update(subcategories)
       .set({ receiptPolicy: null, receiptMinCents: null })
-      .where(eq(subcategories.id, row.id))
+      .where(ownedId(db, subcategories, row.id))
       .run();
-  else db.delete(subcategories).where(eq(subcategories.id, row.id)).run();
+  else
+    db.delete(subcategories)
+      .where(ownedId(db, subcategories, row.id))
+      .run();
 }
 
 /**
@@ -547,7 +568,7 @@ function restoreSubcategory(
   if (ids.length)
     db.update(t)
       .set({ subcategory: name, ...touch(actor) })
-      .where(and(inArray(t.id, ids), txInPortfolio(db)))
+      .where(ownedIds(db, t, ids))
       .run();
   if (saved) for (const [n, before] of saved) putSavedBack(db, categoryId, n, before);
   else if (!savedRow(db, categoryId, name)) db.insert(subcategories).values({ categoryId, name }).run();

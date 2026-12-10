@@ -14,9 +14,10 @@ import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { invoiceRepeatDismissals } from "../db/schema.ts";
 import { audit, badRequest, notFound, requireWrite, type Actor } from "../context.ts";
-import { propertyScope, ownPropertyId } from "../portfolio.ts";
+import { ownPropertyId } from "../portfolio.ts";
 import type { InvoiceLine } from "./manager-statement.ts";
 import type { Audits } from "./reversal.ts";
+import { ownedId } from "../ownership.ts";
 
 const MONTH_NAMES = [
   "january",
@@ -297,7 +298,7 @@ export function repeatDismissalExists(db: DB, id: number): boolean {
   return !!db
     .select({ id: invoiceRepeatDismissals.id })
     .from(invoiceRepeatDismissals)
-    .where(and(eq(invoiceRepeatDismissals.id, id), propertyScope(db, invoiceRepeatDismissals.propertyId)))
+    .where(ownedId(db, invoiceRepeatDismissals, id))
     .get();
 }
 
@@ -357,10 +358,12 @@ export function undismissRepeat(db: DB, actor: Actor, id: number) {
     const before = db
       .select()
       .from(invoiceRepeatDismissals)
-      .where(and(eq(invoiceRepeatDismissals.id, id), propertyScope(db, invoiceRepeatDismissals.propertyId)))
+      .where(ownedId(db, invoiceRepeatDismissals, id))
       .get();
     if (!before) throw notFound("Remembered phrase");
-    db.delete(invoiceRepeatDismissals).where(eq(invoiceRepeatDismissals.id, id)).run();
+    db.delete(invoiceRepeatDismissals)
+      .where(ownedId(db, invoiceRepeatDismissals, id))
+      .run();
     audit(db, actor, "delete", "invoice_repeat_dismissal", id, {
       property_id: before.propertyId,
       phrase: before.phrase,

@@ -10,16 +10,16 @@
  * The Entry code (`ledger.ts`) asks it and does the writing and auditing; nobody else tracks partner ids.
  * Behaviour: docs/features/payout-fees.md.
  */
-import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import type { DB } from "../db.ts";
 import { categories, transactions as t } from "../db/schema.ts";
 import { badRequest } from "../context.ts";
-import { currentPortfolioId } from "../portfolio.ts";
+
 import { FEE_SOURCES, isFeeSource, type FeeSource } from "./fee-sources.ts";
+import { owned, ownedId, ownedIds } from "../ownership.ts";
 
 type Half = "fee" | "gross";
 
-const inPortfolio = (db: DB) => eq(t.portfolioId, currentPortfolioId(db));
 const liveOrDeleted = (deleted: boolean) => (deleted ? isNotNull(t.deletedAt) : isNull(t.deletedAt));
 
 /** A payout's two external ids. */
@@ -82,7 +82,7 @@ export function linkToDeposits(db: DB, links: [number, number][]) {
   for (const [id, depositId] of links)
     db.update(t)
       .set({ linkedTo: depositId })
-      .where(and(eq(t.id, id), inPortfolio(db)))
+      .where(ownedId(db, t, id))
       .run();
 }
 
@@ -94,7 +94,7 @@ export function releaseDeletedRows(db: DB, ids: number[]) {
   if (ids.length)
     db.update(t)
       .set({ externalId: null })
-      .where(and(inArray(t.id, ids), isNotNull(t.deletedAt), inPortfolio(db)))
+      .where(and(ownedIds(db, t, ids), isNotNull(t.deletedAt)))
       .run();
 }
 
@@ -103,14 +103,14 @@ function partnerOf(db: DB, id: number, deleted: boolean) {
   const row = db
     .select({ source: t.source, ext: t.externalId })
     .from(t)
-    .where(and(eq(t.id, id), inPortfolio(db)))
+    .where(ownedId(db, t, id))
     .get();
   const other = row?.ext && isFeeSource(row.source) ? otherHalfId(row.ext) : undefined;
   if (!other) return undefined;
   return db
     .select({ id: t.id })
     .from(t)
-    .where(and(eq(t.externalId, other), liveOrDeleted(deleted), inPortfolio(db)))
+    .where(and(eq(t.externalId, other), liveOrDeleted(deleted), owned(db, t)))
     .get()?.id;
 }
 
@@ -119,7 +119,7 @@ function pairRowsOf(db: DB, depositId: number, deleted: boolean) {
   return db
     .select({ id: t.id, source: t.source, ext: t.externalId, deletedAt: t.deletedAt })
     .from(t)
-    .where(and(eq(t.linkedTo, depositId), liveOrDeleted(deleted), inPortfolio(db)))
+    .where(and(eq(t.linkedTo, depositId), liveOrDeleted(deleted), owned(db, t)))
     .all()
     .filter((r) => isFeeSource(r.source));
 }
@@ -185,7 +185,7 @@ export function followEdit(db: DB, id: number, row: { property_id: number; date:
     .select({ id: t.id, propertyId: t.propertyId, date: t.date, amountCents: t.amountCents, kind: categories.kind })
     .from(t)
     .innerJoin(categories, eq(categories.id, t.categoryId))
-    .where(and(inArray(t.id, [...want.keys()]), inPortfolio(db)))
+    .where(ownedIds(db, t, [...want.keys()]))
     .all();
   const out: Follow[] = [];
   // in the order wanted (pair rows, then the other half), which is the order their audit entries are written

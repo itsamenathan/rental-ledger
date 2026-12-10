@@ -32,6 +32,7 @@ import { FEE_SOURCES, notFeeImport, type FeeSource } from "./fee-sources.ts";
 import { linkToDeposits, pairExternalIds, pairRows, releaseDeletedRows } from "./fee-pair.ts";
 import type { Audits } from "./reversal.ts";
 import { withSpan } from "../telemetry.ts";
+import { owned, ownedIds } from "../ownership.ts";
 
 export const DEFAULT_FEE_CATEGORY = "Commissions";
 /** Ends the fee rows' description when refunds came out of their payout; src/month-view.ts reads it. */
@@ -177,7 +178,7 @@ function checkRefundEntries(
         .where(
           and(
             isNull(t.deletedAt),
-            eq(t.portfolioId, currentPortfolioId(db)),
+            owned(db, t),
             eq(t.propertyId, propertyId),
             eq(categories.kind, "income"),
             lt(t.amountCents, 0),
@@ -269,7 +270,7 @@ function setPayoutStatuses(
       .select({ id: t.id, date: t.date, amountCents: t.amountCents, category: categories.name })
       .from(t)
       .innerJoin(categories, eq(categories.id, t.categoryId))
-      .where(and(inArray(t.id, depositIds.slice(i, i + 500)), isNull(t.deletedAt), eq(t.portfolioId, portfolio)))
+      .where(and(ownedIds(db, t, depositIds.slice(i, i + 500)), isNull(t.deletedAt)))
       .all())
       deposits.set(d.id, { id: d.id, date: d.date, amount: d.amountCents / 100, category: d.category });
   for (const p of withId) {

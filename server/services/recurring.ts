@@ -20,6 +20,7 @@ import { audit, badRequest, diff, notFound, requireWrite, type Actor } from "../
 import { isFeeSource, notFeeImport } from "./fee-sources.ts";
 import { localToday } from "../dates.ts";
 import { putBack, type Audits } from "./reversal.ts";
+import { owned, ownedId, ownedIds } from "../ownership.ts";
 
 const CADENCES = [1, 2, 3, 4, 6, 12] as const;
 const CADENCE_LABEL: Record<number, string> = {
@@ -381,13 +382,11 @@ function alertsFor(s: Series, today: string, skip: Set<string>): RecurringAlert[
 
 // ---------- reading ----------
 
-const seriesInPortfolio = (db: DB) => eq(recurringSeries.portfolioId, currentPortfolioId(db));
-
 function loadSeriesRow(db: DB, id: number) {
   const row = db
     .select()
     .from(recurringSeries)
-    .where(and(eq(recurringSeries.id, id), seriesInPortfolio(db)))
+    .where(ownedId(db, recurringSeries, id))
     .get();
   if (!row) throw notFound("Recurring bill");
   return row;
@@ -398,7 +397,7 @@ function loadDismissals(db: DB) {
   for (const d of db
     .select()
     .from(recurringDismissals)
-    .where(and(eq(recurringDismissals.portfolioId, currentPortfolioId(db)), isNotNull(recurringDismissals.seriesId)))
+    .where(and(owned(db, recurringDismissals), isNotNull(recurringDismissals.seriesId)))
     .all()) {
     if (!map.has(d.seriesId!)) map.set(d.seriesId!, new Set());
     map.get(d.seriesId!)!.add(d.month);
@@ -423,7 +422,7 @@ export function recurring(db: DB, opts: RecurringOptions = {}) {
   const stored = db
     .select()
     .from(recurringSeries)
-    .where(and(seriesInPortfolio(db), propertyScope(db, recurringSeries.propertyId, opts.propertyId)))
+    .where(and(owned(db, recurringSeries), propertyScope(db, recurringSeries.propertyId, opts.propertyId)))
     .all();
   const linked = stored.length
     ? loadRows(
@@ -472,7 +471,7 @@ export function recurring(db: DB, opts: RecurringOptions = {}) {
         .from(recurringDismissals)
         .where(
           and(
-            eq(recurringDismissals.portfolioId, currentPortfolioId(db)),
+            owned(db, recurringDismissals),
             inArray(
               recurringDismissals.seriesId,
               stored.map((s) => s.id),
@@ -651,11 +650,15 @@ export function autoLinkEntry(db: DB, id: number): number | null {
       deletedAt: t.deletedAt,
     })
     .from(t)
-    .where(eq(t.id, id))
+    .where(ownedId(db, t, id))
     .get();
   if (!e || e.recurringId != null || e.deletedAt != null || isFeeSource(e.source)) return null;
   const sid = matchSeries(db, e);
-  if (sid != null) db.update(t).set({ recurringId: sid }).where(eq(t.id, id)).run();
+  if (sid != null)
+    db.update(t)
+      .set({ recurringId: sid })
+      .where(ownedId(db, t, id))
+      .run();
   return sid;
 }
 
@@ -687,7 +690,7 @@ export function trackSeries(db: DB, actor: Actor, raw: unknown) {
   requireWrite(actor);
   const d = trackInput.parse(raw);
   const pid = currentPortfolioId(db);
-  const [entry] = loadRows(db, and(eq(t.id, d.transaction_id), eq(t.portfolioId, pid)));
+  const [entry] = loadRows(db, ownedId(db, t, d.transaction_id));
   if (!entry) throw notFound(`Transaction ${d.transaction_id}`);
   if (entry.recurringId != null) throw badRequest("That entry is already a payment of a recurring bill");
   const group = loadRows(
@@ -714,7 +717,10 @@ export function trackSeries(db: DB, actor: Actor, raw: unknown) {
       .returning({ id: recurringSeries.id })
       .get();
     const ids = group.map((r) => r.id);
-    db.update(t).set({ recurringId: id }).where(inArray(t.id, ids)).run();
+    db.update(t)
+      .set({ recurringId: id })
+      .where(ownedIds(db, t, ids))
+      .run();
     audit(db, actor, "create", "recurring_series", id, {
       property_id: entry.propertyId,
       name: d.name,
@@ -740,7 +746,7 @@ export function updateSeries(db: DB, actor: Actor, id: number, raw: unknown) {
   return tx(db, () => {
     db.update(recurringSeries)
       .set({ name: p.name, cadence: p.cadence, tracked: p.tracked })
-      .where(eq(recurringSeries.id, id))
+      .where(ownedId(db, recurringSeries, id))
       .run();
     const after = loadSeriesRow(db, id);
     const pick = ({ name, cadence, tracked }: typeof before) => ({ name, cadence, tracked });
@@ -757,7 +763,9 @@ export function deleteSeries(db: DB, actor: Actor, id: number) {
     const ids = db.select({ id: t.id }).from(t).where(eq(t.recurringId, id)).all();
     db.update(t).set({ recurringId: null }).where(eq(t.recurringId, id)).run();
     db.delete(recurringDismissals).where(eq(recurringDismissals.seriesId, id)).run();
-    db.delete(recurringSeries).where(eq(recurringSeries.id, id)).run();
+    db.delete(recurringSeries)
+      .where(ownedId(db, recurringSeries, id))
+      .run();
     audit(db, actor, "delete", "recurring_series", id, {
       property_id: s.propertyId,
       name: s.name,
@@ -810,10 +818,12 @@ export function undismiss(db: DB, actor: Actor, id: number) {
   const row = db
     .select()
     .from(recurringDismissals)
-    .where(and(eq(recurringDismissals.id, id), eq(recurringDismissals.portfolioId, currentPortfolioId(db))))
+    .where(ownedId(db, recurringDismissals, id))
     .get();
   if (!row) throw notFound("Dismissal");
-  db.delete(recurringDismissals).where(eq(recurringDismissals.id, id)).run();
+  db.delete(recurringDismissals)
+    .where(ownedId(db, recurringDismissals, id))
+    .run();
   audit(db, actor, "delete", "recurring_dismissal", id, { series_id: row.seriesId, month: row.month || null });
   return { ok: true };
 }
@@ -875,11 +885,23 @@ export function backfillRecurringSeries(db: DB) {
         .where(and(eq(recurringDismissals.portfolioId, pid), isNull(recurringDismissals.seriesId)))
         .all()) {
         const sid = d.seriesKey ? byKey.get(d.seriesKey) : undefined;
-        if (sid == null) db.delete(recurringDismissals).where(eq(recurringDismissals.id, d.id)).run();
+        if (sid == null)
+          db.delete(recurringDismissals)
+            .where(ownedId(db, recurringDismissals, d.id))
+            .run();
         else if (d.month === "") {
-          db.update(recurringSeries).set({ tracked: false }).where(eq(recurringSeries.id, sid)).run();
-          db.delete(recurringDismissals).where(eq(recurringDismissals.id, d.id)).run();
-        } else db.update(recurringDismissals).set({ seriesId: sid }).where(eq(recurringDismissals.id, d.id)).run();
+          db.update(recurringSeries)
+            .set({ tracked: false })
+            .where(ownedId(db, recurringSeries, sid))
+            .run();
+          db.delete(recurringDismissals)
+            .where(ownedId(db, recurringDismissals, d.id))
+            .run();
+        } else
+          db.update(recurringDismissals)
+            .set({ seriesId: sid })
+            .where(ownedId(db, recurringDismissals, d.id))
+            .run();
         dismissals++;
       }
 
@@ -920,7 +942,13 @@ export const recurringAudits = {
       ? {
           describe: "Stop tracking it as a recurring bill (the entries stay)",
           run: (db, a) => {
-            if (db.select({ id: recurringSeries.id }).from(recurringSeries).where(eq(recurringSeries.id, id)).get())
+            if (
+              db
+                .select({ id: recurringSeries.id })
+                .from(recurringSeries)
+                .where(ownedId(db, recurringSeries, id))
+                .get()
+            )
               deleteSeries(db, a, id);
           },
         }
@@ -943,7 +971,7 @@ export const recurringAudits = {
               db
                 .select({ id: recurringDismissals.id })
                 .from(recurringDismissals)
-                .where(eq(recurringDismissals.id, id))
+                .where(ownedId(db, recurringDismissals, id))
                 .get()
             )
               undismiss(db, a, id);

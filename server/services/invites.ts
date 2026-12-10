@@ -25,6 +25,7 @@ import { currentPortfolioId, inPortfolio } from "../portfolio.ts";
 import { findUserByEmail, getUser, hashPassword, sha256 } from "./auth.ts";
 import { addMember, getPortfolio } from "./portfolios.ts";
 import type { Audits } from "./reversal.ts";
+import { owned, ownedId } from "../ownership.ts";
 
 export const INVITE_DAYS = 7;
 
@@ -80,7 +81,7 @@ export function listInvites(db: DB, actor: Actor) {
     .select(listCols)
     .from(invites)
     .leftJoin(users, eq(users.id, invites.createdBy))
-    .where(and(eq(invites.portfolioId, currentPortfolioId(db)), isNull(invites.acceptedAt), isNull(invites.revokedAt)))
+    .where(and(owned(db, invites), isNull(invites.acceptedAt), isNull(invites.revokedAt)))
     .orderBy(desc(invites.id))
     .all()
     .map((r) => ({ ...r, expired: r.expires_at < now }));
@@ -91,7 +92,7 @@ export function revokeInvite(db: DB, actor: Actor, id: number) {
   const r = db
     .update(invites)
     .set({ revokedAt: new Date().toISOString() })
-    .where(and(eq(invites.id, id), eq(invites.portfolioId, currentPortfolioId(db)), isNull(invites.revokedAt)))
+    .where(and(ownedId(db, invites, id), isNull(invites.revokedAt)))
     .run();
   if (!r.changes) throw notFound("Invite");
   audit(db, actor, "revoke", "invite", id);
@@ -104,14 +105,7 @@ export function restoreInvite(db: DB, actor: Actor, id: number) {
   const r = db
     .update(invites)
     .set({ revokedAt: null })
-    .where(
-      and(
-        eq(invites.id, id),
-        eq(invites.portfolioId, currentPortfolioId(db)),
-        isNotNull(invites.revokedAt),
-        isNull(invites.acceptedAt),
-      ),
-    )
+    .where(and(ownedId(db, invites, id), owned(db, invites), isNotNull(invites.revokedAt), isNull(invites.acceptedAt)))
     .run();
   if (!r.changes) throw notFound("Invite");
   audit(db, actor, "restore", "invite", id);
@@ -179,7 +173,8 @@ function use(db: DB, invite: { id: number; portfolioId: number; role: Role }, us
   const r = db
     .update(invites)
     .set({ acceptedAt: new Date().toISOString(), acceptedBy: userId })
-    .where(and(eq(invites.id, invite.id), isNull(invites.acceptedAt), isNull(invites.revokedAt)))
+    // unscoped: the joiner isn't in the invite's portfolio yet; the invite was found by its token
+    .where(and(eq(invites.id, invite.id), isNull(invites.acceptedAt), isNull(invites.revokedAt))) // unscoped: see above
     .run();
   if (!r.changes) throw badRequest("This invite link was already used. Ask for a new one.");
   return addMember(db, joiner(db, userId), invite.portfolioId, userId, invite.role);

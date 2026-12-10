@@ -18,6 +18,7 @@ import {
   type User,
 } from "../context.ts";
 import type { Audits } from "./reversal.ts";
+import { owned, ownedId } from "../ownership.ts";
 
 const scrypt = promisify(scryptCb) as (
   pw: string,
@@ -153,7 +154,10 @@ export function userForApiKey(
     .where(and(eq(apiKeys.keyHash, sha256(key)), isNull(apiKeys.revokedAt), eq(users.disabled, false)))
     .get();
   if (!row) return null;
-  db.update(apiKeys).set({ lastUsedAt: new Date().toISOString() }).where(eq(apiKeys.id, row.keyId)).run();
+  db.update(apiKeys)
+    .set({ lastUsedAt: new Date().toISOString() })
+    .where(eq(apiKeys.id, row.keyId)) // unscoped: the key was just found by its secret; its portfolio isn't the request's yet
+    .run();
   const { keyId, scope, portfolioId, ...user } = row;
   return { user, keyId, scope, portfolioId };
 }
@@ -195,7 +199,7 @@ export function listApiKeys(db: DB, actor: Actor) {
       revoked_at: apiKeys.revokedAt,
     })
     .from(apiKeys)
-    .where(and(eq(apiKeys.userId, actor.user.id), eq(apiKeys.portfolioId, currentPortfolioId(db))))
+    .where(and(eq(apiKeys.userId, actor.user.id), owned(db, apiKeys)))
     .orderBy(asc(isNotNull(apiKeys.revokedAt)), desc(apiKeys.createdAt))
     .all();
 }
@@ -207,12 +211,7 @@ export function revokeApiKey(db: DB, actor: Actor, id: number) {
     .update(apiKeys)
     .set({ revokedAt: new Date().toISOString() })
     .where(
-      and(
-        eq(apiKeys.id, id),
-        eq(apiKeys.userId, actor.user.id),
-        eq(apiKeys.portfolioId, currentPortfolioId(db)),
-        isNull(apiKeys.revokedAt),
-      ),
+      and(ownedId(db, apiKeys, id), eq(apiKeys.userId, actor.user.id), owned(db, apiKeys), isNull(apiKeys.revokedAt)),
     )
     .run();
   if (!r.changes) throw notFound("API key");

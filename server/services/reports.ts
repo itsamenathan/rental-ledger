@@ -7,7 +7,7 @@ import { needsReceipt } from "./receipts.ts";
 import { txInPortfolio } from "./ledger.ts";
 import { categoriesInPortfolio } from "./categories.ts";
 import { getProperty, type Property } from "./properties.ts";
-import { currentPortfolioId, propertyScope } from "../portfolio.ts";
+import { propertyScope } from "../portfolio.ts";
 import { getTaxYear, type TaxYear } from "./rental.ts";
 import {
   INSURANCE_LINE,
@@ -21,6 +21,7 @@ import {
 import { monthChecklist } from "./recurring.ts";
 import { toCsv } from "./csv.ts";
 import { localMonth, localToday } from "../dates.ts";
+import { owned } from "../ownership.ts";
 
 const monthShort = (m: string) =>
   new Date(`${m}-01T00:00:00Z`).toLocaleString("en-US", { month: "short", timeZone: "UTC" });
@@ -237,7 +238,7 @@ function propertyBreakdown(db: DB, year: number) {
   return db
     .select({ id: properties.id, name: properties.name, archived: properties.archived })
     .from(properties)
-    .where(eq(properties.portfolioId, currentPortfolioId(db)))
+    .where(owned(db, properties))
     .orderBy(properties.archived, properties.name)
     .all()
     .map((p) => {

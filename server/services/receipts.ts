@@ -20,6 +20,7 @@ import { currentPortfolioId } from "../portfolio.ts";
 import { audit, notFound, requireWrite, type Actor } from "../context.ts";
 import { isMortgagePayments, worksheetLine } from "../worksheet.ts";
 import type { Audits } from "./reversal.ts";
+import { owned, ownedId } from "../ownership.ts";
 
 /** App-wide default threshold for categories with policy 'threshold' and no override. */
 export const RECEIPT_MIN_DOLLARS = 75;
@@ -37,7 +38,6 @@ const t = transactions;
 const c = categories;
 const s = subcategories;
 const e = receiptExclusions;
-const exclusionsInPortfolio = (db: DB) => eq(e.portfolioId, currentPortfolioId(db));
 
 /** The transaction's subcategory rule column, or NULL when its subcategory has no rule of its own. */
 const subRule = (col: typeof s.receiptPolicy | typeof s.receiptMinCents) =>
@@ -73,7 +73,7 @@ export function missingReceiptIds(db: DB, where?: SQL): number[] {
     .select({ id: t.id })
     .from(t)
     .innerJoin(c, eq(c.id, t.categoryId))
-    .where(and(needsReceipt(), eq(t.portfolioId, currentPortfolioId(db)), where))
+    .where(and(needsReceipt(), owned(db, t), where))
     .orderBy(t.date, t.id)
     .all()
     .map((r) => r.id);
@@ -95,7 +95,7 @@ export function listReceiptExclusions(db: DB): ReceiptExclusion[] {
   return db
     .select({ id: e.id, name: e.name, note: e.note, matches })
     .from(e)
-    .where(exclusionsInPortfolio(db))
+    .where(owned(db, e))
     .orderBy(sql`lower(${e.name})`)
     .all();
 }
@@ -112,7 +112,7 @@ export function addReceiptExclusion(db: DB, actor: Actor, raw: unknown) {
   const existing = db
     .select({ id: e.id })
     .from(e)
-    .where(and(eq(sql`lower(${e.name})`, p.name.toLowerCase()), exclusionsInPortfolio(db)))
+    .where(and(eq(sql`lower(${e.name})`, p.name.toLowerCase()), owned(db, e)))
     .get();
   if (existing) return listReceiptExclusions(db).find((x) => x.id === existing.id)!;
   const { id } = db
@@ -133,14 +133,16 @@ export function removeReceiptExclusion(db: DB, actor: Actor, ref: number | strin
     .where(
       and(
         typeof ref === "number" || /^\d+$/.test(ref)
-          ? or(eq(e.id, Number(ref)), eq(sql`lower(${e.name})`, String(ref).toLowerCase()))
+          ? or(ownedId(db, e, Number(ref)), eq(sql`lower(${e.name})`, String(ref).toLowerCase()))
           : eq(sql`lower(${e.name})`, ref.trim().toLowerCase()),
-        exclusionsInPortfolio(db),
+        owned(db, e),
       ),
     )
     .get();
   if (!row) throw notFound("Vendor on the never-ask list");
-  db.delete(e).where(eq(e.id, row.id)).run();
+  db.delete(e)
+    .where(ownedId(db, e, row.id))
+    .run();
   audit(db, actor, "delete", "receipt_exclusion", row.id, { name: row.name, note: row.note });
   return { removed: row.name };
 }

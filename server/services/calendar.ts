@@ -17,7 +17,7 @@ import { and, asc, eq, gt, isNull, lt } from "drizzle-orm";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { calendarEvents, calendarFeeds, properties } from "../db/schema.ts";
-import { currentPortfolioId, propertyScope, ownPropertyId } from "../portfolio.ts";
+import { propertyScope, ownPropertyId } from "../portfolio.ts";
 import { AppError, audit, badRequest, diff, notFound, requireWrite, type Actor } from "../context.ts";
 import { config } from "../config.ts";
 import { log, withSpan } from "../telemetry.ts";
@@ -27,6 +27,7 @@ import { BlockedAddressError, safeDownload } from "./safe-download.ts";
 import { parsePatch } from "./patch.ts";
 import { localToday } from "../dates.ts";
 import type { Audits } from "./reversal.ts";
+import { owned, ownedId } from "../ownership.ts";
 
 export type EventKind = "reserved" | "blocked";
 export type EventSource = "feed" | "history" | "statement";
@@ -147,7 +148,7 @@ function feedRow(db: DB, id: number) {
   const f = db
     .select()
     .from(calendarFeeds)
-    .where(and(eq(calendarFeeds.id, id), propertyScope(db, calendarFeeds.propertyId)))
+    .where(ownedId(db, calendarFeeds, id))
     .get();
   if (!f) throw notFound("Calendar");
   return f;
@@ -196,7 +197,10 @@ export function updateFeed(db: DB, actor: Actor, id: number, raw: unknown) {
   if (i.url !== undefined) set.url = i.url || null;
   if (set.url !== undefined && set.url !== before.url) set.lastError = null;
   if (!Object.keys(set).length) return listFeeds(db, actor).find((f) => f.id === id)!;
-  db.update(calendarFeeds).set(set).where(eq(calendarFeeds.id, id)).run();
+  db.update(calendarFeeds)
+    .set(set)
+    .where(ownedId(db, calendarFeeds, id))
+    .run();
   const after = feedRow(db, id);
   audit(
     db,
@@ -215,7 +219,9 @@ export function deleteFeed(db: DB, actor: Actor, id: number) {
   const f = feedRow(db, id);
   tx(db, () => {
     const removed = db.delete(calendarEvents).where(eq(calendarEvents.feedId, id)).run().changes;
-    db.delete(calendarFeeds).where(eq(calendarFeeds.id, id)).run();
+    db.delete(calendarFeeds)
+      .where(ownedId(db, calendarFeeds, id))
+      .run();
     audit(db, actor, "delete", "calendar_feed", id, { name: f.name, events: removed });
   });
 }
@@ -274,7 +280,7 @@ export function syncFeedText(db: DB, actor: Actor | null, feedId: number, text: 
       ) {
         db.update(calendarEvents)
           .set({ ...values, updatedAt: stamp })
-          .where(eq(calendarEvents.id, b.id))
+          .where(ownedId(db, calendarEvents, b.id))
           .run();
         result.updated++;
       }
@@ -282,11 +288,16 @@ export function syncFeedText(db: DB, actor: Actor | null, feedId: number, text: 
     for (const b of existing.values()) {
       if (events.has(b.uid!)) continue;
       if (b.endDate > today) {
-        db.delete(calendarEvents).where(eq(calendarEvents.id, b.id)).run();
+        db.delete(calendarEvents)
+          .where(ownedId(db, calendarEvents, b.id))
+          .run();
         result.removed++;
       } else result.kept_past++;
     }
-    db.update(calendarFeeds).set({ lastSyncedAt: stamp, lastError: null }).where(eq(calendarFeeds.id, feedId)).run();
+    db.update(calendarFeeds)
+      .set({ lastSyncedAt: stamp, lastError: null })
+      .where(ownedId(db, calendarFeeds, feedId))
+      .run();
     if (result.added || result.updated || result.removed)
       audit(db, actor, "sync", "calendar_feed", feedId, {
         name: feed.name,
@@ -332,7 +343,7 @@ export async function refreshFeed(db: DB, actor: Actor | null, feedId: number): 
     log.warn({ feed_id: feedId, host: maskUrl(feed.url), err: message }, "calendar refresh failed");
     db.update(calendarFeeds)
       .set({ lastError: message, lastSyncedAt: new Date().toISOString() })
-      .where(eq(calendarFeeds.id, feedId))
+      .where(ownedId(db, calendarFeeds, feedId))
       .run();
     return { ...empty, error: message };
   }
@@ -651,7 +662,7 @@ export function listEvents(db: DB, opts: { from: string; to: string; property_id
     : db
         .select({ id: properties.id })
         .from(properties)
-        .where(eq(properties.portfolioId, currentPortfolioId(db)))
+        .where(owned(db, properties))
         .all()
         .map((p) => p.id);
   let next = -1;

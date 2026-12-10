@@ -26,6 +26,7 @@ import { notFeeImport } from "./fee-sources.ts";
 import { deletedWith, followEdit, restoredWith } from "./fee-pair.ts";
 import { AppError, audit, badRequest, cents, diff, notFound, requireWrite, type Actor } from "../context.ts";
 import { missingReceiptIds, needsReceipt } from "./receipts.ts";
+import { owned, ownedId, ownedIds } from "../ownership.ts";
 import { currentPortfolioId, ownPropertyId } from "../portfolio.ts";
 import { claimUploads, uploadIds } from "./uploads.ts";
 import { assertSeriesFits, autoLinkEntry } from "./recurring.ts";
@@ -178,11 +179,12 @@ function selectTx(db: DB) {
 export type Transaction = NonNullable<ReturnType<ReturnType<typeof selectTx>["get"]>>;
 
 /** Entries of the current portfolio. */
-export const txInPortfolio = (db: DB) => eq(transactions.portfolioId, currentPortfolioId(db));
+/** Entries of the current portfolio (`ownership.ts`). */
+export const txInPortfolio = (db: DB) => owned(db, transactions);
 
 export function getTransaction(db: DB, id: number): Transaction {
   const r = selectTx(db)
-    .where(and(eq(transactions.id, id), isNull(transactions.deletedAt), txInPortfolio(db)))
+    .where(and(ownedId(db, transactions, id), isNull(transactions.deletedAt)))
     .get();
   if (!r) throw notFound(`Transaction ${id}`);
   return r;
@@ -281,7 +283,7 @@ function transactionFilters(db: DB, q: TransactionQuery): SQL | undefined {
   if (q.from) where.push(gte(t.date, q.from));
   if (q.to) where.push(lte(t.date, q.to));
   if (q.property_id) where.push(eq(t.propertyId, q.property_id));
-  if (q.ids) where.push(q.ids.length ? inArray(t.id, q.ids) : sql`0`);
+  if (q.ids) where.push(q.ids.length ? ownedIds(db, t, q.ids) : sql`0`);
   if (q.import_audit_id != null) {
     where.push(sql`${t.id} in (
       select cast(case when ${auditLog.action} = 'bulk_create' then entry.value else entry.key end as integer)
@@ -435,7 +437,7 @@ export function linksFor(db: DB, items: { id: number; linked_to: number | null }
     })
     .from(t)
     .innerJoin(categories, eq(categories.id, t.categoryId))
-    .where(and(isNull(t.deletedAt), txInPortfolio(db), or(inArray(t.id, roots), inArray(t.linkedTo, roots))))
+    .where(and(isNull(t.deletedAt), owned(db, t), or(ownedIds(db, t, roots), inArray(t.linkedTo, roots))))
     .orderBy(t.id)
     .all();
   for (const i of items) {
@@ -669,7 +671,9 @@ export function createTransaction(db: DB, actor: Actor | null, raw: unknown, opt
       .where(and(eq(t.clientId, clientId.trim()), txInPortfolio(db)))
       .get();
     if (prior) {
-      const row = selectTx(db).where(eq(transactions.id, prior.id)).get();
+      const row = selectTx(db)
+        .where(ownedId(db, transactions, prior.id))
+        .get();
       if (row) return row;
     }
   }
@@ -750,7 +754,7 @@ export function updateTransaction(db: DB, actor: Actor, id: number, raw: unknown
         updatedBy: actor.user.id,
         updatedAt: nowIso,
       })
-      .where(eq(t.id, id))
+      .where(ownedId(db, t, id))
       .run();
     claimUploads(db, actor, id, uploadsOf(raw));
     // An entry that wasn't in a bill (or was just taken out of one by a move) may now match one.
@@ -776,7 +780,7 @@ function syncFeeRows(db: DB, actor: Actor, id: number, row: Transaction) {
     const before = getTransaction(db, otherId);
     db.update(t)
       .set({ ...set, updatedBy: actor.user.id, updatedAt: nowIso })
-      .where(eq(t.id, otherId))
+      .where(ownedId(db, t, otherId))
       .run();
     const after = getTransaction(db, otherId);
     const { updated_at: _a, updated_by: _b, ...b } = before;
@@ -793,7 +797,10 @@ function deleteEntry(db: DB, actor: Actor, id: number, expectedUpdatedAt?: strin
   const stamp = new Date().toISOString();
   for (const rowId of along.ids) {
     const row = rowId === id ? before : getTransaction(db, rowId);
-    db.update(t).set({ deletedAt: stamp, updatedBy: actor.user.id }).where(eq(t.id, rowId)).run();
+    db.update(t)
+      .set({ deletedAt: stamp, updatedBy: actor.user.id })
+      .where(ownedId(db, t, rowId))
+      .run();
     audit(db, actor, "delete", "transaction", rowId, row);
   }
   return along;
@@ -823,12 +830,15 @@ export function restoreTransaction(db: DB, actor: Actor, id: number) {
     const row = db
       .select({ deletedAt: t.deletedAt, source: t.source, externalId: t.externalId })
       .from(t)
-      .where(and(eq(t.id, id), txInPortfolio(db)))
+      .where(ownedId(db, t, id))
       .get();
     if (!row) throw notFound(`Deleted transaction ${id}`);
     if (row.deletedAt == null) return getTransaction(db, id);
     for (const rowId of restoredWith(db, id, { ...row, deletedAt: row.deletedAt }).ids) {
-      db.update(t).set({ deletedAt: null, updatedBy: actor.user.id }).where(eq(t.id, rowId)).run();
+      db.update(t)
+        .set({ deletedAt: null, updatedBy: actor.user.id })
+        .where(ownedId(db, t, rowId))
+        .run();
       audit(db, actor, "restore", "transaction", rowId);
     }
     return getTransaction(db, id);
@@ -1138,7 +1148,7 @@ export const ledgerAudits = {
         const live = db
           .select({ id: t.id })
           .from(t)
-          .where(and(inArray(t.id, ids), isNull(t.deletedAt)))
+          .where(and(ownedIds(db, t, ids), isNull(t.deletedAt)))
           .all();
         bulkDelete(
           db,

@@ -23,11 +23,12 @@ import { AppError, audit, badRequest, cents, requireWrite, type Actor } from "..
 import { createTransaction, deleteTransaction, type Transaction } from "./ledger.ts";
 import { categoriesInPortfolio, resolveCategory } from "./categories.ts";
 import { getProperty } from "./properties.ts";
-import { currentPortfolioId, ownPropertyId } from "../portfolio.ts";
+import { ownPropertyId } from "../portfolio.ts";
 import { isAirbnb, savedReservations, savedStatements } from "./manager-statement.ts";
 import { claimUploads, uploadIds } from "./uploads.ts";
 import { localToday } from "../dates.ts";
 import type { Audits } from "./reversal.ts";
+import { owned, ownedId } from "../ownership.ts";
 
 /**
  * The categories a payment is recorded under, in order of preference: "Taxes" (the owner's own convention, from the
@@ -145,7 +146,7 @@ function linkedExpense(db: DB, f: FilingRow) {
     })
     .from(transactions)
     .innerJoin(categories, eq(categories.id, transactions.categoryId))
-    .where(eq(transactions.id, f.transaction_id))
+    .where(ownedId(db, transactions, f.transaction_id))
     .get();
   if (!t) return { expense: null, expense_warning: null };
   const { amount_cents, ...expense } = t;
@@ -535,7 +536,7 @@ function linkableExpense(db: DB, propertyId: number, id: number) {
     })
     .from(transactions)
     .innerJoin(categories, eq(categories.id, transactions.categoryId))
-    .where(eq(transactions.id, id))
+    .where(ownedId(db, transactions, id))
     .get();
   if (!t || t.deletedAt) throw badRequest(`Transaction ${id} not found`);
   if (t.propertyId !== propertyId) throw badRequest(`Transaction ${id} belongs to another property`);
@@ -558,13 +559,15 @@ export function clearStateTaxPaid(db: DB, actor: Actor, raw: unknown) {
   return tx(db, () => {
     const f = findFiling(db, propertyId, q);
     if (!f) throw badRequest(`${quarterLabel(q)} isn't marked paid`);
-    db.delete(stateTaxFilings).where(eq(stateTaxFilings.id, f.id)).run();
+    db.delete(stateTaxFilings)
+      .where(ownedId(db, stateTaxFilings, f.id))
+      .run();
     let trashed: number | null = null;
     if (i.trash_expense && f.transaction_id != null) {
       const live = db
         .select({ id: transactions.id })
         .from(transactions)
-        .where(and(eq(transactions.id, f.transaction_id), isNull(transactions.deletedAt)))
+        .where(and(ownedId(db, transactions, f.transaction_id), isNull(transactions.deletedAt)))
         .get();
       if (live) {
         deleteTransaction(db, actor, live.id);
@@ -588,7 +591,10 @@ export function setLocationId(db: DB, actor: Actor, raw: unknown) {
   const i = z.object({ property_id: z.number().int(), location_id: z.string().trim().max(50) }).parse(raw);
   const propertyId = ownPropertyId(db, i.property_id);
   const before = getProperty(db, propertyId).state_tax_location_id;
-  db.update(properties).set({ stateTaxLocationId: i.location_id }).where(eq(properties.id, propertyId)).run();
+  db.update(properties)
+    .set({ stateTaxLocationId: i.location_id })
+    .where(ownedId(db, properties, propertyId))
+    .run();
   audit(db, actor, "update", "property", propertyId, { state_tax_location_id: [before, i.location_id] });
   return propertyHeader(db, propertyId);
 }
@@ -632,7 +638,7 @@ export function stateTaxAttention(db: DB, opts: { propertyId?: number; today?: s
     : db
         .select({ id: properties.id })
         .from(properties)
-        .where(and(eq(properties.archived, false), eq(properties.portfolioId, currentPortfolioId(db))))
+        .where(and(eq(properties.archived, false), owned(db, properties)))
         .all()
         .map((r) => r.id);
   const out: StateTaxDue[] = [];

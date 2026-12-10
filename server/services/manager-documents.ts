@@ -6,7 +6,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { managerDocuments } from "../db/schema.ts";
-import { ownPropertyId, propertyScope } from "../portfolio.ts";
+import { ownPropertyId } from "../portfolio.ts";
 import { audit, badRequest, notFound, requireWrite, type Actor } from "../context.ts";
 import { log } from "../telemetry.ts";
 import { attachStored } from "./attachments.ts";
@@ -24,6 +24,7 @@ import {
 } from "./manager-statement.ts";
 import { readStored, releaseFile, sha256, storeBytes } from "./storage.ts";
 import type { Audits } from "./reversal.ts";
+import { ownedId } from "../ownership.ts";
 
 export interface UploadFile {
   filename: string;
@@ -77,7 +78,7 @@ const docSelect = (db: DB, id: number) => {
   const d = db
     .select()
     .from(managerDocuments)
-    .where(and(eq(managerDocuments.id, id), propertyScope(db, managerDocuments.propertyId)))
+    .where(ownedId(db, managerDocuments, id))
     .get();
   if (!d) throw notFound("Document");
   return d;
@@ -211,7 +212,10 @@ export function updateDocument(db: DB, actor: Actor, id: number, raw: unknown) {
   requireWrite(actor);
   const { month } = documentPatch.parse(raw);
   const before = docSelect(db, id);
-  db.update(managerDocuments).set({ month }).where(eq(managerDocuments.id, id)).run();
+  db.update(managerDocuments)
+    .set({ month })
+    .where(ownedId(db, managerDocuments, id))
+    .run();
   audit(db, actor, "update", "manager_document", id, { month: [before.month, month] });
   return toView(db, before.propertyId, id);
 }
@@ -219,7 +223,9 @@ export function updateDocument(db: DB, actor: Actor, id: number, raw: unknown) {
 /** Delete a document's row (and audit it); returns its storage key for `releaseFile` once the transaction is done. */
 function removeDocumentRow(db: DB, actor: Actor, id: number) {
   const d = docSelect(db, id);
-  db.delete(managerDocuments).where(eq(managerDocuments.id, id)).run();
+  db.delete(managerDocuments)
+    .where(ownedId(db, managerDocuments, id))
+    .run();
   audit(db, actor, "delete", "manager_document", id, { month: d.month, kind: d.kind, filename: d.filename });
   return d.storageKey;
 }
