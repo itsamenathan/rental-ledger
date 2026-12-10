@@ -1435,26 +1435,19 @@ export const bulkUpdateInput = z.union([
   }),
 ]);
 
-/** What a bulk change can touch, as it was before: the app's Undo sends these back through `changes`. */
-const SNAPSHOT_KEYS = [
-  "property_id",
-  "category_id",
-  "subcategory",
-  "vendor",
-  "allocation",
-  "needs_review",
-  "review_note",
-  "possible_depreciation",
-  "depreciation_note",
-  "recurring_id",
-] as const;
-type Snapshot = Pick<Transaction, (typeof SNAPSHOT_KEYS)[number]> & { id: number; expected_updated_at: string };
-
+/** An entry as it was before a bulk change: every field change history can put back, so the app's Undo can too. */
+type Snapshot = Pick<Transaction, (typeof RESTORABLE_ENTRY_FIELDS)[number]> & {
+  id: number;
+  expected_updated_at: string;
+  /** skips the sign check, as change history's undo does: these values were valid before (a refund's included) */
+  refund: true;
+};
 /**
  * The same change to many entries (`ids` + `patch`), or a change per entry (`changes`). All or nothing: when any entry
  * can't take it, nothing is saved and the 400's `details.failures` names each one (`{id, error}`), so the app can say
- * which and offer to leave them out. Returns `before`, each entry's editable fields as they were (with the
- * `updated_at` they now have as `expected_updated_at`, so an Undo after someone else's edit is refused, not lost).
+ * which and offer to leave them out. Returns `before`, each entry's `RESTORABLE_ENTRY_FIELDS` as they were, with
+ * `refund: true` (so a refund goes back past the sign check) and the `updated_at` they now have as `expected_updated_at`
+ * (so an Undo after someone else's edit is refused, not lost).
  */
 export function bulkUpdate(db: DB, actor: Actor, raw: unknown) {
   requireWrite(actor);
@@ -1465,7 +1458,8 @@ export function bulkUpdate(db: DB, actor: Actor, raw: unknown) {
     for (const { id, patch } of changes) assertUnchanged(getTransaction(db, id), patch.expected_updated_at);
     const before = changes.map(({ id }) => {
       const row = getTransaction(db, id);
-      return Object.fromEntries([["id", id], ...SNAPSHOT_KEYS.map((k) => [k, row[k]])]) as Snapshot;
+      const fields = Object.fromEntries(RESTORABLE_ENTRY_FIELDS.map((k) => [k, row[k]]));
+      return { id, ...fields, refund: true } as Snapshot;
     });
     const failures: { id: number; error: string }[] = [];
     for (const { id, patch } of changes) {
