@@ -80,6 +80,10 @@ _Avoid_: Split, rental percentage
 A **Transaction** in the same property with exactly the same signed amount as another, dated within 3 days either side of it, whatever its **Payee** or **Category**. It is checked for a new **Transaction** before it is saved, and across every saved **Transaction** as a list to review. Deleted transactions and **Payout fees** never count.
 _Avoid_: Duplicate (a possible duplicate is only a suspicion; the person decides)
 
+**Same bank line**:
+A **Transaction** with the same property, date and signed amount as a row being imported, and no different bank reference (case and spacing don't count; a missing reference never differs). An import skips it as already in the books. Deleted transactions and **Payout fees** never count.
+_Avoid_: Exact duplicate (it is the same line of the bank statement, not a second transaction)
+
 **Import settings**:
 What's remembered for one bank's or card's export, such as which column holds what and its **Skip rules**.
 _Avoid_: Profile, saved settings, mapping
