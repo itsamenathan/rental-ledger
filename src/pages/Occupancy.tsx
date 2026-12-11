@@ -45,7 +45,6 @@ export default function Occupancy() {
     void stays.reload();
     void todo.reload();
     void vsCalendar.reload();
-    window.dispatchEvent(new Event("todo:changed"));
   };
 
   const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`);

@@ -181,6 +181,12 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Fired on window after any write through `api()` succeeds, so what shows saved data elsewhere on screen (the nav's To
+ * do badge) can reload without each page remembering to say so.
+ */
+export const SAVED_EVENT = "api:saved";
+
 export async function api<T = unknown>(
   path: string,
   init: RequestInit & { json?: unknown; portfolio?: string | null } = {},
@@ -207,6 +213,8 @@ export async function api<T = unknown>(
       window.dispatchEvent(new Event(PORTFOLIO_LOST_EVENT));
     throw new ApiError(res.status, msg, body?.details);
   }
+  const method = (rest.method ?? "GET").toUpperCase();
+  if (method !== "GET" && method !== "HEAD") window.dispatchEvent(new Event(SAVED_EVENT));
   return data as T;
 }
 

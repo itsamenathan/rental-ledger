@@ -95,7 +95,6 @@ export default function Todo() {
 
   const reloadAll = () => {
     void list.reload();
-    window.dispatchEvent(new Event("todo:changed"));
   };
   /** Run a change, then say so, with Undo in the toast when it can be undone. */
   const act = useAct(reloadAll);

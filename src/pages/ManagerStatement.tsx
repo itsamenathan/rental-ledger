@@ -334,7 +334,6 @@ function MonthView({ month }: { month: string }) {
       });
       setExplaining(null);
       reload();
-      window.dispatchEvent(new Event("todo:changed"));
     } catch (e) {
       toast({ text: (e as Error).message, kind: "error" });
     }
@@ -345,7 +344,6 @@ function MonthView({ month }: { month: string }) {
       if ("id" in target) await api(`manager/repeat-dismissals/${target.id}`, { method: "DELETE" });
       else await api(`manager/repeat-dismissals?${property.qs}`, { method: "POST", json: target });
       reload();
-      window.dispatchEvent(new Event("todo:changed"));
     } catch (e) {
       toast({ text: (e as Error).message, kind: "error" });
     }
