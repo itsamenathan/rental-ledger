@@ -11,17 +11,9 @@ import { audit, badRequest, notFound, requireWrite, type Actor } from "../contex
 import { log } from "../telemetry.ts";
 import { attachStored } from "./attachments.ts";
 import { extractPdfText } from "./invoice-pdf.ts";
-import {
-  applyManagerMonth,
-  invoiceMonth,
-  listDocuments,
-  managerContext,
-  parseInvoiceText,
-  parseStatementCsv,
-  statementMonth,
-  type ParsedStatement,
-  type SavedDoc,
-} from "./manager-statement.ts";
+import { applyManagerMonth, invoiceMonth, statementMonth } from "./manager-statement.ts";
+import { parseInvoiceText, parseStatementCsv, type ParsedStatement } from "./manager-parse.ts";
+import { listDocuments, savedPaperwork, type SavedDoc } from "./saved-paperwork.ts";
 import { readStored, releaseFile, sha256, storeBytes } from "./storage.ts";
 import type { Audits } from "./reversal.ts";
 import { ownedId } from "../ownership.ts";
@@ -135,7 +127,7 @@ export async function saveDocuments(
       });
       continue;
     }
-    const statements = managerContext(db, propertyId).statements;
+    const statements = savedPaperwork(db, propertyId).statements;
     const month =
       opts.month ?? (p.statement ? statementMonth(p.statement) : (invoiceMonth(p.invoice!, statements) ?? null));
     if (!month) {

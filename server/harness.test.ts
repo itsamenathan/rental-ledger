@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { generate, harnessPort, sampleIcs, sampleReservationsCsv } from "./harness.ts";
 import { parseReservationsCsv } from "./services/calendar.ts";
 import { findInvoiceRepeats } from "./services/invoice-repeats.ts";
-import { parseInvoiceText } from "./services/manager-statement.ts";
+import { parseInvoiceText } from "./services/manager-parse.ts";
 
 describe("test harness data", () => {
   const today = new Date("2026-11-16T12:00:00Z");

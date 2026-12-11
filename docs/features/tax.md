@@ -28,7 +28,7 @@
   computes tax; the return takes only the gross = owner `payout` of every reservation whose channel doesn't match
   /airbnb/i (`isAirbnb`) and isn't cancelled, by CHECK-OUT date (Mar 31 → Apr 2 is Q2, Dec 30 → Jan 3 is Q1 of the new
   year; the whole payout, never split by night), read from ALL saved
-  statements through `savedReservations` (deduped by reservation id, latest statement wins; also used by
+  statements through `savedReservations` (`saved-paperwork.ts`) (deduped by reservation id, latest statement wins; also used by
   `managerContext` and the calendar). Sums in cents. Ended months of the quarter without a readable statement are
   warnings (a statement covers its month's check-outs, so the month after isn't needed); counted rows with no channel
   warn. Due date =

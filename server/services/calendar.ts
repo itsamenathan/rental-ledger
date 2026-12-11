@@ -22,8 +22,8 @@ import { AppError, audit, badRequest, diff, notFound, requireWrite, type Actor }
 import { config } from "../config.ts";
 import { log, withSpan } from "../telemetry.ts";
 import { parseCsv } from "./csv.ts";
-import { savedReservations } from "./manager-statement.ts";
 import { guessDateFormat, readDate } from "./provider-values.ts";
+import { savedPaperwork, savedReservations } from "./saved-paperwork.ts";
 import { BlockedAddressError, safeDownload } from "./safe-download.ts";
 import { parsePatch } from "./patch.ts";
 import { localToday } from "../dates.ts";
@@ -648,7 +648,7 @@ const monthName = (m: string) =>
 
 /** Every stay on the property's saved manager statements, once per reservation id (the latest statement wins). */
 function statementStays(db: DB, propertyId: number): Omit<CalendarEvent, "id">[] {
-  return savedReservations(db, propertyId)
+  return savedReservations(savedPaperwork(db, propertyId))
     .filter((r) => !r.cancelled && r.check_out > r.check_in)
     .map((r) => ({
       property_id: propertyId,

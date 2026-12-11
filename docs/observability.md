@@ -13,6 +13,7 @@ GET /api/todo                          server span: route, status, user, portfol
    ├─ todo.recurring                   parts of an operation that fans out (`withSpan`)
    ├─ todo.entries
    ├─ todo.manager
+   │  ├─ manager.paperwork             reading and parsing a property's saved statements and invoices
    │  ├─ manager.context
    │  └─ manager.month                 one per saved month, with app.month
    │     └─ sqlite SELECT              only statements slower than TRACE_SQL_SLOW_MS, or that failed
@@ -41,7 +42,8 @@ it, so a slow backup download shows as a short request.
   that every operation, over REST and MCP, gets its span.
 - A service that runs several independent parts wraps each in `withSpan("<area>.<part>", attrs, fn)`, as
   `services/todo.ts` does (`check(…)`). Do this where an operation fans out, not in every function. Current ones:
-  `todo.*`, `overview.todo` (one per property), `manager.context`, `manager.month`, `import.match`,
+  `todo.*`, `overview.todo` (one per property), `manager.paperwork`, `manager.context`, `manager.month`,
+  `import.match`,
   `import.match_payouts`, `backup.restore.unpack`, `backup.restore.safety_copy`.
 - Background work outside a request: a root `withSpan("scheduler.<job>" | "startup.<step>", …)`.
 

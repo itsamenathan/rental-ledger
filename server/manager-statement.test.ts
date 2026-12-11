@@ -12,6 +12,7 @@ const { TEST_CATEGORIES } = await import("./test-categories.ts");
 const { users } = await import("./db/schema.ts");
 const ledger = await import("./services/ledger.ts");
 const ms = await import("./services/manager-statement.ts");
+const parse = await import("./services/manager-parse.ts");
 const docs = await import("./services/manager-documents.ts");
 const stripe = await import("./services/stripe-import.ts");
 /** seedDefaults' property */
@@ -67,7 +68,7 @@ function setup(opts: { history?: boolean } = {}) {
 
 describe("statement CSV", () => {
   it("matches columns by suffix, skips total rows and keeps cents exact", () => {
-    const s = ms.parseStatementCsv(STATEMENT);
+    const s = parse.parseStatementCsv(STATEMENT);
     expect(s.reservations.map((r) => [r.reservation_id, r.payout, r.check_out])).toEqual([
       ["R1", 1000.5, "2026-10-05"],
       ["R2", 400, "2026-10-12"],
@@ -77,7 +78,7 @@ describe("statement CSV", () => {
   });
 
   it("warns about money in columns it doesn't model and rejects other CSVs", () => {
-    const s = ms.parseStatementCsv(
+    const s = parse.parseStatementCsv(
       csv(row("G", "vrbo", "2026-10-02", "2026-10-05", "$10.00", "R9", "$12.34", "$50.00")),
     );
     expect(s.reservations[0]!.commission).toBe(12.34); // modeled: billed back on the invoice
@@ -85,17 +86,17 @@ describe("statement CSV", () => {
       'Reservation R9: amounts in columns that aren\'t modeled: "Cancellation payout" $50.00',
     ]);
     expect(s.reservations[0]!.cancelled).toBe(false); // still has rent: a stay with a partial refund
-    const cancelled = ms.parseStatementCsv(
+    const cancelled = parse.parseStatementCsv(
       csv(row("G", "vrbo", "2026-10-02", "2026-10-05", "$50.00", "R9", "$0.00", "$50.00").replace("$300.00", "$0.00")),
     );
     expect(cancelled.reservations[0]!.cancelled).toBe(true);
-    expect(() => ms.parseStatementCsv("a,b\n1,2")).toThrow(/missing column/);
+    expect(() => parse.parseStatementCsv("a,b\n1,2")).toThrow(/missing column/);
   });
 });
 
 describe("invoice text", () => {
   it("parses items across pages, drops banners/footers/summary lines and verifies the total", () => {
-    const inv = ms.parseInvoiceText(INVOICE_TEXT);
+    const inv = parse.parseInvoiceText(INVOICE_TEXT);
     expect(inv).toMatchObject({ number: "77", issued: "2026-11-06", paid: "2026-11-11", total: 360 });
     expect(inv.lines.map((l) => [l.item, l.quantity, l.amount])).toEqual([
       ["Management", 1, 90],
@@ -111,7 +112,7 @@ describe("invoice text", () => {
   });
 
   it("warns when the lines don't add up", () => {
-    const inv = ms.parseInvoiceText(INVOICE_TEXT.replace("Total: $360.00", "Total: $999.00"));
+    const inv = parse.parseInvoiceText(INVOICE_TEXT.replace("Total: $360.00", "Total: $999.00"));
     expect(inv.warnings?.join()).toContain("add up to $360.00 but the invoice total is $999.00");
   });
 });

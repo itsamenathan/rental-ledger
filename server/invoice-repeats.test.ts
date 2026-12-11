@@ -11,6 +11,7 @@ const { users } = await import("./db/schema.ts");
 const ledger = await import("./services/ledger.ts");
 const props = await import("./services/properties.ts");
 const ms = await import("./services/manager-statement.ts");
+const parse = await import("./services/manager-parse.ts");
 const docs = await import("./services/manager-documents.ts");
 const rep = await import("./services/invoice-repeats.ts");
 const { todoSummary } = await import("./services/todo.ts");
@@ -148,7 +149,7 @@ describe("normalizePhrase", () => {
 
 describe("invoice parsing", () => {
   it("parses the browser-printed invoice into detail sub-items", () => {
-    const inv = ms.parseInvoiceText(SEPTEMBER);
+    const inv = parse.parseInvoiceText(SEPTEMBER);
     expect(inv).toMatchObject({ number: "2061", total: 6613.22, warnings: [] });
     const by = Object.fromEntries(inv.lines.map((l) => [l.item, l]));
     expect(by.Linens!.description).toBe("Queen flat sheet $32; (2) King duvet covers $130");
@@ -160,7 +161,7 @@ describe("invoice parsing", () => {
 
   it("tells the user to print from the browser when a different layout can't be read", () => {
     const portal = "Invoice #2061\nITEM\nQTY\nPrice\nTotal\nManagement\n1\n$3,429.86\n$3,429.86\nTotal: $3,429.86";
-    expect(() => ms.parseInvoiceText(portal)).toThrow(/Couldn't find any invoice line items.*print it to PDF/);
+    expect(() => parse.parseInvoiceText(portal)).toThrow(/Couldn't find any invoice line items.*print it to PDF/);
   });
 });
 

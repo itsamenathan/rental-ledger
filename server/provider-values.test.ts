@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { readCents, readDate, readMoney, unreadable } from "./services/provider-values.ts";
 import { parseIcs, parseReservationsCsv } from "./services/calendar.ts";
-import { parseStatementCsv } from "./services/manager-statement.ts";
+import { parseStatementCsv } from "./services/manager-parse.ts";
 import { parseStripeCsv } from "./services/stripe-import.ts";
 import { parseAirbnbCsv } from "./services/airbnb-import.ts";
 

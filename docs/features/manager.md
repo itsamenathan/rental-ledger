@@ -1,7 +1,11 @@
 # Manager paperwork
 
-- Manager paperwork: statements/invoices are saved per month in `manager_documents` (file + text, re-parsed on every
-  review) by `server/services/manager-documents.ts`; reconciliation is in `server/services/manager-statement.ts`.
+- Manager paperwork: statements/invoices are saved per month in `manager_documents` (file + text) by
+  `server/services/manager-documents.ts`. Reading them is `server/services/saved-paperwork.ts` (`savedPaperwork`): each
+  file is parsed once and kept by its content hash, and that module alone decides which copy wins (a month's latest
+  statement; a reservation from the latest statement it is on) and what an unreadable file does (left out of
+  everything, a warning in its own month). Calendar, State tax and the month review all read it; parsing the CSV and
+  invoice text is `manager-parse.ts`, reconciliation `manager-statement.ts`.
   Payout matching runs across every saved statement at once (`managerContext`), so a deposit goes to the stay it
   belongs to whichever month is viewed. Airbnb = one deposit; VRBO = ~30% deposit + balance, or batched in Stripe
   transfers (never offered for creation). Invoice lines are matched one-to-one (not `bulkCreate`, which would drop
@@ -19,7 +23,7 @@
 - Manager warnings can be "marked as explained" (`manager_acknowledgements`, keyed by a hash of the warning text, so
   changed amounts ask again; when rewording a warning, keep hashing the old wording, as `legacyDifferenceText` does). Months with entries to add or unexplained warnings count on the To do page.
 - Invoice repeats (`server/services/invoice-repeats.ts`): each month's invoice lines are compared with the property's
-  earlier saved invoices (parsed once in `managerContext().invoices`) at the detail level: `description` split on
+  earlier saved invoices (`managerContext().paperwork.invoices`) at the detail level: `description` split on
   "; " into sub-items, normalized by `normalizePhrase` (months, years, dates, punctuation, a leading "(2)"/"2 x"
   stripped; a plain leading number kept). Amounts count only where a sub-item carries its own price; a line with no
   comparable detail is compared as item + amount. Recurring = the phrase is on 3+ months' invoices counting only
