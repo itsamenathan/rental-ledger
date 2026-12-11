@@ -15,7 +15,7 @@ import { tx, type DB } from "../db.ts";
 import { invoiceRepeatDismissals } from "../db/schema.ts";
 import { audit, badRequest, notFound, requireWrite, type Actor } from "../context.ts";
 import { ownPropertyId } from "../portfolio.ts";
-import type { InvoiceLine } from "./manager-statement.ts";
+import type { InvoiceLine } from "./manager-parse.ts";
 import type { Audits } from "./reversal.ts";
 import { ownedId } from "../ownership.ts";
 

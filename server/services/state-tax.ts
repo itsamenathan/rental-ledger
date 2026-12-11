@@ -24,7 +24,8 @@ import { createTransaction, deleteTransaction, type Transaction } from "./ledger
 import { categoriesInPortfolio, resolveCategory } from "./categories.ts";
 import { getProperty } from "./properties.ts";
 import { ownPropertyId } from "../portfolio.ts";
-import { isAirbnb, savedReservations, savedStatements } from "./manager-statement.ts";
+import { isAirbnb } from "./manager-parse.ts";
+import { savedPaperwork, savedReservations, statementMonths, type SavedStatement } from "./saved-paperwork.ts";
 import { claimUploads, uploadIds } from "./uploads.ts";
 import { localToday } from "../dates.ts";
 import type { Audits } from "./reversal.ts";
@@ -174,23 +175,19 @@ export interface StateTaxReservation {
 }
 
 interface QuarterInputs {
-  statements: ReturnType<typeof savedStatements>;
+  statements: SavedStatement[];
   reservations: ReturnType<typeof savedReservations>;
   /** months with a saved statement document, readable or not */
   docMonths: Set<string>;
 }
 
 function inputsFor(db: DB, propertyId: number): QuarterInputs {
-  const statements = savedStatements(db, propertyId);
-  const docMonths = new Set(
-    db
-      .selectDistinct({ month: managerDocuments.month })
-      .from(managerDocuments)
-      .where(and(eq(managerDocuments.propertyId, propertyId), eq(managerDocuments.kind, "statement")))
-      .all()
-      .map((r) => r.month),
-  );
-  return { statements, reservations: savedReservations(db, propertyId, statements), docMonths };
+  const paperwork = savedPaperwork(db, propertyId);
+  return {
+    statements: paperwork.statements,
+    reservations: savedReservations(paperwork),
+    docMonths: statementMonths(paperwork),
+  };
 }
 
 function buildQuarter(db: DB, propertyId: number, q: QuarterRef, today: string, inputs: QuarterInputs) {
