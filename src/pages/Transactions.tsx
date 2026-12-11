@@ -4,7 +4,7 @@ import { Link, useSearchParams } from "react-router";
 import { qs, type Transaction, type TxCounts, type TxList } from "../api.ts";
 import TxEditModal from "../components/TxEditModal.tsx";
 import { BulkBar, SelectToggle, TxHeader, TxRow, type HeaderSort, type RowCtx } from "../components/TxRows.tsx";
-import { money, monthTitle } from "../format.ts";
+import { money, monthTitle, THIS_YEAR } from "../format.ts";
 import { nestLinked } from "../month-view.ts";
 import { useApi, usePendingByEntry, useSession, useProperty, useTxSelection, useWorkingYear } from "../hooks.ts";
 import HelpLink from "../components/HelpLink.tsx";
@@ -85,6 +85,17 @@ export default function Transactions() {
   const moreActive = MORE_KEYS.filter((k) => params.get(k)).length;
   const [moreOpen, setMoreOpen] = useState(moreActive > 0);
 
+  function update(patch: Record<string, string>) {
+    const next = new URLSearchParams(params);
+    for (const [k, v] of Object.entries(patch)) {
+      if (v) next.set(k, v);
+      else next.delete(k);
+    }
+    next.delete("offset");
+    setParams(next, { replace: true });
+  }
+  const set = (key: string, value: string) => update({ [key]: value });
+
   // debounce the text boxes into the URL
   useEffect(() => {
     const t = setTimeout(() => {
@@ -100,17 +111,6 @@ export default function Transactions() {
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [amount]);
-
-  function update(patch: Record<string, string>) {
-    const next = new URLSearchParams(params);
-    for (const [k, v] of Object.entries(patch)) {
-      if (v) next.set(k, v);
-      else next.delete(k);
-    }
-    next.delete("offset");
-    setParams(next, { replace: true });
-  }
-  const set = (key: string, value: string) => update({ [key]: value });
 
   // Each chip lights up from its own filter, so a link that combines them (expenses that need a receipt) shows both;
   // picking a chip makes it the only one, like on the Month page.
@@ -131,7 +131,7 @@ export default function Transactions() {
 
   const yearSel = allYears ? "all" : filters.year || (filters.month ?? "").slice(0, 4);
   const narrowed = FILTER_KEYS.some((k) => k !== "year" && params.get(k));
-  const years = [...new Set([new Date().getFullYear(), ...overview.years])].sort((a, b) => b - a);
+  const years = [...new Set([THIS_YEAR, ...overview.years])].sort((a, b) => b - a);
   const clear = () => {
     setSearch("");
     setAmount("");

@@ -147,6 +147,8 @@ export default defineConfig({
     options: {
       typeAware: true,
       typeCheck: true,
+      // a warning fails `vp check`, so new ones can't pile up and bury a real error
+      denyWarnings: true,
     },
     jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
   },

@@ -369,13 +369,14 @@ function MonthView({ month }: { month: string }) {
     );
 
   // Each fresh review pre-ticks everything that's missing.
-  useEffect(() => {
-    if (!p) return;
+  const [ticked, setTicked] = useState<Review | null>(null);
+  if (p && p !== ticked) {
+    setTicked(p);
     setIncomeSel(new Set(p.income.filter((i) => i.status === "missing").map((i) => i.reservation_id)));
     setLineSel(new Set(p.lines.filter((l) => l.status === "missing").map((l) => l.key)));
     setLineCat({});
     setSubcategory((s) => s || p.subcategory);
-  }, [p]);
+  }
 
   const reload = () => void review.reload();
   const toggle = <T,>(set: Set<T>, v: T, on: boolean) => {
