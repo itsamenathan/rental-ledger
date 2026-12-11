@@ -3,7 +3,8 @@
  *
  * - **Possible duplicate** (GLOSSARY.md): same property and signed amount, dated within `POSSIBLE_DUPLICATE_DAYS`
  *   either side, whatever the wording. A suspicion the person decides: the entry form's warning, To do's "Possible
- *   duplicates", the Manager review and the CSV preview's "possible" rows.
+ *   duplicates" and the Manager review. The CSV preview's "possible" rows are the same idea over these candidates,
+ *   with the window the person picks.
  * - **Same bank line**: same property, date and signed amount, and references that don't disagree. An import skips it
  *   (agent bulk add with `skip_duplicates`, the CSV preview's "duplicate" rows).
  *
@@ -72,19 +73,22 @@ export function candidateWhere(db: DB, q: CandidateQuery = {}): SQL {
   )!;
 }
 
-/** The candidate entries themselves, with what the matchers and the CSV preview show. */
+/** What the matchers and the CSV preview show of a candidate. */
+export const candidateCols = {
+  id: t.id,
+  property_id: t.propertyId,
+  date: t.date,
+  amount_cents: t.amountCents,
+  category: categories.name,
+  vendor: t.vendor,
+  reference: t.reference,
+  description: t.description,
+};
+
+/** The candidate entries themselves. */
 export function candidates(db: DB, q: CandidateQuery) {
   return db
-    .select({
-      id: t.id,
-      property_id: t.propertyId,
-      date: t.date,
-      amount_cents: t.amountCents,
-      category: categories.name,
-      vendor: t.vendor,
-      reference: t.reference,
-      description: t.description,
-    })
+    .select(candidateCols)
     .from(t)
     .innerJoin(categories, eq(categories.id, t.categoryId))
     .where(candidateWhere(db, q))
@@ -93,12 +97,18 @@ export function candidates(db: DB, q: CandidateQuery) {
 
 /** Saved entries that are the same bank line as `line`. */
 export function sameBankLines(db: DB, line: Line): number[] {
-  return candidates(db, {
-    propertyId: line.propertyId,
-    from: line.date,
-    to: line.date,
-    amountCents: line.amountCents,
-  })
+  return db
+    .select({ id: t.id, reference: t.reference })
+    .from(t)
+    .where(
+      candidateWhere(db, {
+        propertyId: line.propertyId,
+        from: line.date,
+        to: line.date,
+        amountCents: line.amountCents,
+      }),
+    )
+    .all()
     .filter((c) => referencesAgree(c.reference, line.reference))
     .map((c) => c.id);
 }

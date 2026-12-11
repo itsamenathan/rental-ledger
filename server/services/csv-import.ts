@@ -5,8 +5,10 @@
  * profile whose headers match, else guesses from header names); `previewImport` applies a mapping and checks every
  * row against the ledger; the rows the user keeps are written with `commitImport` (bulkCreate, so undo works).
  *
- * Duplicate check, one-to-one (each existing transaction can be claimed by one file row):
- *  - "duplicate": same external id, or same property + date + amount with an equal (or missing) bank description
+ * Duplicate check, one-to-one (each existing transaction can be claimed by one file row), over the candidates of
+ * existing-entries.ts:
+ *  - "duplicate": same external id, or the same bank line (same property + date + amount, bank descriptions equal
+ *    ignoring case and spacing, or one missing)
  *  - "possible": same property + amount within ±window days (the bank may post a day or two later, or the row
  *    was entered by hand / imported from another provider with different wording)
  */
@@ -18,7 +20,7 @@ import { currentPortfolioId } from "../portfolio.ts";
 import { audit, badRequest, cents, notFound, requireWrite, type Actor } from "../context.ts";
 import { parseCsv } from "./csv.ts";
 import { POSSIBLE_DUPLICATE_DAYS } from "./duplicate-window.ts";
-import { candidates, daysApart, isSameBankLine, sameReference, shiftDate } from "./existing-entries.ts";
+import { candidateCols, candidates, daysApart, isSameBankLine, sameReference, shiftDate } from "./existing-entries.ts";
 import * as ledger from "./ledger.ts";
 import { listCategories } from "./categories.ts";
 import { resolvePropertyId } from "./properties.ts";
@@ -795,18 +797,7 @@ function findMatches(db: DB, rows: PreviewRow[], windowDays: number) {
     const byId = new Map<string, Cand>();
     for (let i = 0; i < ids.length; i += 500)
       for (const c of db
-        .select({
-          id: t.id,
-          property_id: t.propertyId,
-          date: t.date,
-          amount_cents: t.amountCents,
-          category: categories.name,
-          vendor: t.vendor,
-          reference: t.reference,
-          description: t.description,
-          external_id: t.externalId,
-          deleted_at: t.deletedAt,
-        })
+        .select({ ...candidateCols, external_id: t.externalId, deleted_at: t.deletedAt })
         .from(t)
         .innerJoin(categories, eq(categories.id, t.categoryId))
         .where(and(inArray(t.externalId, ids.slice(i, i + 500)), owned(db, t)))

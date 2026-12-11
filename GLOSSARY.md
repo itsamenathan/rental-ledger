@@ -14,3 +14,4 @@ _Avoid_: Duplicate (a possible duplicate is only a suspicion; the person decides
 
 **Same bank line**:
 An **Entry** with the same property, date and signed amount as a row being imported, and no different bank reference (case and spacing don't count; a missing reference never differs). An import skips it as already in the books. Deleted entries and payout fee rows never count.
+_Avoid_: Exact duplicate (it is the same line of the bank statement, not a second entry)
