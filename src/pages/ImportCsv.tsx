@@ -352,7 +352,7 @@ function UploadStep({ busy, onFile }: { busy: boolean; onFile: (f: File | undefi
           up for you.
         </li>
         <li>
-          <strong>No double entries.</strong> Every row is checked against your ledger before anything is added.
+          <strong>No double transactions.</strong> Every row is checked against your ledger before anything is added.
         </li>
         <li>
           <strong>Stripe and Airbnb fees.</strong> Drop Stripe's payments export (Payments → Export, all columns) or
@@ -399,7 +399,7 @@ const COLUMN_CHOICES: { label: string; fields: [Field, string][] }[] = [
   {
     label: "Optional",
     fields: [
-      ["vendor", "Payee / vendor"],
+      ["vendor", "Payee"],
       ["category", "Category"],
       ["subcategory", "Subcategory"],
       ["description", "Notes"],
@@ -771,7 +771,7 @@ function MapStep(p: MapProps) {
                 onChange={(e) => set({ account: e.target.value })}
                 placeholder="e.g. Fidelity cash, Chase checking"
               />
-              <span className="muted small">Shown on each entry as “Paid from” or “Deposited to”.</span>
+              <span className="muted small">Shown on each transaction as “Paid from” or “Deposited to”.</span>
             </label>
           )}
           <div className="imp-flip">
@@ -813,7 +813,7 @@ function MapStep(p: MapProps) {
         <details className="imp-advanced">
           <summary>More options: duplicate check, file format</summary>
           <label className="imp-window">
-            A row may already be in the ledger if an entry has the same amount
+            A row may already be in the ledger if a transaction has the same amount
             <select value={p.windowDays} onChange={(e) => p.setWindowDays(Number(e.target.value))}>
               <option value={0}>on the same day</option>
               {[1, 2, 3, 5, 7].map((n) => (
@@ -1122,9 +1122,9 @@ function ReviewStep({
                     <input
                       className="cell-input wide"
                       value={r.vendor}
-                      placeholder="Vendor"
+                      placeholder="Payee"
                       onChange={(e) => update(i, { vendor: e.target.value })}
-                      aria-label="Vendor"
+                      aria-label="Payee"
                     />
                     <div className="muted small imp-ref" title={r.reference}>
                       {r.reference}
@@ -1218,7 +1218,7 @@ function StatusCell({ row: r, onOpen }: { row: ReviewRow; onOpen: (id: number) =
       {r.status === "duplicate" && <span className="badge muted">Already in ledger</span>}
       {r.status === "possible" && <span className="badge warn">Possible match</span>}
       {r.category_source === "history" && r.status === "new" && (
-        <span className="badge muted" title="Category from earlier transactions with this vendor">
+        <span className="badge muted" title="Category from earlier transactions with this payee">
           auto
         </span>
       )}

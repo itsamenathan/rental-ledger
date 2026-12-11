@@ -179,7 +179,7 @@ export default function Transactions() {
           )}
           {canWrite && (
             <Link className="btn primary" to={scoped("/add")}>
-              + Add entry
+              + Add transaction
             </Link>
           )}
         </div>
@@ -191,7 +191,7 @@ export default function Transactions() {
           {data && (
             <span className="tx-summary muted small">
               <span>
-                {data.total.toLocaleString()} {data.total === 1 ? "entry" : "entries"}
+                {data.total.toLocaleString()} {data.total === 1 ? "transaction" : "transactions"}
               </span>
               <span>
                 In <strong className="pos">{money(data.totals.income)}</strong>
@@ -338,7 +338,7 @@ export default function Transactions() {
             {(filters.vendor || filters.min_amount || filters.max_amount) && (
               <div className="chips tx-link-filters">
                 {filters.vendor && (
-                  <button className="chip small on" onClick={() => set("vendor", "")} aria-label="Remove vendor filter">
+                  <button className="chip small on" onClick={() => set("vendor", "")} aria-label="Remove payee filter">
                     Name: {filters.vendor} ✕
                   </button>
                 )}

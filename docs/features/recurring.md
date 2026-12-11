@@ -9,12 +9,12 @@
   on either side; ambiguous = no link); a patch to `property`/`category` takes it out, a patch to `vendor`/`subcategory`
   keeps it (or links it if it had none), `recurring_id` in a create/patch sets or clears it by hand (`assertSeriesFits`:
   same property). Payout-fee rows never join. Unlinked entries on a steady schedule are `suggestions` (`detectCadence`),
-  confirmed with `trackSeries` (`tracked: false` = "not a bill": the entries link to an untracked series so later ones
+  confirmed with `trackSeries` (`tracked: false` = "Not recurring": the entries link to an untracked series so later ones
   join it and nothing is suggested again). "Not tracked" is the series' flag, "nothing was due" is `recurring_dismissals`
-  (`series_id` + month). Record bills, "Add it" (`addLinkFor` → `/add?recurring_id=`) and To do's quick add pass
+  (`series_id` + month). Record payments, "Add it" (`addLinkFor` → `/add?recurring_id=`) and To do's quick add pass
   `recurring_id`; the entry form's More → Recurring sets it, or starts a bill from the entry (`trackSeries` after the
   save). `monthChecklist` items carry `candidates`: unlinked entries of the month with the bill's property, category and
-  subcategory, offered as "Is it …? Link" while the bill is unpaid. Suggestions also show on To do ("Look like recurring bills",
+  subcategory, offered as "Is it …? Link" while the bill is unpaid. Suggestions also show on To do ("Might be recurring",
   and `recurring_suggestions` in `todoSummary`; the page reads series, alerts and suggestions from `todoList`, `GET
   /api/todo/list`, which works them out once with the counts), never counted in the badge. `backfillRecurringSeries` (db.ts, after migrating, once per
   portfolio via `portfolios.recurring_backfilled`; the migration set existing portfolios to false) converted the old

@@ -87,7 +87,7 @@ export default function Todo() {
       async () => {
         id = (await trackRecurring(sug.transaction_ids[0]!, { cadence: sug.cadence, tracked: asBill })).id;
       },
-      asBill ? `Tracking ${sug.label}` : `OK, ${sug.label} isn't a recurring bill`,
+      asBill ? `Tracking ${sug.label}` : `OK, ${sug.label} isn't recurring`,
       () => deleteRecurring(id),
     );
   };
@@ -124,7 +124,7 @@ export default function Todo() {
           method: "POST",
           json: { ids: txs.map((t) => t.id), patch: { needs_review: false } },
         }),
-      `Marked ${plural(txs.length, "entry", "entries")} OK`,
+      `Marked ${plural(txs.length, "transaction", "transactions")} OK`,
       () => reflag(txs),
     );
   };
@@ -220,7 +220,7 @@ export default function Todo() {
       )}
 
       {bills.length > 0 && (
-        <Group title="Recurring bills" count={bills.filter((a) => a.level === "warning").length}>
+        <Group title="Recurring transactions" count={bills.filter((a) => a.level === "warning").length}>
           {bills.map((a) => (
             <RecurringAlertRow
               key={`${a.series_id}|${a.type}|${a.month}`}
@@ -235,7 +235,7 @@ export default function Todo() {
       )}
 
       {canWrite && suggestions.length > 0 && (
-        <Group title="Look like recurring bills">
+        <Group title="Might be recurring">
           {suggestions.map((sug) => (
             <RecurringSuggestionRow
               key={sug.transaction_ids[0]}
@@ -258,7 +258,7 @@ export default function Todo() {
               to={at(m.property_id, `/statement/${m.month}`)}
               note={
                 [
-                  m.to_add ? `${plural(m.to_add, "entry", "entries")} missing from the ledger` : "",
+                  m.to_add ? `${plural(m.to_add, "transaction", "transactions")} missing from the ledger` : "",
                   m.to_check ? `${plural(m.to_check, "difference")} to explain` : "",
                 ]
                   .filter(Boolean)

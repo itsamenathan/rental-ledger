@@ -31,7 +31,7 @@ export interface Check {
   explained?: { note: string; at: string };
   /** "income" / "lines" for the payout and invoice-line coverage checks (the page's headline already says this). */
   code?: "income" | "lines";
-  /** An invoice item billed again (services/invoice-repeats.ts): its normalized phrase, for "This recurs". */
+  /** An invoice item billed again (services/invoice-repeats.ts): its normalized phrase, for "Repeat charge". */
   phrase?: string;
 }
 

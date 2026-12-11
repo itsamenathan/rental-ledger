@@ -383,7 +383,7 @@ const CASES: Record<string, (w: World) => Case> = {
         };
       },
       state: () => bills(w),
-      describe: () => "Put back name, cadence, tracked on the recurring bill",
+      describe: () => "Put back name, cadence, tracked on the recurring transaction",
     };
   },
 

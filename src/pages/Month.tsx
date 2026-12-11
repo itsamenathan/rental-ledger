@@ -67,10 +67,10 @@ function Month({ ym }: { ym: string }) {
   const txs = useApi<TxList>(`transactions${qs({ month: ym, limit: 1000, sort: "date_asc", property_id: key })}`);
   const rec = useApi<Recurring>(`recurring?${pq}`);
   const [editing, setEditing] = useState<number | null>(null);
-  // /months/2026-11?record=1 (from Add entry) opens the "record bills" dialog straight away
+  // /months/2026-11?record=1 (from Add transaction) opens the "record payments" dialog straight away
   const [params, setParams] = useSearchParams();
   const [recording, setRecording] = useState(params.get("record") === "1");
-  // what the Transactions card shows lives in the URL too, so Back, Add entry and links keep it
+  // what the Transactions card shows lives in the URL too, so Back, Add transaction and links keep it
   const view = readView(params);
   const setView = (patch: Partial<MonthView>) => setParams(withView(params, patch), { replace: true });
   const clearRecord = () => {
@@ -113,7 +113,7 @@ function Month({ ym }: { ym: string }) {
           <a
             className="btn"
             href={apiUrl(`/api/export/transactions.csv${exportQuery}&${pq}`)}
-            title={narrowed ? "Downloads the entries the filters show" : "Downloads every entry this month"}
+            title={narrowed ? "Downloads the transactions the filters show" : "Downloads every transaction this month"}
           >
             {narrowed ? "Export CSV (filtered)" : "Export CSV"}
           </a>
@@ -124,7 +124,7 @@ function Month({ ym }: { ym: string }) {
                 `/add${qs({ date: ym === thisMonth() ? undefined : `${ym}-01`, back: `/months/${ym}${viewSearch(params)}` })}`,
               )}
             >
-              + Add entry
+              + Add transaction
             </Link>
           )}
         </div>
@@ -309,7 +309,7 @@ function RecurringCard({
     ) : null;
   const recordButton = canWrite && unpaid > 0 && (
     <button className="btn small primary" onClick={onRecord}>
-      Record {unpaid} {unpaid === 1 ? "bill" : "bills"}
+      Record {unpaid} {unpaid === 1 ? "payment" : "payments"}
     </button>
   );
   const allLink = (
@@ -355,7 +355,7 @@ function RecurringCard({
   return (
     <section className="card">
       <div className="section-head">
-        <h2>Recurring bills &amp; income</h2>
+        <h2>Recurring transactions</h2>
         <span className="actions">
           {recordButton}
           {allLink}
@@ -453,7 +453,7 @@ function Checklist({
             i.candidates.map((c) => (
               <span key={c.id} className="bill-actions bill-candidate">
                 <span className="muted small">
-                  Is it {c.vendor || "the entry"} {money(Math.abs(c.amount))} on{" "}
+                  Is it {c.vendor || "the transaction"} {money(Math.abs(c.amount))} on{" "}
                   {fmtDate(c.date).replace(/, \d{4}$/, "")}?
                 </span>
                 <button className="btn small" onClick={() => void link(i, c.id)}>

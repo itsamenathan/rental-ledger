@@ -65,7 +65,7 @@ export default function BulkEdit({
   const [failed, setFailed] = useState<{ asked: string; list: Failure[] } | null>(null);
 
   const n = rows.length;
-  const entries = (k: number) => `${k} ${k === 1 ? "entry" : "entries"}`;
+  const entries = (k: number) => `${k} ${k === 1 ? "transaction" : "transactions"}`;
   const kind = shared(rows, (t) => t.kind);
   const expenses = rows.filter((t) => t.kind === "expense");
   const total = rows.reduce((sum, t) => sum + Math.round(t.amount * 100), 0) / 100;
@@ -137,7 +137,7 @@ export default function BulkEdit({
   if (recurring !== undefined) {
     patch.recurring_id = recurring;
     const bill = series.find((b) => b.id === recurring);
-    said.push(bill ? `bill ${bill.label}` : "not a recurring bill");
+    said.push(bill ? `recurring ${bill.label}` : "not recurring");
   }
   if (review !== undefined) {
     patch.needs_review = review;
@@ -351,7 +351,7 @@ export default function BulkEdit({
                     }}
                   >
                     {nowRecurring === undefined && <option value="keep">Each keeps its own</option>}
-                    <option value="">Not a recurring bill</option>
+                    <option value="">Not recurring</option>
                     {series.map((b) => (
                       <option key={b.id} value={b.id}>
                         {b.label}

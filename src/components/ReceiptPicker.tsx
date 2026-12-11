@@ -224,7 +224,7 @@ export default function ReceiptPicker({
                     r.status === "uploading" ? (
                       <span className="tile-status">Uploading…</span>
                     ) : r.status === "local" ? (
-                      <span className="tile-status" title="No connection: it's sent with the entry">
+                      <span className="tile-status" title="No connection: it's sent with the transaction">
                         Sends on save
                       </span>
                     ) : r.status === "error" ? (

@@ -224,7 +224,7 @@ export default function TxForm({
     if (save.draft !== draft) setDraft(save.draft);
     if (save.error !== null) return setError(save.error);
     const { payload } = save;
-    const label = `${category?.name ?? "Entry"}${vendor ? ` (${vendor})` : ""} · ${money(payload.amount)}`;
+    const label = `${category?.name ?? "Transaction"}${vendor ? ` (${vendor})` : ""} · ${money(payload.amount)}`;
     const resetForAnother = () => {
       clientIdRef.current = newClientId();
       scanSeq.current++;
@@ -263,12 +263,12 @@ export default function TxForm({
           : await api<Transaction>("transactions", {
               method: "POST",
               json: { ...payload, upload_ids, client_id: clientIdRef.current },
-              signal: timeout(SAVE_TIMEOUT_MS), // a weak signal queues the entry instead of hanging
+              signal: timeout(SAVE_TIMEOUT_MS), // a weak signal queues the transaction instead of hanging
             });
       } catch (err) {
         if (err instanceof ApiError && err.status === 409)
           throw new Error(
-            "This entry was changed since you opened it. Close and reopen it to see the latest, then make your change again.",
+            "This transaction was changed since you opened it. Close and reopen it to see the latest, then make your change again.",
           );
         if (!isUnreachable(err)) throw err;
         if (!existing) {
@@ -295,13 +295,13 @@ export default function TxForm({
       if (local.length) {
         try {
           if ((await uploadOrQueue(user.id, { id: saved.id, date, label }, local)) === "queued") {
-            onQueued?.("Entry saved; the receipt is kept on this device and uploads when you reconnect");
+            onQueued?.("Transaction saved; the receipt is kept on this device and uploads when you reconnect");
             uploaded = 0;
           }
         } catch (err) {
           // The entry is saved. Saving again returns it (same client_id); add the receipt to it from Transactions.
           throw new Error(
-            `The entry was saved, but the receipt was refused: ${(err as Error).message}. Open the entry from Transactions to attach another file.`,
+            `The transaction was saved, but the receipt was refused: ${(err as Error).message}. Open the transaction from Transactions to attach another file.`,
           );
         }
       }
@@ -310,7 +310,9 @@ export default function TxForm({
           await trackRecurring(saved.id, { cadence: newCadence });
           saved = { ...saved, recurring_id: (await api<Transaction>(`transactions/${saved.id}`)).recurring_id };
         } catch (err) {
-          throw new Error(`The entry was saved, but it couldn't start a recurring bill: ${(err as Error).message}`);
+          throw new Error(
+            `The transaction was saved, but it couldn't start a recurring transaction: ${(err as Error).message}`,
+          );
         }
       }
       onSaved({ ...saved, attachment_count: saved.attachment_count + uploaded }, { another: anotherRef.current });
@@ -327,7 +329,7 @@ export default function TxForm({
     if (
       !(await confirm({
         title: "Delete this receipt?",
-        message: "The file is removed from this entry.",
+        message: "The file is removed from this transaction.",
         confirm: "Delete",
         danger: true,
       }))
@@ -579,14 +581,14 @@ export default function TxForm({
                     }
                   }}
                 >
-                  <option value="">Not a recurring bill</option>
+                  <option value="">Not recurring</option>
                   {bills.data.series.map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.label}
                       {b.tracked ? "" : " (not tracked)"} · {b.cadence_label.toLowerCase()}
                     </option>
                   ))}
-                  <optgroup label="Start a new recurring bill">
+                  <optgroup label="Start a new recurring transaction">
                     {NEW_BILL_CADENCES.map(([c, name]) => (
                       <option key={c} value={`new:${c}`}>
                         New {name} bill

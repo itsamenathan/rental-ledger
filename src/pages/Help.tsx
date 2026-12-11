@@ -40,8 +40,8 @@ const HELP_SECTIONS: Section[] = [
       <>
         <p>
           A <strong>portfolio</strong> is one person's or household's rentals. Each <strong>property</strong> in it
-          keeps its own books: entries, occupancy, calendar, tax year and manager paperwork. The box at the top of the
-          sidebar always shows where you are: the portfolio's name above the property's. Click it to pick another
+          keeps its own books: transactions, occupancy, calendar, tax year and manager paperwork. The box at the top of
+          the sidebar always shows where you are: the portfolio's name above the property's. Click it to pick another
           property, or <strong>All properties</strong> added together (Overview, Month, Categories, Recurring, To do,
           Transactions and Files). If you can open other portfolios, they're listed under{" "}
           <strong>Switch portfolio</strong> in the same menu; switching keeps the page you're on where it can.
@@ -49,7 +49,7 @@ const HELP_SECTIONS: Section[] = [
         <p>
           Start with <Link to="/settings/properties">Settings → Properties</Link> (one per rental) and{" "}
           <Link to="/settings/categories">Settings → Categories</Link>. The starter categories are the lines of your tax
-          preparer's rental worksheet, so most entries land on the right line without extra work.
+          preparer's rental worksheet, so most transactions land on the right line without extra work.
         </p>
       </>
     ),
@@ -58,14 +58,14 @@ const HELP_SECTIONS: Section[] = [
     id: "entries",
     group: "Basics",
     summary: "Adding income and expenses, and marking what needs a second look.",
-    title: "Entries, categories and review",
+    title: "Transactions, categories and review",
     body: (
       <>
         <p>
-          Every amount is an <strong>entry</strong>: income is positive, expenses negative. Pick a category and,
-          optionally, a subcategory (free text, e.g. Management Fee › Acme PM), a vendor and a note. Each entry is{" "}
+          Every amount is a <strong>transaction</strong>: income is positive, expenses negative. Pick a category and,
+          optionally, a subcategory (free text, e.g. Management Fee › Acme PM), a payee and a note. Each transaction is{" "}
           <strong>direct</strong> (only for the rental) or <strong>indirect</strong> (shared with personal use); the
-          category's default fills it in and you can change it per entry.
+          category's default fills it in and you can change it per transaction.
         </p>
         <ul>
           <li>
@@ -74,37 +74,38 @@ const HELP_SECTIONS: Section[] = [
           </li>
           <li>
             <strong>Possibly depreciable</strong>: a reminder for your preparer (e.g. a new appliance). It changes no
-            totals; the tax report lists these entries.
+            totals; the tax report lists these transactions.
           </li>
           <li>
-            <strong>Possible duplicate</strong>: while you add an entry, a yellow note appears above Save when another
-            entry in the same property has exactly this amount (income and expense are different amounts) within 3 days
-            either side of the date, whatever its vendor or category. Tap a match to open it; what you typed stays. It
-            only warns, so Save works as usual. Saved without a connection, the check can't run, so the entry is flagged
-            for review once it syncs if it looks like one you already have.
+            <strong>Possible duplicate</strong>: while you add a transaction, a yellow note appears above Save when
+            another transaction in the same property has exactly this amount (income and expense are different amounts)
+            within 3 days either side of the date, whatever its payee or category. Tap a match to open it; what you
+            typed stays. It only warns, so Save works as usual. Saved without a connection, the check can't run, so the
+            transaction is flagged for review once it syncs if it looks like one you already have.
           </li>
           <li>
             Deleting acts at once and offers <strong>Undo</strong> in the message at the bottom. Every change is in{" "}
             <Link to="/settings/audit">Change history</Link>.
           </li>
           <li>
-            Without a connection, new entries and edits wait on the device and are sent when you're back online. If
-            someone changed the same entry meanwhile, you choose which version to keep.
+            Without a connection, new transactions and edits wait on the device and are sent when you're back online. If
+            someone changed the same transaction meanwhile, you choose which version to keep.
           </li>
         </ul>
         <p>
-          On Month and Transactions, the chips and search pick the entries shown; "Export CSV" downloads exactly what's
-          on screen.
+          On Month and Transactions, the chips and search pick the transactions shown; "Export CSV" downloads exactly
+          what's on screen.
         </p>
         <p>
-          <strong>Changing several entries at once:</strong> tick the box at the start of each row (with a mouse it
+          <strong>Changing several transactions at once:</strong> tick the box at the start of each row (with a mouse it
           shows when you point at the row; shift-click ticks every row in between, and the box over the Date column
-          ticks them all). On a phone, press and hold an entry, or tap <strong>Select</strong>; then tap the others. A
-          bar at the bottom shows how many are ticked and their total. <strong>Edit…</strong> changes the category,
-          subcategory, name, direct/indirect, property, flag, possibly depreciable or recurring bill for all of them;
-          anything you leave at "No change" stays as each entry has it. If some entries can't take the change (an income
-          entry can't go in an expense category), nothing is saved until you say to leave them out. Every change, Mark
-          reviewed and Delete offer <strong>Undo</strong>. Esc or × lets go of the selection.
+          ticks them all). On a phone, press and hold a transaction, or tap <strong>Select</strong>; then tap the
+          others. A bar at the bottom shows how many are ticked and their total. <strong>Edit…</strong> changes the
+          category, subcategory, name, direct/indirect, property, flag, possibly depreciable or recurring transaction
+          for all of them; anything you leave at "No change" stays as each transaction has it. If some transactions
+          can't take the change (an income transaction can't go in an expense category), nothing is saved until you say
+          to leave them out. Every change, Mark reviewed and Delete offer <strong>Undo</strong>. Esc or × lets go of the
+          selection.
         </p>
       </>
     ),
@@ -117,15 +118,15 @@ const HELP_SECTIONS: Section[] = [
     body: (
       <>
         <p>
-          Attach receipts to an entry when you add or edit it: drop a file, take a <strong>Photo</strong>, or use{" "}
+          Attach receipts to a transaction when you add or edit it: drop a file, take a <strong>Photo</strong>, or use{" "}
           <strong>Scan</strong>, which finds the page edges, flattens it, makes a PDF (several pages in one) and reads
           the total and date to fill an empty amount. Scanning happens on your device.
         </p>
         <p>
-          Whether an entry <strong>needs a receipt</strong> follows one rule set in{" "}
+          Whether a transaction <strong>needs a receipt</strong> follows one rule set in{" "}
           <Link to="/settings/categories">Categories</Link>: each category (and, if you like, each subcategory) asks
-          always, above an amount, or never; vendors on the "never ask" list are skipped everywhere. The Files page
-          lists every stored file by month and the entries still missing one.
+          always, above an amount, or never; payees on the "never ask" list are skipped everywhere. The Files page lists
+          every stored file by month and the transactions still missing one.
         </p>
       </>
     ),
@@ -194,8 +195,8 @@ const HELP_SECTIONS: Section[] = [
           import matches the smaller deposit and says so on the payout; that deposit already counts the refund, so don't
           enter it again. A payout refunded in full before it was paid out shows as Refunded; no deposit is coming, so
           don't add one. A refund it can't account for is listed under Refunds to check until there's a negative Rental
-          Income entry for it, which you only need when the money left your bank on its own. The same list shows an
-          entry that counts a refund twice. Disputes are only listed.
+          Income transaction for it, which you only need when the money left your bank on its own. The same list shows a
+          transaction that counts a refund twice. Disputes are only listed.
         </p>
       </>
     ),
@@ -255,10 +256,11 @@ const HELP_SECTIONS: Section[] = [
           </li>
           <li>
             <strong>Invoice lines</strong> missing from the ledger can be added in one step, with the subcategory your
-            earlier entries used. Tick what to add in the Owner payouts and Invoice lists; the "Add" bar sits right
-            under them and follows you down the page. If a line or deposit you're about to add looks like an entry you
-            already have (same amount within 3 days, and not already matched to something on the statement or invoice),
-            a yellow <strong>Possible duplicate</strong> note under it names that entry so you can check first.
+            earlier transactions used. Tick what to add in the Owner payouts and Invoice lists; the "Add" bar sits right
+            under them and follows you down the page. If a line or deposit you're about to add looks like a transaction
+            you already have (same amount within 3 days, and not already matched to something on the statement or
+            invoice), a yellow <strong>Possible duplicate</strong> note under it names that transaction so you can check
+            first.
           </li>
           <li>
             <strong>Warnings</strong> point out differences (a deposit that doesn't match its owner payout, a charge
@@ -271,25 +273,26 @@ const HELP_SECTIONS: Section[] = [
   {
     id: "recurring",
     group: "Staying on top",
-    summary: "Bills the app expects, and the ones that are missing.",
-    title: "Recurring bills",
+    summary: "Payments the app expects, and the ones that are missing.",
+    title: "Recurring transactions",
     body: (
       <>
         <p>
-          A recurring bill is something you've confirmed is paid on a steady schedule (monthly, quarterly, yearly). The
-          Recurring and To do pages suggest payments that look like one: press "Track it", or "Not a bill" to stop being
-          asked. Every payment belongs to its bill, so changing a vendor or subcategory later doesn't make a bill look
-          unpaid.
+          A recurring transaction is one you've confirmed is paid on a steady schedule (monthly, quarterly, yearly),
+          like the water bill. The Recurring and To do pages suggest payments that look like one: press "Track it", or
+          "Not recurring" to stop being asked. Every payment belongs to its recurring transaction, so changing a payee
+          or subcategory later doesn't make it look unpaid.
         </p>
         <p>
-          A new entry joins a bill by itself when it has the same property, category and subcategory as the bill's
-          payments and a vendor the bill has seen (or one side has no vendor). Anything else stays out: the Month page
-          asks "Is it …?" with a Link button for an entry that may be an unpaid bill's payment, and in the entry's
-          "More" section, "Recurring" puts it in a bill, takes it out, or starts a new bill from it. "Add it" on a
-          missing bill makes the new entry that bill's payment. On the Recurring page, "New recurring bill" starts one
-          from any of its payments, and Edit changes a bill's name and schedule, or deletes it (its payments stay). When
-          an expected payment doesn't show up it's flagged on the Month page and To do. Tell the app a month is fine, or
-          stop tracking a bill that has ended, and it stops asking. Entries stay in their ledger either way.
+          A new transaction joins a recurring transaction by itself when it has the same property, category and
+          subcategory as its payments and a payee it has seen (or one side has no payee). Anything else stays out: the
+          Month page asks "Is it …?" with a Link button for a transaction that may be a missing payment, and in the
+          transaction's "More" section, "Recurring" adds it to one, takes it out, or starts a new one from it. "Add it"
+          on a missing payment makes the new transaction that payment. On the Recurring page, "New recurring
+          transaction" starts one from any of its payments, and Edit changes its name and schedule, or deletes it (its
+          payments stay). When an expected payment doesn't show up it's flagged on the Month page and To do. Tell the
+          app a month is fine, or stop tracking one that has ended, and it stops asking. Transactions stay in their
+          ledger either way.
         </p>
       </>
     ),
@@ -302,18 +305,19 @@ const HELP_SECTIONS: Section[] = [
     body: (
       <>
         <p>
-          One list of what needs a look: entries flagged for review or not marked direct/indirect, missing receipts,
-          possible duplicates, missing recurring bills, manager months with lines to add, occupancy that differs from
-          the calendar, likely owner stays, and state tax due soon. The number next to To do in the menu counts them.
+          One list of what needs a look: transactions flagged for review or not marked direct/indirect, missing
+          receipts, possible duplicates, missing recurring transactions, manager months with lines to add, occupancy
+          that differs from the calendar, likely owner stays, and state tax due soon. The number next to To do in the
+          menu counts them.
         </p>
         <p>
-          <strong>Possible duplicates</strong> are saved entries of one property with exactly the same amount (income
-          and expense are different amounts) dated within 3 days of each other, whatever their vendor or category.
-          Entries that follow one another every 3 days or less are one group. Delete the repeat (Undo is in the
-          message), tap an entry to look at it, or press <strong>Not a duplicate</strong> when they're separate: the
-          group stays gone, even if you edit the entries later. Nothing is flagged or changed for you. A recurring bill
-          recorded twice in a month shows under Recurring bills instead. It lists the newest five groups; "Show all" has
-          the rest.
+          <strong>Possible duplicates</strong> are saved transactions of one property with exactly the same amount
+          (income and expense are different amounts) dated within 3 days of each other, whatever their payee or
+          category. Transactions that follow one another every 3 days or less are one group. Delete the repeat (Undo is
+          in the message), tap a transaction to look at it, or press <strong>Not a duplicate</strong> when they're
+          separate: the group stays gone, even if you edit the transactions later. Nothing is flagged or changed for
+          you. A recurring transaction recorded twice in a month shows under Recurring transactions instead. It lists
+          the newest five groups; "Show all" has the rest.
         </p>
       </>
     ),
@@ -357,7 +361,7 @@ const HELP_SECTIONS: Section[] = [
       <p>
         Nights rented, check-ins and personal nights per month, which the tax report needs. For months that have ended,
         the app compares your numbers with the calendar and offers to fill them in; it never overwrites them on its own.
-        "Keep mine" keeps your numbers until either side changes.
+        "Mark as explained" keeps your numbers until either side changes.
       </p>
     ),
   },
@@ -423,8 +427,8 @@ const HELP_SECTIONS: Section[] = [
         <p>
           The server's administrator (whoever runs this server, not a portfolio role) manages every login under Settings
           → Server → Logins: passwords, disabling, a login's role in each of its portfolios, and deleting a login. A
-          deleted login can't sign in and leaves every portfolio; entries and history keep its name, and its email can
-          be used for a new login.
+          deleted login can't sign in and leaves every portfolio; transactions and history keep its name, and its email
+          can be used for a new login.
         </p>
         <p>
           <Link to="/settings/api-keys">API keys & agents</Link>: keys for scripts or an AI assistant (MCP). A key
@@ -442,9 +446,9 @@ const HELP_SECTIONS: Section[] = [
       <p>
         <Link to="/settings/audit">Change history</Link> groups this portfolio's changes by day. Filter the full history
         by date, person or action. Pick both dates in the Date range calendar. Select a linked transaction to open it,
-        or use View affected transactions on a bulk import to see its entries. Edits show the old and new values. Turn
-        on Show sign-ins to include sign-ins and sign-outs. If you can edit this portfolio, supported changes have an
-        Undo button.
+        or use View affected transactions on a bulk import to see its transactions. Edits show the old and new values.
+        Turn on Show sign-ins to include sign-ins and sign-outs. If you can edit this portfolio, supported changes have
+        an Undo button.
       </p>
     ),
   },
@@ -456,9 +460,10 @@ const HELP_SECTIONS: Section[] = [
     body: (
       <>
         <p>
-          The server administrator can open <Link to="/settings/server/activity">Server activity</Link> to see entry and
-          receipt changes grouped by login, action and day. The feed uses abbreviated names and leaves out entry dates,
-          amounts, categories and receipt filenames. For the details of a change, open that portfolio's Change history.
+          The server administrator can open <Link to="/settings/server/activity">Server activity</Link> to see
+          transaction and receipt changes grouped by login, action and day. The feed uses abbreviated names and leaves
+          out transaction dates, amounts, categories and receipt filenames. For the details of a change, open that
+          portfolio's Change history.
         </p>
         <p>
           Time range starts at 7 days. The 24-hour option counts back from now. Other ranges start at midnight UTC and
@@ -480,7 +485,7 @@ const HELP_SECTIONS: Section[] = [
     title: "Your data",
     body: (
       <p>
-        <Link to="/settings/download">Download everything</Link> gives a zip of this portfolio's entries and files.
+        <Link to="/settings/download">Download everything</Link> gives a zip of this portfolio's transactions and files.
         Whole-server backups and restores are for the server's admin (Settings → Server).
       </p>
     ),

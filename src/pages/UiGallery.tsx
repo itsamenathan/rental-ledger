@@ -88,7 +88,7 @@ export default function UiGallery() {
             ))}
           </div>
           <button className="btn">Secondary</button>
-          <button className="btn primary">+ Add entry</button>
+          <button className="btn primary">+ Add transaction</button>
         </div>
       </header>
       <p className="page-intro">
@@ -97,8 +97,8 @@ export default function UiGallery() {
       </p>
       <TodoBanner
         items={[
-          todoCount(1, "flagged entry", "flagged entries"),
-          todoCount(2, "recurring bill to check", "recurring bills to check"),
+          todoCount(1, "flagged transaction", "flagged transactions"),
+          todoCount(2, "recurring transaction to check", "recurring transactions to check"),
         ]}
       />
 
@@ -109,7 +109,7 @@ export default function UiGallery() {
             <tr>
               <td>A page's main action</td>
               <td>
-                <button className="btn primary">+ Add entry</button>
+                <button className="btn primary">+ Add transaction</button>
               </td>
             </tr>
             <tr>
@@ -129,7 +129,7 @@ export default function UiGallery() {
               <td>
                 <div className="actions">
                   <button className="btn small">Edit</button>
-                  <button className="btn small">Not a bill</button>
+                  <button className="btn small">Not recurring</button>
                   <button className="btn small" disabled>
                     Saving…
                   </button>
@@ -155,7 +155,7 @@ export default function UiGallery() {
                       Rename
                     </button>
                     <button className="menu-item" role="menuitem">
-                      Link to another entry…
+                      Link to another transaction…
                     </button>
                     <button className="menu-item danger" role="menuitem">
                       Unlink
@@ -211,7 +211,9 @@ export default function UiGallery() {
           </button>
           <button
             className="btn"
-            onClick={() => toast({ text: "Deleted the entry", kind: "ok", action: { label: "Undo", run: () => {} } })}
+            onClick={() =>
+              toast({ text: "Deleted the transaction", kind: "ok", action: { label: "Undo", run: () => {} } })
+            }
           >
             Toast with Undo
           </button>
@@ -344,7 +346,7 @@ export default function UiGallery() {
       <div className="grid-2">
         <section className="card">
           <h2>Type scale</h2>
-          <p>Body, 1rem (15px): entries, names, sentences.</p>
+          <p>Body, 1rem (15px): transactions, names, sentences.</p>
           <p className="small">Small, var(--text-sm): secondary text, notes, hints.</p>
           <p style={{ fontSize: "var(--text-xs)" }}>Extra small, var(--text-xs): labels, table headings, badges.</p>
           <p className="muted">Muted: less important text.</p>

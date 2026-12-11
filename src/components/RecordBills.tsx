@@ -62,7 +62,7 @@ export default function RecordBills({
       });
       toast({
         text:
-          `Recorded ${r.created} ${r.created === 1 ? "entry" : "entries"}` +
+          `Recorded ${r.created} ${r.created === 1 ? "transaction" : "transactions"}` +
           (r.duplicates ? ` (${r.duplicates} already there, skipped)` : ""),
         kind: "ok",
       });
@@ -75,7 +75,7 @@ export default function RecordBills({
   };
 
   return (
-    <Modal title={`Record bills for ${monthTitle(ym)}`} onClose={onClose} wide>
+    <Modal title={`Record payments for ${monthTitle(ym)}`} onClose={onClose} wide>
       {rows.length === 0 ? (
         <p className="muted">Everything expected for this month is already recorded.</p>
       ) : (

@@ -154,7 +154,7 @@ export function restoredWith(
 ) {
   if (isFeeSource(row.source) && !row.externalId)
     throw badRequest(
-      "This fee entry was replaced when its payout was imported again, so restoring it would count the fee twice.",
+      "This fee transaction was replaced when its payout was imported again, so restoring it would count the fee twice.",
     );
   const partner = partnerOf(db, id, true);
   const linked = pairRowsOf(db, id, true)

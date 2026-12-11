@@ -22,7 +22,7 @@ interface TreeRow {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const dollars = (n: number) => `$${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
-const entries = (n: number) => `${n} ${n === 1 ? "entry" : "entries"}`;
+const entries = (n: number) => `${n} ${n === 1 ? "transaction" : "transactions"}`;
 
 /** "always", "never" or "$75+" */
 const ruleText = (policy: Policy, min: number) =>
@@ -69,7 +69,7 @@ export default function CategorySettings() {
   const setAllocation = (c: Category, v: Allocation) =>
     save(
       () => api(`categories/${c.id}`, { method: "PATCH", json: { default_allocation: v } }),
-      `New ${c.name} entries: ${allocationText(v).toLowerCase()}`,
+      `New ${c.name} transactions: ${allocationText(v).toLowerCase()}`,
     );
   const setSubRule = (c: Category, sub: Sub, policy: Policy | "inherit", min: number | null) =>
     save(
@@ -97,7 +97,7 @@ export default function CategorySettings() {
           <div className="cat-tree-head" aria-hidden="true">
             <span />
             <span>{kind === "expense" ? "Expenses" : "Income"}</span>
-            <span>Entries</span>
+            <span>Transactions</span>
             <span>{kind === "expense" ? "Direct or indirect" : ""}</span>
             <span>{kind === "expense" ? "Ask for a receipt" : ""}</span>
           </div>
@@ -263,7 +263,7 @@ function AllocationControl({
     <span className="receipt-control alloc-control">
       <select
         aria-label={label}
-        title="The default for new entries; any one entry can be set the other way"
+        title="The default for new transactions; any one transaction can be set the other way"
         className={value == null ? "inherited" : ""}
         value={value ?? ""}
         onChange={(e) => void onChange((e.target.value || null) as Allocation)}
@@ -452,7 +452,7 @@ function VendorList({ canWrite }: { canWrite: boolean }) {
   };
   return (
     <div className="cat-list-group">
-      <h3 className="group-title">Vendors that never need a receipt</h3>
+      <h3 className="group-title">Payees that never need a receipt</h3>
       <p className="muted small">For payees like Stripe or Airbnb, in whatever category they're entered under.</p>
       {items.length > 0 && (
         <ul className="sub-list">
@@ -486,8 +486,8 @@ function VendorList({ canWrite }: { canWrite: boolean }) {
             list="receipt-vendor-suggestions"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Vendor, e.g. Stripe"
-            aria-label="Vendor that never needs a receipt"
+            placeholder="Payee, e.g. Stripe"
+            aria-label="Payee that never needs a receipt"
           />
           <datalist id="receipt-vendor-suggestions">
             {(sugg.data?.vendors ?? [])
@@ -701,7 +701,7 @@ function CategoryPanel({
           <p className="muted small">{worksheetPlace(c)}</p>
           {c.kind === "expense" && (
             <p className="muted small">
-              The tax choice is the default for new entries; existing entries keep whatever they have.
+              The tax choice is the default for new transactions; existing transactions keep whatever they have.
             </p>
           )}
         </div>
@@ -717,7 +717,9 @@ function CategoryPanel({
             {c.archived ? "Unarchive" : "Archive"}
           </button>
           <span className="muted small grow">
-            {c.archived ? "Hidden when adding entries." : "Archive to hide it when adding entries; history stays."}
+            {c.archived
+              ? "Hidden when adding transactions."
+              : "Archive to hide it when adding transactions; history stays."}
           </span>
           {user.role === "admin" && (
             <button className="btn danger-outline" onClick={() => setDeleting(true)}>

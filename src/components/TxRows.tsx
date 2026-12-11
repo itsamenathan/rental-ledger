@@ -446,7 +446,7 @@ function ReceiptPop({ t, ctx, onDone }: { t: Tx; ctx: RowCtx; onDone: () => void
           {files.data?.length ? "Add another…" : "Choose file…"}
         </button>
         <button className="link small" onClick={() => ctx.onOpen(t.id)}>
-          Open entry
+          Open transaction
         </button>
       </div>
       <input
@@ -584,7 +584,7 @@ export function BulkBar({ sel, rows, onChanged }: { sel: TxSelection; rows: Tx[]
   const ids = rows.map((t) => t.id);
   const total = chosen.reduce((sum, t) => sum + Math.round(t.amount * 100), 0) / 100;
   const flagged = chosen.filter((t) => t.needs_review);
-  const n = (k: number) => `${k} ${k === 1 ? "entry" : "entries"}`;
+  const n = (k: number) => `${k} ${k === 1 ? "transaction" : "transactions"}`;
 
   const markReviewed = async () => {
     setBusy(true);
@@ -629,7 +629,7 @@ export function BulkBar({ sel, rows, onChanged }: { sel: TxSelection; rows: Tx[]
   };
   return (
     <>
-      <div className="bulk-bar tx-bulk" role="region" aria-label="Selected entries">
+      <div className="bulk-bar tx-bulk" role="region" aria-label="Selected transactions">
         <SelectAll
           sel={sel}
           ids={ids}

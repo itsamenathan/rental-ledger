@@ -185,7 +185,7 @@ const NAV = [
     icon: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
   },
 ];
-/** Sidebar groups (Add entry is a button above them; Settings sits at the bottom). */
+/** Sidebar groups (Add transaction is a button above them; Settings sits at the bottom). */
 const SIDEBAR: { title?: string; items: string[] }[] = [
   { title: "Money", items: ["/", "/todo", "/transactions", "/files", "/statement", "/categories", "/recurring"] },
   { title: "Occupancy", items: ["/calendar", "/occupancy"] },
@@ -254,7 +254,7 @@ function Shell() {
       n &&
       !(await confirm({
         title: "Sign out?",
-        message: `${n} saved-offline ${n === 1 ? "entry hasn't" : "entries haven't"} synced yet. They stay on this device and send when you sign in again.`,
+        message: `${n} saved-offline ${n === 1 ? "transaction hasn't" : "transactions haven't"} synced yet. They stay on this device and send when you sign in again.`,
         confirm: "Sign out",
       }))
     )
@@ -327,7 +327,7 @@ function Shell() {
         <PropertySwitcher className="sidebar-switcher" />
         {canWrite && (
           <NavLink to={href("/add")} className="btn primary block sidebar-add">
-            <Icon d="M12 5v14M5 12h14" size={18} /> Add entry
+            <Icon d="M12 5v14M5 12h14" size={18} /> Add transaction
           </NavLink>
         )}
         <nav>

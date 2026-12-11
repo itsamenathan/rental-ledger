@@ -52,7 +52,7 @@ export interface MonthCompare {
    */
   incomplete: string[];
   /**
-   * "Keep mine": the user said the saved numbers are right while the calendar and saved numbers were exactly these.
+   * "Mark as explained": the user said the saved numbers are right while the calendar and saved numbers were exactly these.
    * Null when never kept or when either side has changed since (then the month is asked about again).
    */
   kept: { id: number; note: string; created_at: string } | null;
@@ -233,7 +233,7 @@ export const keepInput = z.object({
 });
 
 /**
- * "Keep mine": the saved guest nights are right (a direct booking, a stay moved by hand…), so stop asking about the
+ * "Mark as explained": the saved guest nights are right (a direct booking, a stay moved by hand…), so stop asking about the
  * month. Both sides' current numbers are remembered; if either changes, the month is compared again.
  */
 export function keepOccupancyNumbers(db: DB, actor: Actor, raw: unknown, today = isoToday()) {

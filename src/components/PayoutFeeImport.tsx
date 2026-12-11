@@ -80,7 +80,7 @@ function RefundsCard({ refunds }: { refunds: Refund[] }) {
                   {r.kind === "counted_twice"
                     ? "A smaller deposit already counts this."
                     : "This money never reached your bank."}{" "}
-                  Delete the {money(r.entry.amount)} entry on {fmtDate(r.entry.date)} if it's for this refund.
+                  Delete the {money(r.entry.amount)} transaction on {fmtDate(r.entry.date)} if it's for this refund.
                 </>
               ) : (
                 <span className="muted small">
@@ -195,7 +195,7 @@ export default function PayoutFeeImport({
         </p>
         <div className="form-actions imp-done-actions">
           <Link className="btn primary" to={scoped(`/transactions?q=${P.name}`)}>
-            View the entries
+            View the transactions
           </Link>
           <button className="btn" onClick={onReset}>
             Import another file
@@ -206,7 +206,7 @@ export default function PayoutFeeImport({
               onClick={async () => {
                 try {
                   await api(`audit/${result.audit_id}/undo`, { method: "POST" });
-                  toast({ text: `Removed the ${result.created} fee entries`, kind: "ok" });
+                  toast({ text: `Removed the ${result.created} fee transactions`, kind: "ok" });
                   setResult(null);
                   void load();
                 } catch (e) {

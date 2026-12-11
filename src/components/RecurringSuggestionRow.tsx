@@ -29,7 +29,7 @@ export default function RecurringSuggestionRow({
         Track it
       </button>
       <button className="btn small" onClick={() => onTrack(false)}>
-        Not a bill
+        Not recurring
       </button>
     </TodoRow>
   );

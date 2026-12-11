@@ -16,7 +16,7 @@ export interface PossibleDuplicateGroup {
   entries: Transaction[];
 }
 
-const plural = (n: number) => `${n} entries`;
+const plural = (n: number) => `${n} transactions`;
 
 /**
  * A group of saved entries that look like one entered twice (To do → Possible duplicates). The entries are listed
@@ -63,7 +63,7 @@ export default function PossibleDuplicateRow({
                   onClick={() =>
                     void act(
                       () => api(`transactions/${t.id}`, { method: "DELETE" }),
-                      `Deleted the ${fmtDate(t.date)} entry`,
+                      `Deleted the ${fmtDate(t.date)} transaction`,
                       () => api(`transactions/${t.id}/restore`, { method: "POST" }),
                     )
                   }

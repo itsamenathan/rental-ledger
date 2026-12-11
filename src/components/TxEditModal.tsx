@@ -56,7 +56,7 @@ export default function TxEditModal({
       if (!data || !isUnreachable(err)) {
         const text =
           err instanceof ApiError && err.status === 409
-            ? "This entry was changed since you opened it. Close and reopen it before deleting."
+            ? "This transaction was changed since you opened it. Close and reopen it before deleting."
             : (err as Error).message;
         toast({ text, kind: "error" });
         return;
@@ -73,7 +73,7 @@ export default function TxEditModal({
       text: pairDeleted
         ? "Fee and its add-back deleted"
         : withFees
-          ? "Deposit and its fee entries deleted"
+          ? "Deposit and its fee transactions deleted"
           : "Transaction deleted",
       kind: "ok",
       action: {
@@ -133,7 +133,9 @@ function LinkedPanel({ t, onOpen }: { t: Transaction; onOpen: (id: number) => vo
           )}
           <span className="lp-amount">{money(line.amount)}</span>
           <span className="lp-where muted small">
-            {line.id === t.id ? "this entry" : (note ?? [line.category, line.subcategory].filter(Boolean).join(" › "))}
+            {line.id === t.id
+              ? "this transaction"
+              : (note ?? [line.category, line.subcategory].filter(Boolean).join(" › "))}
           </span>
         </li>
       );

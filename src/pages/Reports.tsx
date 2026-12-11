@@ -541,7 +541,8 @@ function GeneralInfo({
         {amount("escrow_insurance", "Insurance paid from escrow", "0 if none")}
       </div>
       <p className="muted small">
-        From your lender's year-end statements. Don't also add entries for bills escrow paid, or they'd count twice.
+        From your lender's year-end statements. Don't also add transactions for bills escrow paid, or they'd count
+        twice.
       </p>
     </>
   );

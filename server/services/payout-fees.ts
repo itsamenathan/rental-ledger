@@ -284,7 +284,7 @@ function setPayoutStatuses(
       if (linked) p.deposit = deposits.get(linked.linkedTo!)!;
     } else if (rows.length) {
       p.deleted_ids = rows.map((r) => r.id);
-      p.notes.push("Added before and then deleted; adding it again makes new entries.");
+      p.notes.push("Added before and then deleted; adding it again makes new transactions.");
     }
   }
 
@@ -464,7 +464,7 @@ export function commitPayoutFees(
       ? ledger.bulkCreate(db, actor, { transactions: rows, skip_duplicates: false }, { source: provider.source })
       : { created: 0, duplicates: 0, errors: 0, results: [], audit_id: null };
     const errors = r.results.filter((x) => x.status === "error");
-    if (errors.length) throw badRequest(`Couldn't add the fee entries: ${errors.map((e) => e.error).join("; ")}`);
+    if (errors.length) throw badRequest(`Couldn't add the fee transactions: ${errors.map((e) => e.error).join("; ")}`);
     // Both rows of a payout belong with its deposit (the lists show them together; the deposit itself is untouched).
     const links = r.results.flatMap((x) =>
       x.status === "created" && x.id != null ? [[x.id, depositOf[x.index]!] as [number, number]] : [],

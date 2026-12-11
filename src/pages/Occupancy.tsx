@@ -36,7 +36,7 @@ export default function Occupancy() {
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   // confirmations from the booking calendar live on the To do page
   const todo = useApi<{ occupancy: number }>(`todo?property_id=${propertyId}`);
-  // months whose saved numbers were kept over the calendar's ("Keep mine" on To do)
+  // months whose saved numbers were kept over the calendar's ("Mark as explained" on To do)
   const vsCalendar = useApi<{ months: MonthCompare[] }>(`occupancy/calendar?year=${year}&property_id=${propertyId}`);
   const [openKept, setOpenKept] = useState<string | null>(null);
   const toast = useToast();
