@@ -11,21 +11,40 @@ import { and, desc, eq, gte, isNull, lte, like, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
-import { auditLog, categories, managerAcknowledgements, managerDocuments, transactions } from "../db/schema.ts";
-import { propertyScope, ownPropertyId } from "../portfolio.ts";
+import {
+  auditLog,
+  categories,
+  managerAcknowledgements,
+  managerDocuments,
+  properties,
+  transactions,
+} from "../db/schema.ts";
+import { inPortfolio, propertyScope, ownPropertyId } from "../portfolio.ts";
 import { audit, badRequest, cents, requireWrite, type Actor } from "../context.ts";
 import { notFeeImport } from "./fee-sources.ts";
-import { dismissedPhrases, findInvoiceRepeats } from "./invoice-repeats.ts";
+import { dismissedPhrases } from "./invoice-repeats.ts";
+import {
+  claimDeposits,
+  createdDescription,
+  createdReference,
+  depositWindow,
+  isCoverage,
+  matchMonth,
+  norm,
+  type Claims,
+  type Finding,
+  type IncomeRowView,
+  type InvoiceInput,
+  type LedgerRow,
+  type LineView,
+} from "./manager-match.ts";
+import { checkText, differenceAmount, feeOnShortfall } from "./manager-wording.ts";
 import { createTransaction, possibleDuplicateRows, updateTransaction } from "./ledger.ts";
 import { listCategories, type Category } from "./categories.ts";
 import type { Audits } from "./reversal.ts";
 import { withSpan } from "../telemetry.ts";
 import { ownedId } from "../ownership.ts";
 import {
-  addDays,
-  channelLabel,
-  dayNumber,
-  isAirbnb,
   lastDayOfMonth,
   MONTH,
   MONTHS,
@@ -38,7 +57,6 @@ import {
   reservationSchema,
   totalsOf,
   type Invoice,
-  type InvoiceLine,
   type ParsedStatement,
   type Reservation,
 } from "./manager-parse.ts";
@@ -114,92 +132,19 @@ export const applyInput = baseInput
 
 type PreviewInput = z.infer<typeof previewInput>;
 
-/** "$200.00 less" / "$50.00 more": the deposit against the statement. */
-function differenceAmount(i: IncomeRowView) {
-  const d = cents(i.difference!);
-  return `${usd(Math.abs(d))} ${d < 0 ? "less" : "more"}`;
-}
-
-/** The management fee's share of a shortfall, at the stay's own fee rate: what a fee on the full amount overcharged. */
-function feeOnShortfall(i: IncomeRowView) {
-  const payout = cents(i.payout);
-  const fee = Math.abs(cents(i.management_fee));
-  const d = cents(i.difference!);
-  return d < 0 && fee && payout > 0 ? Math.round((fee * -d) / payout) : 0;
-}
-
-/** The wording before the difference and fee were spelled out. Its hash stays the warning's key, so warnings marked as
- * explained stay explained; the amounts and dates are in it, so a changed payout or deposit still asks again. */
+/** The wording before the difference and fee were spelled out, which "explained" marks made before checks had ids
+ * were keyed by: only `rekeyExplainedChecks` reads it (delete both once every database has been through it). */
 function legacyDifferenceText(i: IncomeRowView) {
   return `The ${shortDate(i.check_in)} stay (#${i.reservation_id}) is ${usd(cents(i.payout))} on the statement but ${usd(cents(i.payout) + cents(i.difference!))} was deposited (${shortDate(i.transaction_date!)}). Ask your manager about the difference (a refund, resolution or adjustment); the management fee may have been charged on the full amount`;
 }
 
-function differenceText(i: IncomeRowView) {
-  const fee = feeOnShortfall(i);
-  const shortfall = cents(i.difference!) < 0;
-  return (
-    `The ${shortDate(i.check_in)} stay (#${i.reservation_id}) is ${usd(cents(i.payout))} on the statement but ${usd(cents(i.payout) + cents(i.difference!))} was deposited (${shortDate(i.transaction_date!)}), ${differenceAmount(i)}. ` +
-    `Ask your manager about the ${usd(Math.abs(cents(i.difference!)))} (a refund, resolution or adjustment)` +
-    (fee
-      ? `; the management fee (${usd(Math.abs(cents(i.management_fee)))}) may have been charged on the full amount, about ${usd(fee)} of it on the missing ${usd(-cents(i.difference!))}`
-      : shortfall
-        ? "; the management fee may have been charged on the full amount"
-        : "")
-  );
-}
-
-interface LedgerRow {
-  id: number;
-  date: string;
-  amountCents: number;
-  categoryId: number;
-  subcategory: string;
-  description: string;
-  reference: string;
-}
-
-type PossibleDuplicates = ReturnType<typeof possibleDuplicateRows>;
-
-export interface IncomeRowView extends Reservation {
-  /** matched: the payout is in the ledger (one deposit, or a VRBO deposit + balance). differs: a deposit around the
-   * stay is close but not equal. missing: nothing found (Airbnb). batched: a VRBO / direct-booking payout not tied to
-   * a deposit; those are paid through Stripe, which can combine several bookings into one transfer. */
-  status: "matched" | "differs" | "missing" | "batched";
-  transaction_id?: number;
-  transaction_date?: string;
-  transactions?: { id: number; date: string; amount: number }[];
-  /** Missing only: entries of the property that look like the one that would be added (same amount, within 3 days),
-   * leaving out the deposits and invoice lines any saved statement or invoice already claims. */
-  possible_duplicates?: PossibleDuplicates;
-  /** Ledger amount minus statement payout, for "differs". */
-  difference?: number;
-  /** The reservation id is already noted on the ledger row(s). */
-  tagged?: boolean;
-  suggested_date?: string;
-}
-
-export interface LineView extends InvoiceLine {
-  /** Stable id for create_lines / overrides: "<invoice number or document>#<line>". */
-  key: string;
-  index: number;
-  invoice: string;
-  document_id: number | null;
-  category: string | null;
-  category_id: number | null;
-  status: "exists" | "missing" | "uncategorized";
-  transaction_id?: number;
-  /** Category of the existing row when it differs from the suggestion. */
-  ledger_category?: string;
-  /** Date the new row will get. */
-  date: string;
-  /** Not in the ledger yet: entries that look like the one that would be added (see `IncomeRowView`). */
-  possible_duplicates?: PossibleDuplicates;
-}
-
 export interface Check {
+  /** What the check is about (manager-match.ts `Finding`). */
+  kind: Finding["kind"];
   level: "ok" | "warn" | "info";
   text: string;
-  /** Warnings only: identifies the check for "mark as explained" (changes if the amounts change). */
+  /** Warnings only: identifies the check for "mark as explained" (changes if the amounts change, never with the
+   * wording). */
   key?: string;
   /** A warning someone marked as explained: shown as a note, no longer counted. */
   explained?: { note: string; at: string };
@@ -207,33 +152,6 @@ export interface Check {
   code?: "income" | "lines";
   /** An invoice item billed again (services/invoice-repeats.ts): its normalized phrase, for "This recurs". */
   phrase?: string;
-}
-
-const norm = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/\(.*?\)/g, "")
-    .replace(/[^a-z0-9 ]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-
-/**
- * Item → category when history has nothing to say. Matches on well-known words only; each rule tries the default
- * categories' names (server/seed.ts) first, then older names a portfolio may still use.
- */
-const CATEGORY_RULES: [RegExp, string[]][] = [
-  [/manage/, ["Management fees", "Management Fee"]],
-  [/clean|hot ?tub|laundry|linen/, ["Cleaning and maintenance", "Cleaning"]],
-  [/minut|noise|software|subscription|monitor/, ["Services", "Miscellaneous"]],
-  [/propane|supplies|restock|consumable|toiletr/, ["Supplies"]],
-  [/plumb|electric/, ["Plumbing and electrical", "Repairs", "Maintenance"]],
-  [/repair|maint|handyman|dump|install|plow/, ["Repairs", "Maintenance"]],
-  [/furnish|mattress|appliance/, ["Furnishings", "Supplies"]],
-  [/commission|insurance waiver/, ["VRBO Fees", "Commissions"]],
-];
-
-interface InvoiceInput extends Invoice {
-  documentId: number | null;
 }
 
 interface Analysis {
@@ -247,11 +165,34 @@ interface Analysis {
   unlisted: { id: number; date: string; amount: number }[];
   lines: LineView[];
   checks: Check[];
-  warnings: string[];
+  /** The checks as matching found them, before wording and "explained" marks. */
+  findings: Finding[];
   incomeCategory: Category | null;
   /** "This recurs" phrases that hid a repeat warning this month. */
   repeatDismissals: { id: number; phrase: string }[];
 }
+
+/** Earlier expense rows with a description (the manager's, when their subcategory is known), to suggest categories. */
+function expenseHistory(db: DB, propertyId: number, subcategory: string) {
+  return db
+    .select({ description: transactions.description, category: categories.name })
+    .from(transactions)
+    .innerJoin(categories, eq(categories.id, transactions.categoryId))
+    .where(
+      and(
+        isNull(transactions.deletedAt),
+        eq(transactions.propertyId, propertyId),
+        eq(categories.kind, "expense"),
+        subcategory ? eq(transactions.subcategory, subcategory) : undefined,
+        sql`${transactions.description} <> ''`,
+      ),
+    )
+    .limit(3000)
+    .all();
+}
+
+/** A warning's "explained" key: from its id, so rewording keeps the marks and a changed amount asks again. */
+const checkKey = (f: Finding) => `c:${createHash("sha1").update(f.id).digest("hex").slice(0, 16)}`;
 
 function defaultManagerSubcategory(db: DB, propertyId: number): string {
   const row = db
@@ -270,10 +211,6 @@ function defaultManagerSubcategory(db: DB, propertyId: number): string {
     .get();
   return row?.sub ?? "";
 }
-
-/** What `applyMonth` writes as the reference / description of an entry it creates from an invoice line. */
-const createdReference = (invoiceNumber: string | undefined) => (invoiceNumber ? `Invoice ${invoiceNumber}` : "");
-const createdDescription = (l: { description?: string; item: string }) => l.description || l.item;
 
 function ledgerRows(db: DB, propertyId: number, kind: "income" | "expense", from: string, to: string): LedgerRow[] {
   return db
@@ -301,31 +238,6 @@ function ledgerRows(db: DB, propertyId: number, kind: "income" | "expense", from
     )
     .orderBy(transactions.date, transactions.id)
     .all();
-}
-
-function suggestCategory(
-  item: string,
-  history: { description: string; category: string }[],
-  byName: Map<string, Category>,
-): Category | null {
-  const n = norm(item);
-  // An earlier row described exactly like this item wins outright.
-  const exact = history.find((h) => norm(h.description) === n);
-  if (exact && byName.get(exact.category.toLowerCase())) return byName.get(exact.category.toLowerCase())!;
-  // Then history: a past row of this manager whose description is (part of) this item, or the reverse.
-  const votes = new Map<string, number>();
-  for (const h of history) {
-    const d = norm(h.description);
-    if (d.length >= 4 && n.length >= 4 && (n.includes(d) || d.includes(n)))
-      votes.set(h.category, (votes.get(h.category) ?? 0) + 1);
-  }
-  const best = [...votes.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
-  if (best && byName.get(best.toLowerCase())) return byName.get(best.toLowerCase())!;
-  for (const [re, names] of CATEGORY_RULES) {
-    if (!re.test(n)) continue;
-    for (const name of names) if (byName.get(name.toLowerCase())) return byName.get(name.toLowerCase())!;
-  }
-  return null;
 }
 
 /** The month a statement covers: the most common check-out month. */
@@ -361,88 +273,6 @@ export function invoiceMonth(invoice: Invoice, statements: { month: string; stat
   return null;
 }
 
-// ---------- payout matching across every known statement ----------
-
-interface Claims {
-  matched: Map<string, LedgerRow[]>;
-  /** Reservations whose tagged rows don't add up to the payout. */
-  taggedDiffers: Map<string, LedgerRow[]>;
-  used: Set<number>;
-  pool: LedgerRow[];
-}
-
-const otherTag = (p: LedgerRow) => /Reservation \S+/.test(p.description);
-// VRBO pays roughly 30% around booking and the rest before check-in, so look back to the booking date.
-// Without a booking date, look back a year: a ~30% part plus an exact balance is a strong enough signal.
-const earliest = (r: Reservation) =>
-  r.booked && r.booked < r.check_in ? addDays(r.booked, -30) : addDays(r.check_in, -365);
-const nearStay = (p: LedgerRow, r: Reservation) =>
-  p.date >= addDays(r.check_in, -3) && p.date <= addDays(r.check_out, 10);
-const byCloseness = (r: Reservation) => {
-  const target = dayNumber(addDays(r.check_in, 2));
-  return (a: LedgerRow, b: LedgerRow) => Math.abs(dayNumber(a.date) - target) - Math.abs(dayNumber(b.date) - target);
-};
-
-/**
- * Exact matches (tagged rows, one exact deposit, a ~30% deposit + balance) for every reservation on every known
- * statement, in check-in order, so a deposit is claimed by the stay it really belongs to whichever month is viewed.
- */
-function claimDeposits(db: DB, propertyId: number, reservations: Reservation[]): Claims {
-  const rs = [...reservations].sort((a, b) => a.check_in.localeCompare(b.check_in));
-  const empty = { matched: new Map(), taggedDiffers: new Map(), used: new Set<number>(), pool: [] };
-  if (!rs.length) return empty;
-  const lo = rs.reduce((m, r) => (earliest(r) < m ? earliest(r) : m), addDays(rs[0]!.check_in, -3));
-  const hi = addDays(
-    rs.reduce((m, r) => (r.check_out > m ? r.check_out : m), rs[0]!.check_out),
-    10,
-  );
-  const pool = ledgerRows(db, propertyId, "income", lo, hi);
-  const used = new Set<number>();
-  const matched = new Map<string, LedgerRow[]>();
-  const taggedDiffers = new Map<string, LedgerRow[]>();
-  const take = (r: Reservation, rows: LedgerRow[]) => {
-    for (const p of rows) used.add(p.id);
-    matched.set(r.reservation_id, rows);
-  };
-  const free = (p: LedgerRow, r: Reservation) =>
-    !used.has(p.id) && (p.description.includes(r.reservation_id) || !otherTag(p));
-  const open = (r: Reservation) => !matched.has(r.reservation_id) && !taggedDiffers.has(r.reservation_id);
-
-  // Pass 1: rows already tagged with this reservation. A tag isn't proof the amount is right, so they must add up.
-  for (const r of rs) {
-    const tagged = pool.filter((p) => !used.has(p.id) && p.description.includes(r.reservation_id));
-    if (!tagged.length) continue;
-    if (tagged.reduce((sum, p) => sum + p.amountCents, 0) === cents(r.payout)) take(r, tagged);
-    else {
-      for (const p of tagged) used.add(p.id);
-      taggedDiffers.set(r.reservation_id, tagged);
-    }
-  }
-  // Pass 2: one deposit of exactly the payout, around the stay.
-  for (const r of rs) {
-    if (!open(r)) continue;
-    const hit = pool
-      .filter((p) => free(p, r) && p.amountCents === cents(r.payout) && nearStay(p, r))
-      .sort(byCloseness(r))[0];
-    if (hit) take(r, [hit]);
-  }
-  // Pass 3 (VRBO-style): a ~30% deposit after booking plus the balance before the stay, adding up exactly.
-  for (const r of rs) {
-    if (!open(r)) continue;
-    const target = cents(r.payout);
-    const window = pool.filter((p) => free(p, r) && p.date >= earliest(r) && p.date <= addDays(r.check_out, 10));
-    let best: [LedgerRow, LedgerRow] | null = null;
-    const gap = (b: LedgerRow) => Math.abs(dayNumber(b.date) - dayNumber(r.check_in));
-    for (const a of window) {
-      if (a.amountCents < target * 0.28 || a.amountCents > target * 0.32) continue;
-      const b = window.find((x) => x !== a && x.date >= a.date && x.amountCents === target - a.amountCents);
-      if (b && (!best || gap(b) < gap(best[1]))) best = [a, b];
-    }
-    if (best) take(r, best);
-  }
-  return { matched, taggedDiffers, used, pool };
-}
-
 /** Everything that doesn't depend on which month is viewed: parsed statements and the cross-month claims. */
 export interface ManagerContext {
   propertyId: number;
@@ -465,7 +295,10 @@ function parseContext(db: DB, propertyId: number, extra?: ParsedStatement): Mana
   }
   // A statement passed in directly wins over a saved copy of the same reservations.
   for (const r of extra?.reservations ?? []) byId.set(r.reservation_id, r);
-  return { propertyId, paperwork, claims: claimDeposits(db, propertyId, [...byId.values()]) };
+  const reservations = [...byId.values()];
+  const window = depositWindow(reservations);
+  const pool = window ? ledgerRows(db, propertyId, "income", window.from, window.to) : [];
+  return { propertyId, paperwork, claims: claimDeposits(reservations, pool) };
 }
 
 function analyze(db: DB, input: PreviewInput, ctx?: ManagerContext): Analysis {
@@ -512,291 +345,33 @@ function analyze(db: DB, input: PreviewInput, ctx?: ManagerContext): Analysis {
   warnings.push(...(statement?.warnings ?? []));
   for (const inv of invoices)
     warnings.push(...(inv.warnings ?? []).map((w) => (invoices.length > 1 ? `Invoice ${inv.number}: ${w}` : w)));
-  const checks: Check[] = [];
-  /** Warning text -> the text its "explained" key is hashed from, when the wording changed after people explained it. */
-  const keyTextOf = new Map<string, string>();
 
-  // Entries this review has spoken for (deposits matched to a stay, ledger rows matched to an invoice line, in any saved
-  // statement): never offered as the possible duplicate of a row it proposes to add.
-  const claimed = new Set<number>(context.claims.used);
-
-  // ---------- income ----------
-  const income: IncomeRowView[] = [];
-  let unlisted: Analysis["unlisted"] = [];
-  const { claims } = context;
-  if (statement) {
-    const rs = [...statement.reservations].sort((a, b) => a.check_in.localeCompare(b.check_in));
-    // Pass 4, for this month only: one deposit around the stay that's close but not equal (an adjustment, refund or
-    // resolution), from what no statement claimed exactly.
-    const used = new Set(claims.used);
-    const differs = new Map<string, LedgerRow[]>(
-      rs
-        .filter((r) => claims.taggedDiffers.has(r.reservation_id))
-        .map((r) => [r.reservation_id, claims.taggedDiffers.get(r.reservation_id)!]),
-    );
-    for (const r of rs) {
-      if (claims.matched.has(r.reservation_id) || differs.has(r.reservation_id)) continue;
-      const target = cents(r.payout);
-      const hit = claims.pool
-        .filter(
-          (p) => !used.has(p.id) && !otherTag(p) && nearStay(p, r) && Math.abs(p.amountCents - target) <= target * 0.25,
-        )
-        .sort(byCloseness(r))[0]; // the deposit right after check-in, as Airbnb pays
-      if (hit) {
-        used.add(hit.id);
-        differs.set(r.reservation_id, [hit]);
-      }
-    }
-    for (const rows of [...claims.matched.values(), ...differs.values()]) for (const h of rows) claimed.add(h.id);
-    // A deposit already noted as another reservation's belongs to that stay.
-    for (const p of claims.pool) if (otherTag(p)) claimed.add(p.id);
-    const view = (rows: LedgerRow[]) => rows.map((h) => ({ id: h.id, date: h.date, amount: h.amountCents / 100 }));
-    for (const r of rs) {
-      const hits = claims.matched.get(r.reservation_id);
-      const close = differs.get(r.reservation_id);
-      if (hits)
-        income.push({
-          ...r,
-          status: "matched",
-          transaction_id: hits[0]!.id,
-          transaction_date: hits[0]!.date,
-          transactions: view(hits),
-          tagged: hits.every((h) => h.description.includes(r.reservation_id)),
-        });
-      else if (close)
-        income.push({
-          ...r,
-          status: "differs",
-          transaction_id: close[0]!.id,
-          transaction_date: close[0]!.date,
-          transactions: view(close),
-          difference: (close.reduce((sum, h) => sum + h.amountCents, 0) - cents(r.payout)) / 100,
-          tagged: close.every((h) => h.description.includes(r.reservation_id)),
-        });
-      else if (isAirbnb(r)) income.push({ ...r, status: "missing", suggested_date: addDays(r.check_in, 2) });
-      // Never offered for creation: the Stripe transfer that paid it is probably recorded already, mixed with others.
-      else income.push({ ...r, status: "batched" });
-    }
-    // Deposits in this month that no statement explains (tagged ones belong to their reservation's statement).
-    unlisted = ledgerRows(db, propertyId, "income", `${month}-01`, lastDayOfMonth(month))
-      .filter((p) => !used.has(p.id) && !otherTag(p))
-      .map((p) => ({ id: p.id, date: p.date, amount: p.amountCents / 100 }));
-
-    const matched = income.filter((i) => i.status === "matched").length;
-    const missing = income.filter((i) => i.status === "missing");
-    checks.push({
-      level: missing.length ? "warn" : "ok",
-      code: "income",
-      text: missing.length
-        ? `${matched} of ${income.length} payouts are in the ledger; ${missing.length} Airbnb payout${missing.length === 1 ? "" : "s"} missing`
-        : `${matched} of ${income.length} payouts tied to deposits; none missing`,
-    });
-    // One warning per stay, so each can be marked as explained on its own.
-    for (const i of income.filter((x) => x.status === "differs")) {
-      const text = differenceText(i);
-      warnings.push(text);
-      keyTextOf.set(text, legacyDifferenceText(i));
-    }
-    const batched = income.filter((i) => i.status === "batched");
-    if (batched.length)
-      checks.push({
-        level: "info",
-        text: `${batched.length === 1 ? "A" : batched.length} ${channelLabel(batched)} payout${batched.length === 1 ? "" : "s"} (${usd(batched.reduce((sum, i) => sum + cents(i.payout), 0))}) couldn't be tied to a deposit. These are paid through Stripe, which often combines several bookings (and deposits for future stays) into one transfer, so nothing is offered to add`,
-      });
-    if (unlisted.length)
-      checks.push({
-        level: "info",
-        text: `${unlisted.length === 1 ? "A deposit" : `${unlisted.length} deposits`} recorded in ${month} (${usd(unlisted.reduce((sum, u) => sum + cents(u.amount), 0))}) ${unlisted.length === 1 ? "isn't" : "aren't"} explained by any saved statement: likely a stay on a statement you haven't added yet, or a Stripe transfer for VRBO / direct bookings`,
-      });
-  }
-
-  // ---------- invoices ----------
-  const lines: LineView[] = [];
-  let repeatDismissals: Analysis["repeatDismissals"] = [];
-  const date = lastDayOfMonth(month);
-  const invoiceTotal = invoices.reduce((sum, inv) => sum + inv.lines.reduce((s, l) => s + cents(l.amount), 0), 0);
-  if (invoices.length) {
-    const history = db
-      .select({ description: transactions.description, category: categories.name })
-      .from(transactions)
-      .innerJoin(categories, eq(categories.id, transactions.categoryId))
-      .where(
-        and(
-          isNull(transactions.deletedAt),
-          eq(transactions.propertyId, propertyId),
-          eq(categories.kind, "expense"),
-          subcategory ? eq(transactions.subcategory, subcategory) : undefined,
-          sql`${transactions.description} <> ''`,
-        ),
-      )
-      .limit(3000)
-      .all();
-    const flat = invoices.flatMap((inv) => inv.lines.map((l, i) => ({ l, i, inv })));
-    const pool = ledgerRows(db, propertyId, "expense", `${month}-01`, date);
-    const used = new Set<number>();
-    const suggested = flat.map((f) => suggestCategory(f.l.item, history, categoryByName));
-    const matchOf = new Map<number, LedgerRow>();
-    // Own passes: an entry this page created from the line (`apply` writes the invoice number as its reference and the
-    // line's text as its description), whatever category it was given afterwards. ownExact (reference and text) runs
-    // for every line first, so two equal-amount lines on one invoice each get their own entry back; ownReference
-    // (reference alone) then catches an entry whose description was edited since.
-    // Strict pass: same amount and category. Loose pass: same amount on this manager's rows (category may differ);
-    // without a manager subcategory there is nothing to tell their rows from any other purchase, so skip it.
-    for (const pass of ["ownExact", "ownReference", "strict", ...(subcategory ? ["loose"] : [])] as const) {
-      flat.forEach((f, n) => {
-        if (matchOf.has(n)) return;
-        const own = createdReference(f.inv.number);
-        if (pass === "ownReference" && !own) return;
-        const hit = pool.find(
-          (p) =>
-            !used.has(p.id) &&
-            p.amountCents === -cents(f.l.amount) &&
-            (pass === "ownExact"
-              ? p.reference === own && p.description === createdDescription(f.l)
-              : pass === "ownReference"
-                ? p.reference === own
-                : pass === "strict"
-                  ? suggested[n] != null && p.categoryId === suggested[n]!.id
-                  : p.subcategory === subcategory),
-        );
-        if (hit) {
-          used.add(hit.id);
-          matchOf.set(n, hit);
-        }
-      });
-    }
-    for (const id of used) claimed.add(id);
-    const catById = new Map(allCats.map((c) => [c.id, c]));
-    flat.forEach((f, n) => {
-      const hit = matchOf.get(n);
-      const cat = suggested[n];
-      const ledgerCat = hit ? catById.get(hit.categoryId)?.name : undefined;
-      lines.push({
-        ...f.l,
-        key: `${f.inv.number || f.inv.documentId || "invoice"}#${f.i}`,
-        index: n,
-        invoice: f.inv.number,
-        document_id: f.inv.documentId,
-        category: cat?.name ?? null,
-        category_id: cat?.id ?? null,
-        status: hit ? "exists" : cat ? "missing" : "uncategorized",
-        transaction_id: hit?.id,
-        ledger_category: hit && ledgerCat && ledgerCat !== cat?.name ? ledgerCat : undefined,
-        date,
-      });
-    });
-
-    const todo = lines.filter((l) => l.status !== "exists");
-    checks.push({
-      level: todo.length ? "warn" : "ok",
-      code: "lines",
-      text: todo.length
-        ? `${lines.length - todo.length} of ${lines.length} invoice lines are in the ledger; ${todo.length} missing (${usd(todo.reduce((s, l) => s + cents(l.amount), 0))})`
-        : `All ${lines.length} invoice lines (${usd(invoiceTotal)}) are in the ledger`,
-    });
-    for (const inv of invoices) {
-      const sum = inv.lines.reduce((s, l) => s + cents(l.amount), 0);
-      const label = invoices.length > 1 ? `Invoice ${inv.number}` : "Invoice";
-      if (inv.total != null && cents(inv.total) === sum)
-        checks.push({ level: "ok", text: `${label} lines add up to its total (${usd(sum)})` });
-      // a mismatch is already a parse warning
-    }
-    if (subcategory) {
-      const ledgerTotal = -pool.filter((p) => p.subcategory === subcategory).reduce((s, p) => s + p.amountCents, 0);
-      const after = ledgerTotal + todo.reduce((s, l) => s + cents(l.amount), 0);
-      checks.push(
-        after === invoiceTotal
-          ? {
-              level: "ok",
-              text: `${subcategory} charges in ${month} ${todo.length ? "will total" : "total"} ${usd(invoiceTotal)}, the invoice amount`,
-            }
-          : {
-              level: "warn",
-              text: `${subcategory} charges in ${month} ${todo.length ? "would total" : "total"} ${usd(after)} but the invoice${invoices.length > 1 ? "s total" : " is"} ${usd(invoiceTotal)}; the ledger has rows for this manager that aren't on the invoice (or the reverse)`,
-            },
-      );
-    }
-    // Items billed again: compared with the property's earlier invoices (never later ones).
-    const dismissed = dismissedPhrases(db, propertyId);
-    const repeats = findInvoiceRepeats({
-      month,
-      current: invoices.map((inv) => ({ ...inv, month })),
-      saved: context.paperwork.invoices.map((s) => ({ ...s.invoice, month: s.month, documentId: s.docId })),
-      dismissed: new Set(dismissed.keys()),
-    });
-    for (const w of repeats.warnings) checks.push({ level: "warn", text: w.text, phrase: w.phrase });
-    repeatDismissals = repeats.suppressed.map((phrase) => ({ id: dismissed.get(phrase)!, phrase }));
-    for (const inv of invoices)
-      if (inv.paid)
-        checks.push({
-          level: "info",
-          text: `Invoice ${inv.number} was paid ${shortDate(inv.paid)} ${inv.paid.slice(0, 4)}; its lines are dated ${shortDate(date)} (end of the service month), like your earlier months`,
-        });
-  }
+  const dismissed = dismissedPhrases(db, propertyId);
+  const m = matchMonth({
+    month,
+    statement,
+    invoices,
+    claims: context.claims,
+    monthIncome: statement ? ledgerRows(db, propertyId, "income", `${month}-01`, lastDayOfMonth(month)) : [],
+    monthExpenses: invoices.length ? ledgerRows(db, propertyId, "expense", `${month}-01`, lastDayOfMonth(month)) : [],
+    history: invoices.length ? expenseHistory(db, propertyId, subcategory) : [],
+    categories: allCats,
+    subcategory,
+    savedInvoices: context.paperwork.invoices.map((s) => ({ ...s.invoice, month: s.month, documentId: s.docId })),
+    dismissed: new Set(dismissed.keys()),
+    fileWarnings: warnings,
+    saved: !direct,
+  });
 
   // What would be added might already be there under another name: same amount, within 3 days of the date it gets.
   const lookalikes = (date: string, amountCents: number) => {
-    const found = possibleDuplicateRows(db, { propertyId, date, amountCents, excludeIds: [...claimed] }, 3);
+    const found = possibleDuplicateRows(db, { propertyId, date, amountCents, excludeIds: [...m.claimed] }, 3);
     return found.total ? found : undefined;
   };
-  for (const i of income)
+  for (const i of m.income)
     if (i.status === "missing") i.possible_duplicates = lookalikes(i.suggested_date!, cents(i.payout));
-  for (const l of lines) if (l.status !== "exists") l.possible_duplicates = lookalikes(l.date, -cents(l.amount));
+  for (const l of m.lines) if (l.status !== "exists") l.possible_duplicates = lookalikes(l.date, -cents(l.amount));
 
-  // ---------- statement vs invoice ----------
-  if (statement && invoices.length) {
-    const allLines = invoices.flatMap((inv) => inv.lines);
-    const sumOf = (re: RegExp) =>
-      allLines.filter((l) => re.test(norm(l.item))).reduce((s, l) => s + cents(l.amount), 0);
-    const mgmtInv = sumOf(/^manage/);
-    const mgmtCsv = cents(statement.totals.management_fee);
-    if (mgmtInv && mgmtCsv)
-      checks.push(
-        mgmtInv === mgmtCsv
-          ? { level: "ok", text: `Management fee matches: ${usd(mgmtInv)} on both` }
-          : { level: "warn", text: `Management fee differs: invoice ${usd(mgmtInv)} vs statement ${usd(mgmtCsv)}` },
-      );
-    // "Cleaning" / "September Cleaning" are the per-stay cleanings; a deep clean is an extra.
-    const cleanInv = allLines
-      .filter((l) => /\bcleaning\b/.test(norm(l.item)) && !/deep/.test(norm(l.item)))
-      .reduce((sum, l) => sum + cents(l.amount), 0);
-    const cleanCsv = cents(statement.totals.cleaning_fee);
-    const stays = statement.reservations.length;
-    if (cleanInv && cleanCsv)
-      checks.push({
-        level: cleanInv === cleanCsv ? "ok" : "info",
-        text:
-          cleanInv === cleanCsv
-            ? `Cleaning matches: ${usd(cleanInv)} on both`
-            : `Cleaning: you were billed ${usd(cleanInv)}; guests paid ${usd(cleanCsv)} in cleaning fees across ${stays} stay${stays === 1 ? "" : "s"}`,
-      });
-    // VRBO / direct bookings: the manager bills the damage waiver and the VRBO commission back on the invoice.
-    for (const [label, re, key] of [
-      ["Insurance waiver", /insurance waiver/, "insurance_waiver"],
-      ["VRBO commission", /commission/, "commission"],
-    ] as const) {
-      const inv = sumOf(re);
-      const csv = cents(statement.totals[key]);
-      if (!inv && !csv) continue;
-      checks.push(
-        inv === csv
-          ? { level: "ok", text: `${label} matches: ${usd(inv)} on both` }
-          : {
-              level: "warn",
-              text: `${label} differs: invoice ${usd(inv)} vs statement ${usd(csv)}${inv ? "" : " (not billed on this invoice; it may come on a later one)"}`,
-            },
-      );
-    }
-  }
-  if (statement && statement.totals.taxes)
-    checks.push({
-      level: "info",
-      text: `Payouts include ${usd(cents(statement.totals.taxes))} of lodging tax collected from guests on VRBO / direct bookings`,
-    });
-  if (!direct && !statement) warnings.push(`No owner statement saved for ${month} yet`);
-  if (!direct && !invoices.length) warnings.push(`No invoice saved for ${month} yet`);
-  for (const w of warnings) checks.push({ level: "warn", text: w });
-  // Warnings can be marked as explained; their key follows the text, so a changed amount asks again.
   const acks = new Map(
     db
       .select()
@@ -805,33 +380,36 @@ function analyze(db: DB, input: PreviewInput, ctx?: ManagerContext): Analysis {
       .all()
       .map((a) => [a.checkKey, a]),
   );
-  for (const c of checks) {
-    if (c.level !== "warn" || c.code) continue;
-    c.key = `w:${createHash("sha1")
-      .update(keyTextOf.get(c.text) ?? c.text)
-      .digest("hex")
-      .slice(0, 12)}`;
-    const ack = acks.get(c.key);
-    if (ack) {
-      c.level = "info";
-      c.explained = { note: ack.note, at: ack.createdAt };
+  const checks = m.findings.map((f): Check => {
+    const c: Check = { kind: f.kind, level: f.level, text: checkText(f) };
+    if (f.kind === "payouts") c.code = "income";
+    else if (f.kind === "lines") c.code = "lines";
+    else if (f.level === "warn") {
+      c.key = checkKey(f);
+      const ack = acks.get(c.key);
+      if (ack) {
+        c.level = "info";
+        c.explained = { note: ack.note, at: ack.createdAt };
+      }
     }
-  }
+    if (f.kind === "repeat") c.phrase = f.phrase;
+    return c;
+  });
 
   return {
+    findings: m.findings,
     propertyId,
     month,
     subcategory,
     statement,
     invoices,
     documents,
-    income,
-    unlisted,
-    lines,
+    income: m.income,
+    unlisted: m.unlisted,
+    lines: m.lines,
     checks,
-    warnings,
     incomeCategory,
-    repeatDismissals,
+    repeatDismissals: m.suppressed.map((phrase) => ({ id: dismissed.get(phrase)!, phrase })),
   };
 }
 
@@ -1167,6 +745,66 @@ export function managerAttention(db: DB, opts: { propertyId?: number } = {}) {
     }
   }
   return out;
+}
+
+/**
+ * "Explained" marks made before checks had ids are keyed by a hash of the warning's wording at the time (`w:…`).
+ * Runs at startup (db.ts, also for a restored backup): reviews each month that has such marks once and moves every
+ * mark whose warning still shows to that check's id key. A mark whose warning no longer shows matched nothing before
+ * either and is left as it is. Delete this, and `legacyDifferenceText`, once every database has been through it.
+ */
+export function rekeyExplainedChecks(db: DB): number {
+  const legacy = db
+    .select({
+      id: managerAcknowledgements.id,
+      propertyId: managerAcknowledgements.propertyId,
+      month: managerAcknowledgements.month,
+      key: managerAcknowledgements.checkKey,
+      portfolioId: properties.portfolioId,
+    })
+    .from(managerAcknowledgements)
+    .innerJoin(properties, eq(properties.id, managerAcknowledgements.propertyId)) // unscoped: every portfolio, at startup
+    .where(like(managerAcknowledgements.checkKey, "w:%"))
+    .all();
+  if (!legacy.length) return 0;
+  const oldKey = (f: Finding) =>
+    `w:${createHash("sha1")
+      .update(f.kind === "payout_differs" ? legacyDifferenceText(f.stay) : checkText(f))
+      .digest("hex")
+      .slice(0, 12)}`;
+  const groups = new Map<string, typeof legacy>();
+  for (const r of legacy)
+    groups.set(`${r.propertyId}|${r.month}`, [...(groups.get(`${r.propertyId}|${r.month}`) ?? []), r]);
+  const contexts = new Map<number, ManagerContext>();
+  let moved = 0;
+  for (const rows of groups.values()) {
+    const { propertyId, month, portfolioId } = rows[0]!;
+    inPortfolio(portfolioId, () => {
+      let a: Analysis;
+      try {
+        if (!contexts.has(propertyId)) contexts.set(propertyId, managerContext(db, propertyId));
+        a = analyze(db, previewInput.parse({ property_id: propertyId, month }), contexts.get(propertyId));
+      } catch {
+        return; // no saved paperwork for the month any more: its marks match nothing
+      }
+      const newKeyOf = new Map(
+        a.findings.filter((f) => f.level === "warn" && !isCoverage(f)).map((f) => [oldKey(f), checkKey(f)]),
+      );
+      const taken = new Set(a.checks.filter((c) => c.explained).map((c) => c.key));
+      tx(db, () => {
+        for (const r of rows) {
+          const key = newKeyOf.get(r.key);
+          if (!key) continue;
+          const row = eq(managerAcknowledgements.id, r.id); // unscoped: a row found above, every portfolio
+          if (taken.has(key)) db.delete(managerAcknowledgements).where(row).run();
+          else db.update(managerAcknowledgements).set({ checkKey: key }).where(row).run();
+          taken.add(key);
+          moved++;
+        }
+      });
+    });
+  }
+  return moved;
 }
 
 /** Applying a statement and explaining its warnings aren't undone from the history. */

@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vite-plus/test";
+import { claimDeposits, matchMonth, type LedgerRow, type MonthInput } from "./services/manager-match.ts";
+import { checkText } from "./services/manager-wording.ts";
+import { totalsOf, type Reservation } from "./services/manager-parse.ts";
+
+// No database: the paperwork and candidate entries are built here. All names, ids and amounts are invented.
+const stay = (id: string, channel: string, check_in: string, check_out: string, payout: number): Reservation => ({
+  reservation_id: id,
+  guest: "Guest",
+  channel,
+  check_in,
+  check_out,
+  booked: null,
+  nights: 3,
+  payout,
+  cleaning_fee: 100,
+  management_fee: 30,
+  channel_fee: 0,
+  insurance_waiver: 0,
+  commission: 0,
+  taxes: 0,
+  processing_fee: 0,
+  cancelled: false,
+});
+let nextId = 1;
+const entry = (date: string, amount: number, more: Partial<LedgerRow> = {}): LedgerRow => ({
+  id: nextId++,
+  date,
+  amountCents: Math.round(amount * 100),
+  categoryId: 1,
+  subcategory: "",
+  description: "",
+  reference: "",
+  ...more,
+});
+const MGMT = { id: 7, name: "Management fees", kind: "expense" } as MonthInput["categories"][number];
+
+function month(reservations: Reservation[], pool: LedgerRow[], more: Partial<MonthInput> = {}): MonthInput {
+  return {
+    month: "2026-10",
+    statement: reservations.length ? { reservations, totals: totalsOf(reservations), warnings: [] } : null,
+    invoices: [],
+    claims: claimDeposits(reservations, pool),
+    monthIncome: pool.filter((p) => p.date.startsWith("2026-10")),
+    monthExpenses: [],
+    history: [],
+    categories: [MGMT],
+    subcategory: "",
+    savedInvoices: [],
+    dismissed: new Set(),
+    fileWarnings: [],
+    saved: false,
+    ...more,
+  };
+}
+
+describe("claiming deposits", () => {
+  it("takes an exact deposit near the stay, then a ~30% deposit plus the balance", () => {
+    const exact = entry("2026-10-04", 1000.5);
+    const part = entry("2026-06-03", 120);
+    const rest = entry("2026-10-20", 280);
+    const c = claimDeposits(
+      [
+        stay("R1", "airbnbOfficial", "2026-10-02", "2026-10-05", 1000.5),
+        stay("V1", "vrbo", "2026-10-22", "2026-10-25", 400),
+      ],
+      [exact, part, rest],
+    );
+    expect(c.matched.get("R1")).toEqual([exact]);
+    expect(c.matched.get("V1")).toEqual([part, rest]);
+  });
+
+  it("holds tagged rows that don't add up apart, instead of matching them", () => {
+    const tagged = entry("2026-10-04", 900, { description: "Reservation R1" });
+    const c = claimDeposits([stay("R1", "airbnbOfficial", "2026-10-02", "2026-10-05", 1000)], [tagged]);
+    expect(c.matched.has("R1")).toBe(false);
+    expect(c.taggedDiffers.get("R1")).toEqual([tagged]);
+  });
+});
+
+describe("matching a month", () => {
+  it("names a payout that differs by the stay and the amounts, never by its wording", () => {
+    const m = matchMonth(
+      month([stay("R1", "airbnbOfficial", "2026-10-02", "2026-10-05", 1000.5)], [entry("2026-10-04", 800.5)]),
+    );
+    const differs = m.findings.find((f) => f.kind === "payout_differs")!;
+    expect(differs).toMatchObject({ level: "warn", id: "payout_differs:R1:100050:-20000:2026-10-04" });
+    expect(checkText(differs)).toContain("$200.00 less");
+    expect(m.findings.find((f) => f.kind === "payouts")).toMatchObject({ level: "ok", matched: 0, total: 1 });
+  });
+
+  it("says what isn't saved yet only when reviewing saved paperwork, after every other check", () => {
+    const fromSaved = matchMonth(
+      month([], [], { saved: true, fileWarnings: ["The saved statement couldn't be read: x"] }),
+    );
+    expect(fromSaved.findings.map((f) => [f.kind, f.id])).toEqual([
+      ["file", "file:The saved statement couldn't be read: x"],
+      ["no_statement", "no_statement"],
+      ["no_invoice", "no_invoice"],
+    ]);
+    expect(matchMonth(month([], [])).findings).toEqual([]);
+  });
+
+  it("matches invoice lines to entries and compares fees billed with the statement", () => {
+    const fee = entry("2026-10-31", -30, { categoryId: MGMT.id });
+    const m = matchMonth(
+      month([stay("R1", "airbnbOfficial", "2026-10-02", "2026-10-05", 1000)], [], {
+        invoices: [
+          {
+            number: "77",
+            issued: "2026-11-06",
+            paid: null,
+            total: 130,
+            documentId: null,
+            lines: [
+              { item: "Management", description: "", quantity: 1, amount: 30 },
+              { item: "Cleaning", description: "", quantity: 1, amount: 100 },
+            ],
+          },
+        ],
+        monthExpenses: [fee],
+      }),
+    );
+    expect(m.lines.map((l) => [l.item, l.status, l.transaction_id])).toEqual([
+      ["Management", "exists", fee.id],
+      ["Cleaning", "uncategorized", undefined],
+    ]);
+    expect(m.claimed.has(fee.id)).toBe(true);
+    expect(m.findings.filter((f) => f.kind === "fee").map((f) => [f.id, f.level])).toEqual([
+      ["fee:management_fee:3000:3000", "ok"],
+      ["fee:cleaning_fee:10000:10000", "ok"],
+    ]);
+    expect(m.findings.find((f) => f.kind === "lines")).toMatchObject({
+      level: "warn",
+      missing: 1,
+      missingCents: 10000,
+    });
+  });
+});

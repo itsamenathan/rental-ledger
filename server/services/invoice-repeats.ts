@@ -171,6 +171,9 @@ export interface RepeatInvoice {
 
 export interface RepeatWarning {
   text: string;
+  /** What the warning is about, without its wording: the invoice, the phrase (and price) and where it was billed
+   * before. "Explained" marks follow it. */
+  id: string;
   /** Normalized phrase; "This recurs" remembers it. */
   phrase: string;
 }
@@ -219,10 +222,11 @@ export function findInvoiceRepeats(opts: {
 
   const warnings: RepeatWarning[] = [];
   const suppressed = new Set<string>();
-  const emit = (phrase: string, text: string) => {
+  const emit = (phrase: string, id: string, text: string) => {
     if (opts.dismissed.has(phrase)) suppressed.add(phrase);
-    else if (!warnings.some((w) => w.text === text)) warnings.push({ text, phrase });
+    else if (!warnings.some((w) => w.id === id)) warnings.push({ text, phrase, id });
   };
+  const ids = (invs: RepeatInvoice[]) => invs.map((b) => `${b.month}#${b.number}`).join(",");
   /** "the August invoice (#1980)", "the July (#1950) and August (#1980) invoices" */
   const where = (invs: RepeatInvoice[]) => {
     const num = (b: RepeatInvoice) => (b.number ? ` (#${b.number})` : "");
@@ -233,6 +237,7 @@ export function findInvoiceRepeats(opts: {
 
   for (const a of current) {
     const prefix = current.length > 1 && a.number ? `Invoice ${a.number}: ` : "";
+    const self = a.number || String(a.documentId ?? "");
     const earlier = pool.slice(
       0,
       pool.findIndex((x) => x === a),
@@ -253,6 +258,7 @@ export function findInvoiceRepeats(opts: {
         hinted.add(n);
         emit(
           i.phrase,
+          `${self}:scheduled:${i.phrase}:${i.amount}:${h.text}:${ids(hit)}`,
           `${prefix}"${i.item}" (${usd(i.amount)}) says "${h.text}"; ${where(hit)} already billed "${billed.item}" (${usd(billed.amount)})`,
         );
       }
@@ -266,7 +272,8 @@ export function findInvoiceRepeats(opts: {
       const hits = earlier.filter((b) =>
         parsed.get(b)!.entries.some((f) => f.phrase === e.phrase && f.price === e.price),
       );
-      if (hits.length) emit(e.phrase, `${prefix}${e.label} was also billed on ${where(hits)}`);
+      if (hits.length)
+        emit(e.phrase, `${self}:again:${key}:${ids(hits)}`, `${prefix}${e.label} was also billed on ${where(hits)}`);
     }
   }
   return { warnings, suppressed: [...suppressed] };

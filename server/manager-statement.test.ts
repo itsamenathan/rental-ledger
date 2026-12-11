@@ -9,7 +9,7 @@ process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "rental-test-"));
 const { openDb } = await import("./db.ts");
 const { seedDefaults } = await import("./seed.ts");
 const { TEST_CATEGORIES } = await import("./test-categories.ts");
-const { users } = await import("./db/schema.ts");
+const { managerAcknowledgements, users } = await import("./db/schema.ts");
 const ledger = await import("./services/ledger.ts");
 const ms = await import("./services/manager-statement.ts");
 const parse = await import("./services/manager-parse.ts");
@@ -312,7 +312,7 @@ describe("reconcile + apply", () => {
     const invoice = "Management 1 $30.00 $30.00\nVrbo Commission Reimbursement 1 $40.00 $40.00\nTotal: $70.00";
     const p = ms.previewManagerMonth(db, { property_id: HOME, statement_csv: statement, invoice_text: invoice });
     expect(p.income[0]).toMatchObject({ status: "matched", transactions: [{ id: deposit.id }, { id: balance.id }] });
-    expect(p.checks).toContainEqual({ level: "ok", text: "VRBO commission matches: $40.00 on both" });
+    expect(p.checks).toContainEqual({ kind: "fee", level: "ok", text: "VRBO commission matches: $40.00 on both" });
     expect(p.unlisted_income.map((u) => u.amount)).toEqual([250]);
 
     const res = ms.applyManagerMonth(db, actor, { property_id: HOME, statement_csv: statement, invoice_text: invoice });
@@ -342,15 +342,45 @@ describe("reconcile + apply", () => {
     expect(warns[0]).toContain(
       "the management fee ($30.00) may have been charged on the full amount, about $6.00 of it on the missing $200.00",
     );
-    // Keyed by the earlier wording, so differences already marked as explained stay explained.
-    const legacy =
-      "The Oct 2 stay (#R1) is $1,000.50 on the statement but $800.50 was deposited (Oct 4). Ask your manager about the difference (a refund, resolution or adjustment); the management fee may have been charged on the full amount";
-    expect(p.checks.find((c) => c.text === warns[0])?.key).toBe(
-      `w:${createHash("sha1").update(legacy).digest("hex").slice(0, 12)}`,
-    );
+    expect(p.checks.find((c) => c.text === warns[0])).toMatchObject({
+      kind: "payout_differs",
+      key: expect.stringMatching(/^c:/),
+    });
     expect(
       p.checks.find((c) => c.level === "info" && c.text.startsWith("A VRBO payout ($400.00) couldn't be tied")),
     ).toBeTruthy();
+  });
+
+  it("moves a mark made under the old wording-hash key to the check's id key", async () => {
+    const { db, actor } = setup();
+    ledger.createTransaction(db, null, { date: "2026-10-04", amount: 800.5, category: "Rental Income" });
+    const statement = csv(row("A", "airbnbOfficial", "2026-10-02", "2026-10-05", "$1,000.50", "R1"));
+    await docs.saveDocuments(
+      db,
+      actor,
+      [{ filename: "oct.csv", contentType: "text/csv", data: new TextEncoder().encode(statement) }],
+      { property_id: HOME, month: "2026-10" },
+    );
+    const hash = (t: string) => `w:${createHash("sha1").update(t).digest("hex").slice(0, 12)}`;
+    const mark = (key: string, note: string) =>
+      db.insert(managerAcknowledgements).values({ propertyId: HOME, month: "2026-10", checkKey: key, note }).run();
+    // The difference was keyed by its wording before the amounts were spelled out; the others by today's wording.
+    mark(
+      hash(
+        "The Oct 2 stay (#R1) is $1,000.50 on the statement but $800.50 was deposited (Oct 4). Ask your manager about the difference (a refund, resolution or adjustment); the management fee may have been charged on the full amount",
+      ),
+      "partial refund",
+    );
+    mark(hash("No invoice saved for 2026-10 yet"), "none this month");
+    mark(hash("a warning that no longer shows"), "stale");
+    expect(ms.rekeyExplainedChecks(db)).toBe(2);
+    expect(ms.rekeyExplainedChecks(db)).toBe(0);
+    const p = ms.previewManagerMonth(db, { property_id: HOME, month: "2026-10" });
+    expect(p.checks.filter((c) => c.explained).map((c) => [c.kind, c.explained!.note, c.key!.slice(0, 2)])).toEqual([
+      ["payout_differs", "partial refund", "c:"],
+      ["no_invoice", "none this month", "c:"],
+    ]);
+    expect(p.summary.to_check).toBe(0);
   });
 
   it("keeps a different-amount payout flagged after apply, even if someone tagged it", () => {
