@@ -28,7 +28,7 @@
   to `apply` (`create_income` or `create_lines`), grayed out at 0 ticked and absent once the list is all recorded. A
   card at the bottom, "Link manager paperwork to N transactions", shows only when `summary.to_link` > 0: the recorded
   transactions that lack their saved document (an invoice on each of its lines' transactions, the statement on the
-  anchor), counted by `transactionsToLink` with the same checksum test `attachStored` uses, from the same
+  anchor), counted by `missingPaperwork` (which also names the documents, `unlinked_documents`) with the same checksum test `attachStored` uses, from the same
   `paperworkTargets` that apply attaches. Never write the pairs twice. After an Add the review reloads, and
   `src/review-ticks.ts` keeps what you unticked and the categories you picked in the other list.
 - Manager warnings can be "marked as explained" (`manager_acknowledgements`, keyed by a hash of the check's `id`).

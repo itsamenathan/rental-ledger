@@ -490,7 +490,7 @@ export function generate(today: Date) {
     ),
   }));
 
-  // Last month's owner statement lists a stay whose deposit isn't in the ledger, beside the invoice's lines to add: the
+  // Last month's owner statement lists a stay whose deposit isn't recorded, beside the invoice's lines to add: the
   // Manager month page then has a button under each of its two lists.
   const [lmy, lmm] = months.at(-2)!;
   const lastMonth = ymOf(lmy, lmm);

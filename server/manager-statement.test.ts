@@ -543,11 +543,15 @@ describe("saved paperwork linked to its transactions", () => {
       create_lines: p.lines.map((l) => l.key),
     });
     expect(ms.previewManagerMonth(db, month).summary).toMatchObject({ to_add: 0, to_link: 6 });
+    // both saved files are missing from the transactions they belong on
+    const unlinked = ms.previewManagerMonth(db, month).unlinked_documents;
+    expect(unlinked.map((d) => d.kind).sort()).toEqual(["invoice", "statement"]);
 
     // linking them (the statement goes onto the management fee's, already counted) leaves nothing to link
     const linked = docs.applySavedMonth(db, actor, { ...month, attach: true });
     expect(linked.attachments).toBe(7); // 6 invoice copies + the statement
     expect(ms.previewManagerMonth(db, month).summary).toMatchObject({ to_add: 0, to_link: 0 });
+    expect(ms.previewManagerMonth(db, month).unlinked_documents).toEqual([]);
   });
 
   it("adds only the section that was ticked: payouts leave the invoice lines missing and the reverse", async () => {

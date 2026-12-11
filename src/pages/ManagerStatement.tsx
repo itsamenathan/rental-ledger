@@ -24,7 +24,7 @@ type MonthRow = ReturnType<typeof managerYear>["months"][number];
 type Review = ReturnType<typeof previewManagerMonth>;
 type Applied = ReturnType<typeof applySavedMonth>;
 /** What a button adds: the payouts, the invoice lines, or only links the saved files to transactions already there. */
-type Scope = "income" | "lines" | "link";
+type AddKind = "income" | "lines" | "link";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const CHANNEL_NAMES = { airbnb: "Airbnb", vrbo: "VRBO", direct: "Booked direct", other: null };
@@ -39,7 +39,7 @@ const listOf = (items: string[]) =>
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** What an apply did, in the parts that happened: "Added 2 transactions and linked the manager paperwork". */
-function doneText(done: Applied, attach: boolean) {
+function doneText(done: Applied) {
   const added = done.created_income.length + done.created_expenses.length;
   const text = listOf(
     [
@@ -48,7 +48,7 @@ function doneText(done: Applied, attach: boolean) {
       done.flagged.length
         ? `flagged ${plural(done.flagged.length, "deposit")} that ${done.flagged.length === 1 ? "differs" : "differ"} from the statement`
         : "",
-      attach && done.attachments ? "linked the manager paperwork" : "",
+      done.attachments ? "linked the manager paperwork" : "",
     ].filter(Boolean),
   );
   return capitalize(text);
@@ -272,7 +272,7 @@ function MonthView({ month }: { month: string }) {
   const [lineCat, setLineCat] = useState<Record<string, number>>({});
   const [tagIncome, setTagIncome] = useState(true);
   const [attach, setAttach] = useState(true);
-  const [busy, setBusy] = useState<Scope | null>(null);
+  const [busy, setBusy] = useState<AddKind | null>(null);
   const [done, setDone] = useState<Applied | null>(null);
   const [moving, setMoving] = useState<Record<number, string>>({});
   const [openTx, setOpenTx] = useState<number | null>(null);
@@ -345,13 +345,13 @@ function MonthView({ month }: { month: string }) {
     return n;
   };
 
-  const apply = async (scope: Scope) => {
+  const apply = async (kind: AddKind) => {
     if (!p) return;
-    const lineKeys = scope === "lines" ? [...lineSel] : [];
+    const lineKeys = kind === "lines" ? [...lineSel] : [];
     const needCat = p.lines.filter((l) => lineKeys.includes(l.key) && !l.category_id && !lineCat[l.key]);
     if (needCat.length)
       return toast({ text: `Pick a category for "${needCat[0]!.item}" (or untick it)`, kind: "error" });
-    setBusy(scope);
+    setBusy(kind);
     try {
       const overrides: Record<string, { category: number }> = {};
       for (const k of lineKeys) if (lineCat[k]) overrides[k] = { category: lineCat[k]! };
@@ -361,8 +361,8 @@ function MonthView({ month }: { month: string }) {
           property_id: property.id,
           subcategory: p.subcategory,
           tag_income: tagIncome,
-          attach: scope === "link" || attach,
-          create_income: scope === "income" ? [...incomeSel] : [],
+          attach: kind === "link" || attach,
+          create_income: kind === "income" ? [...incomeSel] : [],
           create_lines: lineKeys,
           overrides,
         },
@@ -371,7 +371,7 @@ function MonthView({ month }: { month: string }) {
       const added = res.created_expenses.length + res.created_income.length;
       toast({
         text:
-          scope === "link"
+          kind === "link"
             ? `Linked manager paperwork to ${plural(p.summary.to_link, "transaction")}`
             : `Added ${plural(added, "transaction")}`,
         kind: "ok",
@@ -420,6 +420,7 @@ function MonthView({ month }: { month: string }) {
   const linesDone = lines.filter((l) => l.status === "exists");
   const missingCount = p?.summary.to_add ?? 0;
   const toLink = p?.summary.to_link ?? 0;
+  const unlinked = p?.unlinked_documents ?? [];
   const toLook = (p?.checks ?? []).filter(needsLook);
   const explained = (p?.checks ?? []).filter((c) => c.explained);
   const recurring = p?.repeat_dismissals ?? [];
@@ -507,7 +508,7 @@ function MonthView({ month }: { month: string }) {
 
           {done && (
             <div className="alert ok">
-              <p>{doneText(done, attach)}.</p>
+              <p>{doneText(done)}.</p>
             </div>
           )}
 
@@ -780,9 +781,9 @@ function MonthView({ month }: { month: string }) {
             <section className="card ms-link-card">
               <span>
                 {capitalize(
-                  listOf(documents.map((d) => (d.kind === "statement" ? "the owner statement" : docLabel(d)))),
+                  listOf(unlinked.map((d) => (d.kind === "statement" ? "the owner statement" : docLabel(d)))),
                 )}{" "}
-                {documents.length === 1 ? "isn't" : "aren't"} linked to {plural(toLink, "transaction")} yet.
+                {unlinked.length === 1 ? "isn't" : "aren't"} linked to {plural(toLink, "transaction")} yet.
               </span>
               <button className="btn small primary" disabled={busy !== null} onClick={() => void apply("link")}>
                 {busy === "link" ? "Linking…" : `Link manager paperwork to ${plural(toLink, "transaction")}`}

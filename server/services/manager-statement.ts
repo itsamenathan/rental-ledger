@@ -423,9 +423,12 @@ export function paperworkTargets(
   return targets;
 }
 
-/** How many transactions lack a saved document that belongs on them. The same file is the same checksum, as when attaching. */
-function transactionsToLink(db: DB, targets: [number, number][]): number {
-  if (!targets.length) return 0;
+/**
+ * Which saved documents are missing from a transaction they belong on, and how many transactions that is. "Missing" is
+ * the rule `attachStored` uses to skip a file: the same checksum already on the same transaction.
+ */
+function missingPaperwork(db: DB, targets: [number, number][]) {
+  if (!targets.length) return { transactions: 0, documents: [] as number[] };
   const checksum = new Map(
     db
       .select({ id: managerDocuments.id, sha: managerDocuments.sha256 })
@@ -434,6 +437,7 @@ function transactionsToLink(db: DB, targets: [number, number][]): number {
       .all()
       .map((d) => [d.id, d.sha]),
   );
+  // The transaction ids come from this review of the property's own month, so they are already in the portfolio.
   const attached = new Set(
     db
       .select({ tx: attachments.transactionId, sha: attachments.sha256 })
@@ -442,17 +446,15 @@ function transactionsToLink(db: DB, targets: [number, number][]): number {
       .all()
       .map((r) => `${r.tx}:${r.sha}`),
   );
-  const lacking = new Set<number>();
-  for (const [doc, transaction] of targets)
-    if (!attached.has(`${transaction}:${checksum.get(doc)}`)) lacking.add(transaction);
-  return lacking.size;
+  const lacking = targets.filter(([doc, transaction]) => !attached.has(`${transaction}:${checksum.get(doc)}`));
+  return { transactions: new Set(lacking.map(([, t]) => t)).size, documents: [...new Set(lacking.map(([d]) => d))] };
 }
 
 function view(db: DB, a: Analysis) {
   const toCheck = a.checks.filter(needsLook).length;
   const recorded = a.lines.filter((l) => l.status === "exists" && l.transaction_id != null);
   const toLink = a.saved
-    ? transactionsToLink(
+    ? missingPaperwork(
         db,
         paperworkTargets(
           a.documents,
@@ -460,7 +462,7 @@ function view(db: DB, a: Analysis) {
           statementAnchor(a.lines, new Map(recorded.map((l) => [l.key, l.transaction_id!]))),
         ),
       )
-    : 0;
+    : { transactions: 0, documents: [] };
   const toAdd =
     a.income.filter((i) => i.status === "missing").length + a.lines.filter((l) => l.status !== "exists").length;
   return {
@@ -493,6 +495,8 @@ function view(db: DB, a: Analysis) {
     unlisted_income: a.unlisted,
     lines: a.lines,
     checks: a.checks,
+    /** The saved documents that aren't yet on a transaction they belong on (`summary.to_link` counts the transactions). */
+    unlinked_documents: a.documents.filter((d) => toLink.documents.includes(d.id)),
     /** "Repeat charge" phrases that kept a repeat from being flagged this month (DELETE to flag it again). */
     repeat_dismissals: a.repeatDismissals,
     categories: listCategories(db, false)
@@ -503,7 +507,7 @@ function view(db: DB, a: Analysis) {
       lines_missing: a.lines.filter((l) => l.status !== "exists").length,
       to_add: toAdd,
       /** Recorded transactions that don't have the saved invoice or statement attached yet. */
-      to_link: toLink,
+      to_link: toLink.transactions,
       to_check: toCheck,
     },
   };
@@ -641,7 +645,7 @@ export function applyManagerMonth(db: DB, actor: Actor, raw: unknown) {
     for (const id of input.create_income) {
       const r = a.income.find((i) => i.reservation_id === id);
       if (!r || r.status !== "missing") {
-        result.skipped.push(`Reservation ${id}: not missing from the ledger`);
+        result.skipped.push(`Reservation ${id}: already recorded`);
         continue;
       }
       if (!a.incomeCategory) throw badRequest("No income category exists to record the deposit under");
@@ -670,7 +674,7 @@ export function applyManagerMonth(db: DB, actor: Actor, raw: unknown) {
     for (const k of new Set(input.create_lines)) {
       const l = find(k);
       if (!l || l.status === "exists") {
-        result.skipped.push(`Invoice line ${k}: ${l ? "already in the ledger" : "doesn't exist"}`);
+        result.skipped.push(`Invoice line ${k}: ${l ? "already recorded" : "doesn't exist"}`);
         continue;
       }
       const o = input.overrides[l.key] ?? input.overrides[String(l.index)];

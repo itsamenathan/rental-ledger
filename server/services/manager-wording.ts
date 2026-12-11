@@ -69,7 +69,7 @@ export function checkText(f: Finding): string {
     case "manager_total":
       return f.level === "ok"
         ? `${f.subcategory} charges in ${f.month} ${f.pending ? "will total" : "total"} ${usd(f.invoiceCents)}, the invoice amount`
-        : `${f.subcategory} charges in ${f.month} ${f.pending ? "would total" : "total"} ${usd(f.cents)} but the invoice${f.invoices > 1 ? "s total" : " is"} ${usd(f.invoiceCents)}; the ledger has rows for this manager that aren't on the invoice (or the reverse)`;
+        : `${f.subcategory} charges in ${f.month} ${f.pending ? "would total" : "total"} ${usd(f.cents)} but the invoice${f.invoices > 1 ? "s total" : " is"} ${usd(f.invoiceCents)}; transactions for this manager aren't on the invoice (or the reverse)`;
     case "repeat":
     case "file":
       return f.text;

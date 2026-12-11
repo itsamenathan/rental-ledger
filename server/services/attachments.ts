@@ -104,6 +104,7 @@ export function attachStored(
   details: Record<string, unknown> = {},
 ): number {
   return tx(db, () => {
+    // The same file already on this transaction is kept as is. `missingPaperwork` (manager-statement.ts) counts by the same rule.
     const sameHere = db
       .select({ id: attachments.id })
       .from(attachments)
