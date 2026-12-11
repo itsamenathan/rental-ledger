@@ -25,6 +25,8 @@ rm -f server/*.test.ts
 vp install --frozen-lockfile --prod
 # The Node the image gets. Asked for by name: `vp env which` can answer with a system Node.
 node="$(vp env exec --node "$(cat .node-version)" node -p process.execPath)"
+# Only the install needed these; the image has none of them.
+rm pnpm-lock.yaml pnpm-workspace.yaml .node-version
 
 # Port 0 picks a free one, which the server logs.
 unset DATABASE_PATH UPLOADS_DIR LOG_LEVEL
