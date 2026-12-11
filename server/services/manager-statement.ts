@@ -7,11 +7,12 @@
  * to its reservation, expense lines that are already recorded are skipped, and only what is missing is created.
  * preview* never writes; apply* re-runs the same analysis inside a transaction so a stale preview cannot duplicate rows.
  */
-import { and, desc, eq, gte, isNull, lte, like, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lte, like, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import {
+  attachments,
   auditLog,
   categories,
   managerAcknowledgements,
@@ -44,7 +45,7 @@ import { listCategories, type Category } from "./categories.ts";
 import type { Audits } from "./reversal.ts";
 import { log, withSpan } from "../telemetry.ts";
 import { needsLook, NOTHING_SAVED, type Check } from "./manager-check.ts";
-import { ownedId } from "../ownership.ts";
+import { ownedId, ownedIds } from "../ownership.ts";
 import {
   lastDayOfMonth,
   MONTH,
@@ -146,6 +147,8 @@ interface Analysis {
   statement: ParsedStatement | null;
   invoices: InvoiceInput[];
   documents: SavedDoc[];
+  /** The month's saved documents were reviewed, not a statement or invoice passed in. */
+  saved: boolean;
   income: IncomeRowView[];
   unlisted: { id: number; date: string; amount: number }[];
   lines: LineView[];
@@ -388,6 +391,7 @@ function analyze(db: DB, input: PreviewInput, ctx?: ManagerContext): Analysis {
     statement,
     invoices,
     documents,
+    saved: !direct,
     income: m.income,
     unlisted: m.unlisted,
     lines: m.lines,
@@ -397,8 +401,68 @@ function analyze(db: DB, input: PreviewInput, ctx?: ManagerContext): Analysis {
   };
 }
 
+/** The transaction the statement is attached to: the management fee's, else the first invoice line's. */
+export function statementAnchor(lines: { key: string; item: string }[], lineTx: Map<string, number>): number | null {
+  const mgmt = lines.find((l) => /^manage/.test(norm(l.item)));
+  return (mgmt && lineTx.get(mgmt.key)) ?? lines.map((l) => lineTx.get(l.key)).find((id) => id != null) ?? null;
+}
+
+/**
+ * Where a month's saved paperwork belongs, as [document, transaction]: each invoice on the transactions of its lines,
+ * and the month's latest statement on the anchor transaction. Applying a month attaches these; the review counts them.
+ */
+export function paperworkTargets(
+  documents: { id: number; kind: string }[],
+  lineTransactions: { document_id: number | null; transaction_id: number }[],
+  anchor: number | null,
+): [number, number][] {
+  const targets: [number, number][] = [];
+  for (const lt of lineTransactions) if (lt.document_id) targets.push([lt.document_id, lt.transaction_id]);
+  const statement = documents.filter((d) => d.kind === "statement").at(-1);
+  if (statement && anchor) targets.push([statement.id, anchor]);
+  return targets;
+}
+
+/**
+ * Which saved documents are missing from a transaction they belong on, and how many transactions that is. "Missing" is
+ * the rule `attachStored` uses to skip a file: the same checksum already on the same transaction.
+ */
+function missingPaperwork(db: DB, targets: [number, number][]) {
+  if (!targets.length) return { transactions: 0, documents: [] as number[] };
+  const checksum = new Map(
+    db
+      .select({ id: managerDocuments.id, sha: managerDocuments.sha256 })
+      .from(managerDocuments)
+      .where(ownedIds(db, managerDocuments, [...new Set(targets.map(([doc]) => doc))]))
+      .all()
+      .map((d) => [d.id, d.sha]),
+  );
+  // The transaction ids come from this review of the property's own month, so they are already in the portfolio.
+  const attached = new Set(
+    db
+      .select({ tx: attachments.transactionId, sha: attachments.sha256 })
+      .from(attachments)
+      .where(inArray(attachments.transactionId, [...new Set(targets.map(([, t]) => t))]))
+      .all()
+      .map((r) => `${r.tx}:${r.sha}`),
+  );
+  const lacking = targets.filter(([doc, transaction]) => !attached.has(`${transaction}:${checksum.get(doc)}`));
+  return { transactions: new Set(lacking.map(([, t]) => t)).size, documents: [...new Set(lacking.map(([d]) => d))] };
+}
+
 function view(db: DB, a: Analysis) {
   const toCheck = a.checks.filter(needsLook).length;
+  const recorded = a.lines.filter((l) => l.status === "exists" && l.transaction_id != null);
+  const toLink = a.saved
+    ? missingPaperwork(
+        db,
+        paperworkTargets(
+          a.documents,
+          recorded.map((l) => ({ document_id: l.document_id, transaction_id: l.transaction_id! })),
+          statementAnchor(a.lines, new Map(recorded.map((l) => [l.key, l.transaction_id!]))),
+        ),
+      )
+    : { transactions: 0, documents: [] };
   const toAdd =
     a.income.filter((i) => i.status === "missing").length + a.lines.filter((l) => l.status !== "exists").length;
   return {
@@ -431,6 +495,8 @@ function view(db: DB, a: Analysis) {
     unlisted_income: a.unlisted,
     lines: a.lines,
     checks: a.checks,
+    /** The saved documents that aren't yet on a transaction they belong on (`summary.to_link` counts the transactions). */
+    unlinked_documents: a.documents.filter((d) => toLink.documents.includes(d.id)),
     /** "Repeat charge" phrases that kept a repeat from being flagged this month (DELETE to flag it again). */
     repeat_dismissals: a.repeatDismissals,
     categories: listCategories(db, false)
@@ -440,6 +506,8 @@ function view(db: DB, a: Analysis) {
       income_missing: a.income.filter((i) => i.status === "missing").length,
       lines_missing: a.lines.filter((l) => l.status !== "exists").length,
       to_add: toAdd,
+      /** Recorded transactions that don't have the saved invoice or statement attached yet. */
+      to_link: toLink.transactions,
       to_check: toCheck,
     },
   };
@@ -577,7 +645,7 @@ export function applyManagerMonth(db: DB, actor: Actor, raw: unknown) {
     for (const id of input.create_income) {
       const r = a.income.find((i) => i.reservation_id === id);
       if (!r || r.status !== "missing") {
-        result.skipped.push(`Reservation ${id}: not missing from the ledger`);
+        result.skipped.push(`Reservation ${id}: already recorded`);
         continue;
       }
       if (!a.incomeCategory) throw badRequest("No income category exists to record the deposit under");
@@ -606,7 +674,7 @@ export function applyManagerMonth(db: DB, actor: Actor, raw: unknown) {
     for (const k of new Set(input.create_lines)) {
       const l = find(k);
       if (!l || l.status === "exists") {
-        result.skipped.push(`Invoice line ${k}: ${l ? "already in the ledger" : "doesn't exist"}`);
+        result.skipped.push(`Invoice line ${k}: ${l ? "already recorded" : "doesn't exist"}`);
         continue;
       }
       const o = input.overrides[l.key] ?? input.overrides[String(l.index)];
@@ -635,8 +703,7 @@ export function applyManagerMonth(db: DB, actor: Actor, raw: unknown) {
       lineTx.has(l.key) ? [{ key: l.key, document_id: l.document_id, transaction_id: lineTx.get(l.key)! }] : [],
     );
     result.invoice_transaction_ids = result.line_transactions.map((x) => x.transaction_id);
-    const mgmt = a.lines.find((l) => /^manage/.test(norm(l.item)));
-    result.anchor_transaction_id = (mgmt && lineTx.get(mgmt.key)) ?? result.invoice_transaction_ids[0] ?? null;
+    result.anchor_transaction_id = statementAnchor(a.lines, lineTx);
     audit(db, actor, "import", "manager_statement", null, {
       month: a.month,
       tagged: result.tagged.length,

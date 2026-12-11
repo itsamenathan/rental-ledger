@@ -62,14 +62,14 @@ export function checkText(f: Finding): string {
     }
     case "lines":
       return f.missing
-        ? `${f.total - f.missing} of ${f.total} invoice lines are in the ledger; ${f.missing} missing (${usd(f.missingCents)})`
-        : `All ${f.total} invoice lines (${usd(f.invoiceCents)}) are in the ledger`;
+        ? `${f.total - f.missing} of ${f.total} invoice lines are recorded; ${f.missing} to add (${usd(f.missingCents)})`
+        : `All ${f.total} invoice lines (${usd(f.invoiceCents)}) are recorded`;
     case "invoice_total":
       return `${f.invoice ? `Invoice ${f.invoice}` : "Invoice"} lines add up to its total (${usd(f.cents)})`;
     case "manager_total":
       return f.level === "ok"
         ? `${f.subcategory} charges in ${f.month} ${f.pending ? "will total" : "total"} ${usd(f.invoiceCents)}, the invoice amount`
-        : `${f.subcategory} charges in ${f.month} ${f.pending ? "would total" : "total"} ${usd(f.cents)} but the invoice${f.invoices > 1 ? "s total" : " is"} ${usd(f.invoiceCents)}; the ledger has rows for this manager that aren't on the invoice (or the reverse)`;
+        : `${f.subcategory} charges in ${f.month} ${f.pending ? "would total" : "total"} ${usd(f.cents)} but the invoice${f.invoices > 1 ? "s total" : " is"} ${usd(f.invoiceCents)}; transactions for this manager aren't on the invoice (or the reverse)`;
     case "repeat":
     case "file":
       return f.text;

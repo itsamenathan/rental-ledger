@@ -20,7 +20,7 @@ _Avoid_: Landlord, host, and "owner" for whoever is signed in
 
 **Books**:
 A single **Property**'s own accounting: its **Transactions**, **Occupancy** and paperwork.
-_Avoid_: Using "books" for a **Portfolio** or for all properties together
+_Avoid_: Using "books" for a **Portfolio** or for all properties together; "ledger" (that is the app's name, not a place the data lives)
 
 **Login**:
 Someone's sign-in to the server, which can open several **Portfolios**.
@@ -38,7 +38,7 @@ _Avoid_: Instance admin, superuser
 
 **Transaction**:
 One dated income or expense line in a **Property**'s **Books**, with a signed amount, whether typed in or imported from a bank or card export. One imported transaction can bring others with it (a **Deposit** and its **Payout fee**), and some never touch the bank (**Manager invoice** lines taken out of a **Payout**).
-_Avoid_: Entry, line item, record
+_Avoid_: Entry, line item, record, "in the ledger" for the list of **Transactions**
 
 **Deleted**:
 A **Transaction** taken out of the **Books** that Change history can still bring back.

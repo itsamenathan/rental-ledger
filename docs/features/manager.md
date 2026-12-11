@@ -24,6 +24,13 @@
   `matchMonth` (manager-match.ts, no database) matches stays and invoice lines and returns the checks as `Finding`s
   (a `kind`, a stable `id` and the facts), and `checkText` (manager-wording.ts) words them. Test a matching or check
   rule in `server/manager-match.test.ts`, without a database.
+- The month page has one Add button at the foot of each list (Owner payouts, the invoice), sending only that list's ticks
+  to `apply` (`create_income` or `create_lines`), grayed out at 0 ticked and absent once the list is all recorded. A
+  card at the bottom, "Link manager paperwork to N transactions", shows only when `summary.to_link` > 0: the recorded
+  transactions that lack their saved document (an invoice on each of its lines' transactions, the statement on the
+  anchor), counted by `missingPaperwork` (which also names the documents, `unlinked_documents`) with the same checksum test `attachStored` uses, from the same
+  `paperworkTargets` that apply attaches. Never write the pairs twice. After an Add the review reloads, and
+  `src/review-ticks.ts` keeps what you unticked and the categories you picked in the other list.
 - Manager warnings can be "marked as explained" (`manager_acknowledgements`, keyed by a hash of the check's `id`).
   The id carries the amounts where a changed amount should ask again (a payout that differs: the reservation, payout,
   difference and deposit date), never the wording, so rewording a check in manager-wording.ts keeps its marks. A new

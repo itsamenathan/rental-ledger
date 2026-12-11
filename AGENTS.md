@@ -145,7 +145,7 @@ Read a feature's doc before changing it.
 Each worktree gets its own throwaway `./data` with fictional data and known logins. Portfolio "Alex's portfolio" has Harbor
 View Cottage (about 3 years
 of transactions, receipts, occupancy, and To do items: a missing bill, a duplicate, a flagged and an unallocated
-entry, a pair of equal entries a day apart ("Possible duplicates"), plus last month's manager invoice with lines to add and three "billed again" warnings) and a smaller Pine Ridge Cabin (2 years, its own calendar and one flagged entry), so the property switcher and
+entry, a pair of equal entries a day apart ("Possible duplicates"), plus last month's manager invoice with lines to add and three "billed again" warnings, and its owner statement with one deposit to add) and a smaller Pine Ridge Cabin (2 years, its own calendar and one flagged entry), so the property switcher and
 `/alexs-portfolio/all` have something to show. T3 Code runs
 `scripts/harness setup` when it creates a worktree.
 

@@ -246,7 +246,7 @@ const HELP_SECTIONS: Section[] = [
       <>
         <p>
           If a property manager sends a monthly owner statement (CSV) and invoice (PDF), drop them on the{" "}
-          <strong>Manager</strong> page. Each is filed under the month it covers and compared with your ledger:
+          <strong>Manager</strong> page. Each is filed under the month it covers and compared with your transactions:
         </p>
         <ul>
           <li>
@@ -255,12 +255,18 @@ const HELP_SECTIONS: Section[] = [
             Airbnb deposit can be added.
           </li>
           <li>
-            <strong>Invoice lines</strong> missing from the ledger can be added in one step, with the subcategory your
-            earlier transactions used. Tick what to add in the Owner payouts and Invoice lists; the "Add" bar sits right
-            under them and follows you down the page. If a line or deposit you're about to add looks like a transaction
-            you already have (same amount within 3 days, and not already matched to something on the statement or
-            invoice), a yellow <strong>Possible duplicate</strong> note under it names that transaction so you can check
-            first.
+            <strong>Invoice lines</strong> that aren't recorded yet can be added with the subcategory your earlier
+            transactions used. Tick what to add in the Owner payouts and Invoice lists; each list has its own "Add"
+            button at the bottom, and it adds only that list's ticks. If a line or deposit you're about to add looks
+            like a transaction you already have (same amount within 3 days, and not already matched to something on the
+            statement or invoice), a yellow <strong>Possible duplicate</strong> note under it names that transaction so
+            you can check first.
+          </li>
+          <li>
+            <strong>Linking the paperwork</strong>: adding transactions also attaches the invoice to each of its
+            transactions and the statement to the management fee (switch that off under "Checks and options"). If
+            transactions were recorded some other way and don't have their paperwork yet, a "Link manager paperwork"
+            button at the bottom of the page attaches it.
           </li>
           <li>
             <strong>Warnings</strong> point out differences (a deposit that doesn't match its owner payout, a charge

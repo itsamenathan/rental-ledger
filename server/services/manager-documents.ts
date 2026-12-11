@@ -11,7 +11,7 @@ import { audit, badRequest, notFound, requireWrite, type Actor } from "../contex
 import { log } from "../telemetry.ts";
 import { attachStored } from "./attachments.ts";
 import { extractPdfText } from "./invoice-pdf.ts";
-import { applyManagerMonth, invoiceMonth, statementMonth } from "./manager-statement.ts";
+import { applyManagerMonth, invoiceMonth, paperworkTargets, statementMonth } from "./manager-statement.ts";
 import { parseInvoiceText, parseStatementCsv, type ParsedStatement } from "./manager-parse.ts";
 import { listDocuments, savedPaperwork, type SavedDoc } from "./saved-paperwork.ts";
 import { readStored, releaseFile, sha256, storeBytes } from "./storage.ts";
@@ -254,10 +254,7 @@ export function applySavedMonth(db: DB, actor: Actor, raw: ApplyInput) {
     const attached = new Set<number>();
     if (attach) {
       const docs = listDocuments(db, rest.property_id, { month: result.month });
-      const targets: [number, number][] = []; // [documentId, transactionId]
-      for (const lt of result.line_transactions) if (lt.document_id) targets.push([lt.document_id, lt.transaction_id]);
-      const statement = docs.filter((d) => d.kind === "statement").at(-1);
-      if (statement && result.anchor_transaction_id) targets.push([statement.id, result.anchor_transaction_id]);
+      const targets = paperworkTargets(docs, result.line_transactions, result.anchor_transaction_id);
       for (const [docId, txId] of targets) {
         const d = docSelect(db, docId);
         const file = {

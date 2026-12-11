@@ -515,6 +515,73 @@ describe("reconcile + apply", () => {
   });
 });
 
+describe("saved paperwork linked to its transactions", () => {
+  const save = (db: ReturnType<typeof setup>["db"], actor: ReturnType<typeof setup>["actor"]) =>
+    docs.saveDocuments(
+      db,
+      actor,
+      [
+        { filename: "oct.csv", contentType: "text/csv", data: new TextEncoder().encode(STATEMENT) },
+        { filename: "invoice-77.txt", contentType: "text/plain", data: new TextEncoder().encode(INVOICE_TEXT) },
+      ],
+      { property_id: HOME, month: "2026-10" },
+    );
+
+  it("counts recorded transactions that lack their invoice or statement, and stops once they are linked", async () => {
+    const { db, actor } = setup({ history: true });
+    await save(db, actor);
+    const month = { property_id: HOME, month: "2026-10" };
+    // nothing recorded yet: nothing to link, only things to add
+    expect(ms.previewManagerMonth(db, month).summary).toMatchObject({ to_add: 8, to_link: 0 });
+
+    // record everything without attaching the files: each of the six invoice lines is a transaction without its PDF
+    const p = ms.previewManagerMonth(db, month);
+    docs.applyMonth(db, actor, {
+      ...month,
+      attach: false,
+      create_income: ["R1", "R2"],
+      create_lines: p.lines.map((l) => l.key),
+    });
+    expect(ms.previewManagerMonth(db, month).summary).toMatchObject({ to_add: 0, to_link: 6 });
+    // both saved files are missing from the transactions they belong on
+    const unlinked = ms.previewManagerMonth(db, month).unlinked_documents;
+    expect(unlinked.map((d) => d.kind).sort()).toEqual(["invoice", "statement"]);
+
+    // linking them (the statement goes onto the management fee's, already counted) leaves nothing to link
+    const linked = docs.applySavedMonth(db, actor, { ...month, attach: true });
+    expect(linked.attachments).toBe(7); // 6 invoice copies + the statement
+    expect(ms.previewManagerMonth(db, month).summary).toMatchObject({ to_add: 0, to_link: 0 });
+    expect(ms.previewManagerMonth(db, month).unlinked_documents).toEqual([]);
+  });
+
+  it("adds only the section that was ticked: payouts leave the invoice lines missing and the reverse", async () => {
+    const { db, actor } = setup({ history: true });
+    await save(db, actor);
+    const month = { property_id: HOME, month: "2026-10" };
+    const lineKeys = ms.previewManagerMonth(db, month).lines.map((l) => l.key);
+
+    const payouts = docs.applyMonth(db, actor, { ...month, create_income: ["R1", "R2"] });
+    expect(payouts.created_income).toHaveLength(2);
+    expect(payouts.created_expenses).toEqual([]);
+    expect(ms.previewManagerMonth(db, month).summary).toMatchObject({ income_missing: 0, lines_missing: 6 });
+
+    const invoice = docs.applyMonth(db, actor, { ...month, create_lines: lineKeys });
+    expect(invoice.created_expenses).toHaveLength(6);
+    expect(invoice.created_income).toEqual([]);
+    expect(ms.previewManagerMonth(db, month).summary).toMatchObject({ to_add: 0, to_link: 0 });
+  });
+
+  it("counts one transaction once when it lacks both the statement and the invoice", async () => {
+    const { db, actor } = setup({ history: true });
+    await save(db, actor);
+    const month = { property_id: HOME, month: "2026-10" };
+    const p = ms.previewManagerMonth(db, month);
+    docs.applyMonth(db, actor, { ...month, attach: false, create_lines: [p.lines[0]!.key] });
+    // only the management line is recorded; it lacks the invoice and the statement, but it is one transaction
+    expect(ms.previewManagerMonth(db, month).summary.to_link).toBe(1);
+  });
+});
+
 describe("possible duplicates of what would be added", () => {
   it("warns about an entry typed by hand that looks like an invoice line, and only for lines that would be added", () => {
     const { db, actor } = setup({ history: true });
