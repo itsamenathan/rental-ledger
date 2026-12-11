@@ -21,8 +21,8 @@
   reads `calendarMonths` (shared with `getCalendar`) and offers only ended months with a calendar reservation;
   `incomplete` lists feeds whose earliest event starts after the month began (Airbnb's ~60-day export) unless
   reservation history covers it, and the tax report's "before you file" item skips those months.
-  `applyCalendarToOccupancy` writes only nights_booked/check_ins through `upsertOccupancy` (passing the stored
-  owner_nights/notes/available through, since zod fills defaults) and skips lower calendar numbers without
+  `applyCalendarToOccupancy` sends only nights_booked/check_ins to `upsertOccupancy` (which keeps every field a
+  caller leaves out, notes included) and skips lower calendar numbers without
   `confirm_lower`. "Keep mine" (`keepOccupancyNumbers`, `occupancy_calendar_keeps`) snapshots both sides' nights and
   check-ins; `MonthCompare.kept` is set only while they still match, so a change on either side asks again. Kept months
   leave To do and the tax report check. Differing months carry `stays` (the reservations counted) for the To do row. `ownerStayCandidates` groups block-held nights (no reservation from any source) while they share a

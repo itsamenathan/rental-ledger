@@ -448,3 +448,51 @@ describe("To do", () => {
     expect(after.total).toBe(before.total - 3);
   });
 });
+
+describe("saving a month", () => {
+  it("changes only the fields sent and keeps the rest, notes included", () => {
+    const { db, actor, pid } = setup();
+    rental.upsertOccupancy(db, actor, {
+      property_id: pid,
+      month: "2026-03",
+      nights_available: 28,
+      nights_booked: 10,
+      owner_nights: 3,
+      check_ins: 2,
+      notes: "Roof repair week",
+    });
+    // what the Occupancy page sends
+    const saved = rental.upsertOccupancy(db, actor, {
+      property_id: pid,
+      month: "2026-03",
+      nights_available: 28,
+      nights_booked: 12,
+      owner_nights: 3,
+      check_ins: 2,
+    });
+    expect(saved).toMatchObject({ nights_booked: 12, owner_nights: 3, check_ins: 2, notes: "Roof repair week" });
+    const only = rental.upsertOccupancy(db, actor, { property_id: pid, month: "2026-03", check_ins: 4 });
+    expect(only).toMatchObject({ nights_available: 28, nights_booked: 12, check_ins: 4, notes: "Roof repair week" });
+  });
+
+  it("fills a new month from what was sent, the rest empty", () => {
+    const { db, actor, pid } = setup();
+    expect(rental.upsertOccupancy(db, actor, { property_id: pid, month: "2026-02", nights_booked: 5 })).toMatchObject({
+      nights_available: 28,
+      nights_booked: 5,
+      owner_nights: 0,
+      check_ins: 0,
+      notes: "",
+    });
+  });
+
+  it("puts nights available back to the month's days when sent empty", () => {
+    const { db, actor, pid } = setup();
+    rental.upsertOccupancy(db, actor, { property_id: pid, month: "2026-04", nights_available: 20 });
+    expect(
+      rental.upsertOccupancy(db, actor, { property_id: pid, month: "2026-04", nights_available: null }),
+    ).toMatchObject({
+      nights_available: 30,
+    });
+  });
+});
