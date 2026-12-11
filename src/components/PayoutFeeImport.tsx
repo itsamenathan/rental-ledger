@@ -5,7 +5,8 @@ import { fmtDate, money, monthShort } from "../format.ts";
 import type { FeeExport } from "../fee-exports.ts";
 import { useProperty, useScopedPath, useSession, useToast } from "../hooks.ts";
 import TodoRow from "./TodoRow.tsx";
-import type { commitStripe, previewStripe, RefundNotice } from "../../server/services/stripe-import.ts";
+import type { previewStripe, RefundNotice } from "../../server/services/stripe-import.ts";
+import type { commitPayoutFees } from "../../server/services/payout-fees.ts";
 import type { previewAirbnb } from "../../server/services/airbnb-import.ts";
 
 // From the server: the Stripe and Airbnb previews, both built on payout-fees.ts (FeePayout).
@@ -13,8 +14,7 @@ type StripePreview = ReturnType<typeof previewStripe>;
 type Preview = (StripePreview | ReturnType<typeof previewAirbnb>) & { refunds?: StripePreview["refunds"] };
 type Payout = Preview["payouts"][number];
 type Refund = RefundNotice;
-/** Both commits answer alike (payout-fees.ts commitPayoutFees). */
-type Result = ReturnType<typeof commitStripe>;
+type Result = ReturnType<typeof commitPayoutFees>;
 
 /** Words that differ between the two exports */
 const PROVIDERS: Record<

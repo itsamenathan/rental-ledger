@@ -8,7 +8,7 @@
   the payout row, with the reservation/adjustment rows under it) that matches an unclaimed income row (no live fee rows linked to it yet) with
   exactly its net amount (±35 days; or, for Stripe, one smaller by refunds, below) gets two rows on the deposit's date: the fees as an expense (default Commissions, subcategory
   "Stripe"/"Airbnb") and the same amount back as income ("Stripe fees"/"Airbnb fees"), `source` = "stripe"/"airbnb"
-  (`FEE_SOURCES` in `fee-sources.ts`, mirrored in month-view.ts), external ids `<source>:<payout>:fee`/`:gross`, and
+  (`FEE_SOURCES` in `provider-words.ts`, shared with the app), external ids `<source>:<payout>:fee`/`:gross`, and
   `linked_to` = the deposit. `transactions.linked_to` is a general "belongs with" link: lists and the single-entry
   read add `links` (parent / child / sibling, with `source`; live entries only, `linksFor` in ledger.ts). In date
   order the Month and Transactions lists move a fee and its add-back under their deposit (`nestLinked`), each with a

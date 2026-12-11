@@ -1,44 +1,39 @@
 import { apiUrl, PORTFOLIO_LOST_EVENT } from "./portfolio.ts";
 import type { Category as ServerCategory } from "../server/services/categories.ts";
 import type { Property as ServerProperty } from "../server/services/properties.ts";
-import type { Transaction as ServerTransaction, TxLink as ServerTxLink } from "../server/services/ledger.ts";
+import type {
+  listTransactions,
+  Transaction as ServerTransaction,
+  TxLink as ServerTxLink,
+} from "../server/services/ledger.ts";
 import type { Attachment as ServerAttachment } from "../server/services/attachments.ts";
 import type { FileLibrary as ServerFileLibrary, LibraryFile as ServerLibraryFile } from "../server/services/files.ts";
-import type { RecurringAlert as ServerRecurringAlert, Series, Suggestion } from "../server/services/recurring.ts";
+import type {
+  recurring,
+  RecurringAlert as ServerRecurringAlert,
+  Series,
+  Suggestion,
+} from "../server/services/recurring.ts";
+import type { User as ServerUser } from "../server/context.ts";
+import type { UserSettings as ServerUserSettings } from "../server/services/user-settings.ts";
+import type { myPortfolios } from "../server/services/portfolios.ts";
+import type { ReceiptExclusion as ServerReceiptExclusion } from "../server/services/receipts.ts";
+import type { overview } from "../server/services/overview.ts";
+import type { categoryMonths, monthDetail } from "../server/services/reports.ts";
 
 export type Allocation = "direct" | "indirect" | null;
 
-export type Role = "admin" | "member" | "viewer";
+export type Role = ServerUser["role"];
 
-export interface User {
-  id: number;
-  email: string;
-  name: string;
-  /** the role in this page's portfolio */
-  role: Role;
-  /** Runs the server: backups and restores (they hold every portfolio) */
-  instance_admin?: boolean;
-}
+export type User = ServerUser;
 
 /** A person's own preferences (GET auth/me, PATCH auth/settings); see server/services/user-settings.ts. */
-export interface UserSettings {
-  /** First day of the calendar week: 0 = Sunday, 1 = Monday, 6 = Saturday */
-  week_start: 0 | 1 | 6;
-  striped_rows: boolean;
-}
+export type UserSettings = ServerUserSettings;
 
 export const DEFAULT_SETTINGS: UserSettings = { week_start: 0, striped_rows: true };
 
 /** A portfolio (several properties together) a login belongs to. */
-export interface PortfolioRef {
-  id: number;
-  slug: string;
-  name: string;
-  archived: boolean;
-  role: Role;
-  /** active properties in it (auth/me) */
-  property_count?: number;
-}
+export type PortfolioRef = ReturnType<typeof myPortfolios>[number];
 
 /** GET auth/me */
 export interface Me {
@@ -54,12 +49,7 @@ export interface Me {
 export type Category = ServerCategory;
 
 /** A vendor/subcategory name that never needs a receipt. */
-export interface ReceiptExclusion {
-  id: number;
-  name: string;
-  note: string;
-  matches: number;
-}
+export type ReceiptExclusion = ServerReceiptExclusion;
 
 export type Property = ServerProperty;
 
@@ -75,30 +65,10 @@ export type TxLink = ServerTxLink;
 export type Attachment = ServerAttachment;
 
 /** How many entries each quick filter would show under the other filters (`counts=true` on the list). */
-export interface TxCounts {
-  all: number;
-  income: number;
-  expense: number;
-  needs_review: number;
-  needs_receipt: number;
-}
-export interface TxList {
-  items: Transaction[];
-  total: number;
-  totals: { net: number; income: number; expense: number };
-  /** only when asked for with counts=true */
-  counts?: TxCounts;
-  limit: number;
-  offset: number;
-}
+export type TxCounts = NonNullable<TxList["counts"]>;
+export type TxList = Omit<ReturnType<typeof listTransactions>, "items"> & { items: Transaction[] };
 
-export interface Overview {
-  properties: Property[];
-  categories: Category[];
-  years: number[];
-  /** default receipt threshold in dollars */
-  receipt_min: number;
-}
+export type Overview = ReturnType<typeof overview>;
 
 export class ApiError extends Error {
   status: number;
@@ -161,75 +131,17 @@ export type FileLibrary = Omit<ServerFileLibrary, "missing"> & { missing: Transa
 
 // ---------------- reports ----------------
 
-export interface Totals {
-  income: number;
-  expense: number;
-  net: number;
-  direct: number;
-  indirect: number;
-  unallocated: number;
-  count: number;
-}
+export type Totals = MonthDetail["totals"];
 
-export type ChecklistState = "paid" | "missing" | "upcoming" | "skipped";
+export type ChecklistState = ChecklistItem["state"];
 
 export type RecurringAlert = ServerRecurringAlert;
 
-export interface ChecklistItem {
-  series_id: number;
-  label: string;
-  category_id: number;
-  category: string;
-  vendor: string;
-  subcategory: string;
-  kind: "income" | "expense";
-  cadence_label: string;
-  typical_amount: number;
-  fixed_amount: boolean;
-  allocation: Allocation;
-  property_id: number;
-  expected_date: string;
-  state: ChecklistState;
-  amount: number | null;
-  ids: number[];
-  /** entries of the month in no bill that may be this payment (while it's unpaid) */
-  candidates: { id: number; date: string; amount: number; vendor: string }[];
-}
+export type ChecklistItem = MonthDetail["recurring"]["items"][number];
 
-export interface MonthDetail {
-  month: string;
-  totals: Totals;
-  compare: {
-    previous_month: Totals & { month: string };
-    same_month_last_year: Totals & { month: string };
-    avg_12: { income: number; expense: number; net: number };
-  };
-  occupancy: { nights_booked: number; owner_nights: number; check_ins: number } | null;
-  by_category: {
-    category_id: number;
-    category: string;
-    kind: "income" | "expense";
-    amount: number;
-    count: number;
-    last_year: number;
-    avg_12: number;
-  }[];
-  recurring: { month: string; items: ChecklistItem[]; alerts: RecurringAlert[] };
-}
+export type MonthDetail = ReturnType<typeof monthDetail>;
 
-export interface CategoryMonths {
-  year: number;
-  rows: {
-    category_id: number;
-    category: string;
-    kind: "income" | "expense";
-    subcategory: string;
-    months: number[];
-    counts: number[];
-    total: number;
-    prev_total: number;
-  }[];
-}
+export type CategoryMonths = ReturnType<typeof categoryMonths>;
 
 /** What a recurring bill looks like, worked out from its entries. */
 export type RecurringCore = Omit<Series, "id" | "name" | "tracked" | "status" | "missing_months" | "history">;
@@ -243,13 +155,7 @@ export type SeriesInfo = Omit<RecurringSeries, "history">;
 /** Entries that look like a bill nobody has confirmed. Pass any of `transaction_ids` to `trackRecurring`. */
 export type RecurringSuggestion = Suggestion;
 
-export interface Recurring {
-  today: string;
-  series: RecurringSeries[];
-  suggestions: RecurringSuggestion[];
-  alerts: RecurringAlert[];
-  dismissals: { id: number; series_id: number; month: string; note: string; created_at: string }[];
-}
+export type Recurring = ReturnType<typeof recurring>;
 
 /** /add link that pre-fills a missing recurring payment. */
 export function addLinkFor(

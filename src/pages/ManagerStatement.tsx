@@ -12,7 +12,7 @@ import HelpLink from "../components/HelpLink.tsx";
 import TodoRow from "../components/TodoRow.tsx";
 import type { managerYear, previewManagerMonth, SavedDoc } from "../../server/services/manager-statement.ts";
 import type { applySavedMonth, SaveResult } from "../../server/services/manager-documents.ts";
-import { needsLook as isNeedsLook, NOTHING_SAVED } from "../../server/services/manager-check.ts";
+import { needsLook, NOTHING_SAVED } from "../../server/services/manager-check.ts";
 import { channelKind } from "../../server/services/provider-words.ts";
 
 // ---------------- types (from the server) ----------------
@@ -387,10 +387,10 @@ function MonthView({ month }: { month: string }) {
   const linesDone = lines.filter((l) => l.status === "exists");
   const toAdd = incomeSel.size + lineSel.size;
   const missingCount = p?.summary.to_add ?? 0;
-  const needsLook = (p?.checks ?? []).filter(isNeedsLook);
+  const toLook = (p?.checks ?? []).filter(needsLook);
   const explained = (p?.checks ?? []).filter((c) => c.explained);
   const recurring = p?.repeat_dismissals ?? [];
-  const otherChecks = (p?.checks ?? []).filter((c) => (c.level !== "warn" || c.code) && !c.explained);
+  const otherChecks = (p?.checks ?? []).filter((c) => !needsLook(c) && !c.explained);
   const multiInvoice = (p?.invoices.length ?? 0) > 1;
 
   return (
@@ -449,13 +449,13 @@ function MonthView({ month }: { month: string }) {
 
       {p && documents.length > 0 && (
         <>
-          <section className={`ms-verdict ${missingCount || needsLook.length ? "warn" : "ok"}`} aria-live="polite">
+          <section className={`ms-verdict ${missingCount || toLook.length ? "warn" : "ok"}`} aria-live="polite">
             <div>
               <h2>
                 {missingCount
                   ? `${plural(missingCount, "thing")} missing from the ledger`
-                  : needsLook.length
-                    ? `Recorded, with ${plural(needsLook.length, "thing")} to check`
+                  : toLook.length
+                    ? `Recorded, with ${plural(toLook.length, "thing")} to check`
                     : "Everything is recorded"}
               </h2>
               <p>
@@ -485,11 +485,11 @@ function MonthView({ month }: { month: string }) {
             </div>
           )}
 
-          {needsLook.length > 0 && (
+          {toLook.length > 0 && (
             <section className="card">
               <h2>Needs a look</h2>
               <ul className="todo-list">
-                {needsLook.map((c, i) => (
+                {toLook.map((c, i) => (
                   <TodoRow
                     key={c.key ?? i}
                     note={c.text}
