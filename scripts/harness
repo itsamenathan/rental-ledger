@@ -4,6 +4,7 @@
 #   scripts/harness reset   wipe ./data and seed it again (stop the dev server first)
 #   scripts/harness dev     run `vp dev` on this worktree's own port, listening on all interfaces (+ https via tailscale)
 #   scripts/harness preview build and run the production server on that port (service worker / offline mode)
+#       dev|preview --background  start it, return once it answers; output goes to data/<dev|preview>.log
 #   scripts/harness stop    stop the servers this worktree has running, however they were started
 #   scripts/harness shot <path>…  screenshot pages (desktop + phone, light + dark) into data/shots/
 #   scripts/harness info    print data/harness.json (logins, API keys, URL)
@@ -86,6 +87,39 @@ stop_servers() {
   return 1
 }
 
+# `dev` or `preview` again, detached: returns once the server answers, or prints why it didn't.
+in_background() {
+  local mode="$1" log="data/$1.log" url pid
+  [ -f data/harness.json ] || seed reset
+  url="http://localhost:$(seed port)"
+  if [ -n "$(server_pids)" ]; then
+    echo "A server is already running in this worktree: $url (scripts/harness stop, to start another)"
+    [ "$mode" = dev ] # a running server may not have the latest build, so `preview` fails
+    return
+  fi
+  # its own session, so it outlives the shell that started it
+  setsid "$0" "$mode" </dev/null >"$log" 2>&1 &
+  pid=$!
+  for _ in $(seq 360); do
+    if [ -n "$(server_pids)" ] && curl -sf -m 2 "$url/healthz" >/dev/null 2>&1; then
+      echo "Running: $url (output in $log; scripts/harness stop ends it)"
+      grep '^https' "$log" || true
+      return 0
+    fi
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.5
+  done
+  kill "$pid" 2>/dev/null || true
+  echo "The server didn't start. Last of $log:" >&2
+  tail -20 "$log" >&2
+  return 1
+}
+
+if [[ "${1:-}" =~ ^(dev|preview)$ && "${2:-}" = "--background" ]]; then
+  in_background "$1"
+  exit
+fi
+
 case "${1:-}" in
   setup)
     vp install
@@ -149,7 +183,7 @@ case "${1:-}" in
     exec curl -sS -H "${signin#*$'\n'}" "${signin%%$'\n'*}$path" "$@"
     ;;
   *)
-    sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
     exit 1
     ;;
 esac

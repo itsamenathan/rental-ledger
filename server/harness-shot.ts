@@ -36,7 +36,7 @@ const harness = JSON.parse(readFileSync(join(config.dataDir, "harness.json"), "u
 try {
   await fetch(`${harness.url}/healthz`);
 } catch {
-  console.error(`No server at ${harness.url}. Start one with scripts/harness dev.`);
+  console.error(`No server at ${harness.url}. Start one with scripts/harness dev --background.`);
   process.exit(1);
 }
 

@@ -142,6 +142,8 @@ entry, a pair of equal entries a day apart ("Possible duplicates"), plus last mo
 
 - `scripts/harness dev` starts `vp dev` on 0.0.0.0 at this worktree's own port (stable per path, printed and stored in
   `data/harness.json`). `scripts/harness reset` reseeds; stop the dev server first (reset refuses while it runs).
+- To start a server and carry on, use `scripts/harness dev --background` (or `preview --background`): it returns once
+  the server answers, with its output in `data/dev.log` / `data/preview.log`. No wait loop needed.
 - Stop servers with `scripts/harness stop`, which only touches this worktree's. `pkill -f` also matches the shell
   running it (so the rest of the command never runs) and the servers of other worktrees.
 - `scripts/harness shot <path>…` screenshots pages at desktop and phone width, light and dark, into `data/shots/`;
