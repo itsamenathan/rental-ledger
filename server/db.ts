@@ -9,6 +9,7 @@ import { config } from "./config.ts";
 import * as schema from "./db/schema.ts";
 import { RESERVED_PROPERTY_SLUGS, uniqueSlug } from "./slugs.ts";
 import { backfillRecurringSeries } from "./services/recurring.ts";
+import { rekeyExplainedChecks } from "./services/manager-statement.ts";
 
 export { schema };
 export type DB = BetterSQLite3Database<typeof schema> & { $client: Database.Database };
@@ -79,6 +80,13 @@ function runMigrations(db: DB, path: string): number {
   fillSlugs(db);
   const converted = backfillRecurringSeries(db);
   if (converted.length) log.info({ db: path, portfolios: converted }, "recurring bills converted to stored series");
+  try {
+    const rekeyed = withSpan("startup.rekey_explained", {}, () => rekeyExplainedChecks(db));
+    if (rekeyed) log.info({ db: path, marks: rekeyed }, "explained manager warnings moved to their check ids");
+  } catch (err) {
+    // Only the old marks are at stake (they'd show as unexplained again); never stop the server for them.
+    log.warn({ db: path, err }, "couldn't move explained manager warnings to their check ids");
+  }
   const after = applied();
   if (after > before && path !== ":memory:") {
     log.info({ db: path, applied: after - before, total: after }, "database migrations applied");

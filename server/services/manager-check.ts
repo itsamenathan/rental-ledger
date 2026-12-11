@@ -3,10 +3,29 @@
  * page), so it imports nothing.
  */
 
+/** What a check is about (server/services/manager-match.ts `Finding`). */
+export type CheckKind =
+  | "payouts"
+  | "payout_differs"
+  | "batched"
+  | "unlisted"
+  | "lines"
+  | "invoice_total"
+  | "manager_total"
+  | "repeat"
+  | "invoice_paid"
+  | "fee"
+  | "lodging_tax"
+  | "file"
+  | "no_statement"
+  | "no_invoice";
+
 export interface Check {
+  kind: CheckKind;
   level: "ok" | "warn" | "info";
   text: string;
-  /** Warnings only: identifies the check for "mark as explained" (changes if the amounts change). */
+  /** Warnings only: identifies the check for "mark as explained" (changes if the amounts change, never with the
+   * wording). */
   key?: string;
   /** A warning someone marked as explained: shown as a note, no longer counted. */
   explained?: { note: string; at: string };

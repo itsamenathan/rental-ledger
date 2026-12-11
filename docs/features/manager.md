@@ -2,7 +2,7 @@
 
 - Manager paperwork: statements/invoices are saved per month in `manager_documents` (file + text) by
   `server/services/manager-documents.ts`. Reading them is `server/services/saved-paperwork.ts` (`savedPaperwork`): each
-  file is parsed once and kept by its content hash, and that module alone decides which copy wins (a month's latest
+  file is parsed once and kept per database and row, and that module alone decides which copy wins (a month's latest
   statement; a reservation from the latest statement it is on) and what an unreadable file does (left out of
   everything, a warning in its own month). Calendar, State tax and the month review all read it; parsing the CSV and
   invoice text is `manager-parse.ts`, reconciliation `manager-statement.ts`.
@@ -20,8 +20,17 @@
 - A payout that "differs" (a deposit near the stay, close to but not the statement's amount) is flagged for review
   when the month is saved (apply), once per transaction: the ids go in `flagged` on the `manager_statement` audit row,
   so a flag cleared by hand stays cleared. Its warning spells out the difference and the management fee's likely share.
-- Manager warnings can be "marked as explained" (`manager_acknowledgements`, keyed by a hash of the warning text, so
-  changed amounts ask again; when rewording a warning, keep hashing the old wording, as `legacyDifferenceText` does). Months with entries to add or unexplained warnings count on the To do page.
+- A month's review is three steps: `analyze` (manager-statement.ts) loads the paperwork and candidate entries,
+  `matchMonth` (manager-match.ts, no database) matches stays and invoice lines and returns the checks as `Finding`s
+  (a `kind`, a stable `id` and the facts), and `checkText` (manager-wording.ts) words them. Test a matching or check
+  rule in `server/manager-match.test.ts`, without a database.
+- Manager warnings can be "marked as explained" (`manager_acknowledgements`, keyed by a hash of the check's `id`).
+  The id carries the amounts where a changed amount should ask again (a payout that differs: the reservation, payout,
+  difference and deposit date), never the wording, so rewording a check in manager-wording.ts keeps its marks. A new
+  check gets its own kind and id; changing an existing id drops its marks. Warnings from reading a file (`file`)
+  have their text as their id, so rewording one in the parser asks again; "billed again" (`repeat`) by the invoice, the phrase and the earlier invoices
+  (invoice-repeats.ts). Marks made before checks had ids (`w:` keys, a hash of the wording) are moved to their id key once,
+  at startup (`rekeyExplainedChecks`); one that matches no warning any more becomes `old:…`. Months with entries to add or unexplained warnings count on the To do page.
 - Invoice repeats (`server/services/invoice-repeats.ts`): each month's invoice lines are compared with the property's
   earlier saved invoices (`managerContext().paperwork.invoices`) at the detail level: `description` split on
   "; " into sub-items, normalized by `normalizePhrase` (months, years, dates, punctuation, a leading "(2)"/"2 x"
