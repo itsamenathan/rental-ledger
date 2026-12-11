@@ -35,7 +35,8 @@ export const setOccupancyRows: Operation = defineOp({
 export const setOccupancy: Operation = defineOp({
   name: "set_occupancy",
   area: "occupancy",
-  description: "Create or replace a month's occupancy (nights booked, owner/personal nights, check-ins).",
+  description:
+    "Create or update a month's occupancy (nights booked, owner/personal nights, check-ins). Fields left out keep their saved values.",
   input: rental.occupancyInput,
   property: "one",
   rest: {
