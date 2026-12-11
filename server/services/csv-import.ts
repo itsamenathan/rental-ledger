@@ -10,7 +10,7 @@
  *  - "possible": same property + amount within ±window days (the bank may post a day or two later, or the row
  *    was entered by hand / imported from another provider with different wording)
  */
-import { and, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { auditLog, categories, importProfiles, transactions as t } from "../db/schema.ts";
@@ -18,7 +18,7 @@ import { currentPortfolioId } from "../portfolio.ts";
 import { audit, badRequest, cents, notFound, requireWrite, type Actor } from "../context.ts";
 import { parseCsv } from "./csv.ts";
 import { POSSIBLE_DUPLICATE_DAYS } from "./duplicate-window.ts";
-import { notFeeImport } from "./fee-sources.ts";
+import { candidates, daysApart, isSameBankLine, sameReference, shiftDate } from "./existing-entries.ts";
 import * as ledger from "./ledger.ts";
 import { listCategories } from "./categories.ts";
 import { resolvePropertyId } from "./properties.ts";
@@ -768,35 +768,15 @@ export function previewImport(db: DB, raw: unknown) {
   };
 }
 
-/** Mark rows that are already in the ledger. Each existing transaction matches at most one row. */
+/**
+ * Mark rows that are already in the ledger (existing-entries.ts): the same transaction id, then the same bank line
+ * ("duplicate"), then a possible duplicate within `windowDays` ("possible"). Each existing entry matches one row.
+ */
 function findMatches(db: DB, rows: PreviewRow[], windowDays: number) {
   const live = rows.filter((r) => r.status === "new");
   if (!live.length) return;
   const claimed = new Set<number>();
-  const cols = {
-    id: t.id,
-    property_id: t.propertyId,
-    date: t.date,
-    amount_cents: t.amountCents,
-    category: categories.name,
-    vendor: t.vendor,
-    reference: t.reference,
-    description: t.description,
-    external_id: t.externalId,
-    deleted_at: t.deletedAt,
-  };
-  type Cand = {
-    id: number;
-    property_id: number;
-    date: string;
-    amount_cents: number;
-    category: string;
-    vendor: string;
-    reference: string;
-    description: string;
-    external_id: string | null;
-    deleted_at: string | null;
-  };
+  type Cand = ReturnType<typeof candidates>[number] & { deleted_at?: string | null };
   const toMatch = (c: Cand, reason: string): ExistingMatch => ({
     id: c.id,
     date: c.date,
@@ -815,7 +795,18 @@ function findMatches(db: DB, rows: PreviewRow[], windowDays: number) {
     const byId = new Map<string, Cand>();
     for (let i = 0; i < ids.length; i += 500)
       for (const c of db
-        .select(cols)
+        .select({
+          id: t.id,
+          property_id: t.propertyId,
+          date: t.date,
+          amount_cents: t.amountCents,
+          category: categories.name,
+          vendor: t.vendor,
+          reference: t.reference,
+          description: t.description,
+          external_id: t.externalId,
+          deleted_at: t.deletedAt,
+        })
         .from(t)
         .innerJoin(categories, eq(categories.id, t.categoryId))
         .where(and(inArray(t.externalId, ids.slice(i, i + 500)), owned(db, t)))
@@ -831,24 +822,12 @@ function findMatches(db: DB, rows: PreviewRow[], windowDays: number) {
   }
 
   const dates = live.map((r) => r.date!).sort();
-  const shift = (d: string, n: number) => new Date((dayNumber(d) + n) * 86_400_000).toISOString().slice(0, 10);
-  const props = [...new Set(live.map((r) => r.property_id!))];
-  const cands = db
-    .select(cols)
-    .from(t)
-    .innerJoin(categories, eq(categories.id, t.categoryId))
-    .where(
-      and(
-        isNull(t.deletedAt),
-        owned(db, t),
-        inArray(t.propertyId, props),
-        // Stripe/Airbnb fee and add-back rows aren't on any bank statement; only their external id (step 1) can match.
-        notFeeImport,
-        gte(t.date, shift(dates[0]!, -windowDays)),
-        lte(t.date, shift(dates.at(-1)!, windowDays)),
-      ),
-    )
-    .all();
+  // Stripe/Airbnb fee and add-back rows aren't candidates; only their external id (step 1) can match.
+  const cands = candidates(db, {
+    propertyIds: [...new Set(live.map((r) => r.property_id!))],
+    from: shiftDate(dates[0]!, -windowDays),
+    to: shiftDate(dates.at(-1)!, windowDays),
+  });
   const key = (p: number, cents: number) => `${p}:${cents}`;
   const byAmount = new Map<string, Cand[]>();
   for (const c of cands) {
@@ -856,17 +835,28 @@ function findMatches(db: DB, rows: PreviewRow[], windowDays: number) {
     byAmount.set(k, [...(byAmount.get(k) ?? []), c]);
   }
   const pending = () => live.filter((r) => r.status === "new");
-  const sameRef = (a: string, b: string) => norm(a) === norm(b);
+  const line = (r: PreviewRow) => ({
+    propertyId: r.property_id!,
+    date: r.date!,
+    amountCents: cents(r.amount!),
+    reference: r.reference,
+  });
+  const lineOf = (c: Cand) => ({
+    propertyId: c.property_id,
+    date: c.date,
+    amountCents: c.amount_cents,
+    reference: c.reference,
+  });
 
-  // 2. Exact: same day and amount, same (or missing) description. Equal descriptions are claimed first.
+  // 2. The same bank line. Equal descriptions are claimed first, then ones where either side has none.
   for (const strict of [true, false]) {
     for (const r of pending()) {
       const pool = byAmount.get(key(r.property_id!, cents(r.amount!))) ?? [];
       const c = pool.find(
         (c) =>
           !claimed.has(c.id) &&
-          c.date === r.date &&
-          (strict ? sameRef(c.reference, r.reference) : !c.reference || !r.reference),
+          isSameBankLine(lineOf(c), line(r)) &&
+          (!strict || sameReference(c.reference, r.reference)),
       );
       if (!c) continue;
       claimed.add(c.id);
@@ -882,7 +872,7 @@ function findMatches(db: DB, rows: PreviewRow[], windowDays: number) {
     let bestGap = Infinity;
     for (const c of pool) {
       if (claimed.has(c.id)) continue;
-      const gap = Math.abs(dayNumber(c.date) - dayNumber(r.date!));
+      const gap = daysApart(c.date, r.date!);
       if (gap <= windowDays && gap < bestGap) [best, bestGap] = [c, gap];
     }
     if (!best) continue;
