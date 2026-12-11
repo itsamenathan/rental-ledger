@@ -258,7 +258,7 @@ export default function Todo() {
               to={at(m.property_id, `/statement/${m.month}`)}
               note={
                 [
-                  m.to_add ? `${plural(m.to_add, "transaction", "transactions")} missing from the ledger` : "",
+                  m.to_add ? `${plural(m.to_add, "transaction", "transactions")} to add` : "",
                   m.to_check ? `${plural(m.to_check, "difference")} to explain` : "",
                 ]
                   .filter(Boolean)

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type DragEvent } from "react";
+import { Fragment, useState, type DragEvent } from "react";
 import { apiUrl } from "../portfolio.ts";
 import { Link, useNavigate, useParams } from "react-router";
 import { api } from "../api.ts";
@@ -15,6 +15,7 @@ import type { SavedDoc } from "../../server/services/saved-paperwork.ts";
 import type { applySavedMonth, SaveResult } from "../../server/services/manager-documents.ts";
 import { needsLook, NOTHING_SAVED } from "../../server/services/manager-check.ts";
 import { channelKind } from "../../server/services/provider-words.ts";
+import { keepPicks, nextTicks } from "../review-ticks.ts";
 
 // ---------------- types (from the server) ----------------
 
@@ -22,6 +23,8 @@ type Doc = SavedDoc;
 type MonthRow = ReturnType<typeof managerYear>["months"][number];
 type Review = ReturnType<typeof previewManagerMonth>;
 type Applied = ReturnType<typeof applySavedMonth>;
+/** What a button adds: the payouts, the invoice lines, or only links the saved files to transactions already there. */
+type Scope = "income" | "lines" | "link";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const CHANNEL_NAMES = { airbnb: "Airbnb", vrbo: "VRBO", direct: "Booked direct", other: null };
@@ -29,6 +32,27 @@ const channelName = (c: string) => CHANNEL_NAMES[channelKind(c)] ?? c;
 const fileUrl = (d: Doc) => apiUrl(`/api/manager/documents/${d.id}/file`);
 const docLabel = (d: Doc) =>
   d.kind === "statement" ? "Owner statement" : `Invoice${d.reference ? ` #${d.reference}` : ""}`;
+/** "A", "A and B", "A, B and C". */
+const listOf = (items: string[]) =>
+  items.length < 3 ? items.join(" and ") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** What an apply did, in the parts that happened: "Added 2 transactions and linked the manager paperwork". */
+function doneText(done: Applied, attach: boolean) {
+  const added = done.created_income.length + done.created_expenses.length;
+  const text = listOf(
+    [
+      added ? `added ${plural(added, "transaction")}` : "",
+      done.tagged.length ? `noted the reservation on ${plural(done.tagged.length, "deposit")}` : "",
+      done.flagged.length
+        ? `flagged ${plural(done.flagged.length, "deposit")} that ${done.flagged.length === 1 ? "differs" : "differ"} from the statement`
+        : "",
+      attach && done.attachments ? "linked the manager paperwork" : "",
+    ].filter(Boolean),
+  );
+  return capitalize(text);
+}
 
 /** The property in the URL; manager paperwork is always per property. */
 function useMsProperty() {
@@ -248,7 +272,7 @@ function MonthView({ month }: { month: string }) {
   const [lineCat, setLineCat] = useState<Record<string, number>>({});
   const [tagIncome, setTagIncome] = useState(true);
   const [attach, setAttach] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<Scope | null>(null);
   const [done, setDone] = useState<Applied | null>(null);
   const [moving, setMoving] = useState<Record<number, string>>({});
   const [openTx, setOpenTx] = useState<number | null>(null);
@@ -275,7 +299,7 @@ function MonthView({ month }: { month: string }) {
       toast({ text: (e as Error).message, kind: "error" });
     }
   };
-  /** A badge that opens the ledger entry it refers to. */
+  /** A badge that opens the transaction it refers to. */
   const txLink = (id: number | undefined, tone: string, text: string, key?: number) =>
     id ? (
       <button
@@ -293,13 +317,23 @@ function MonthView({ month }: { month: string }) {
       </span>
     );
 
-  // Each fresh review pre-ticks everything that's missing.
+  // The first review ticks everything that's missing. A later one (after an Add) keeps what you unticked and the
+  // categories you picked, so adding one section doesn't undo your choices in the other.
   const [ticked, setTicked] = useState<Review | null>(null);
   if (p && p !== ticked) {
     setTicked(p);
-    setIncomeSel(new Set(p.income.filter((i) => i.status === "missing").map((i) => i.reservation_id)));
-    setLineSel(new Set(p.lines.filter((l) => l.status === "missing").map((l) => l.key)));
-    setLineCat({});
+    const incomeOpen = (r: Review) => r.income.filter((i) => i.status === "missing").map((i) => i.reservation_id);
+    const linesOpen = (r: Review) => r.lines.filter((l) => l.status !== "exists").map((l) => l.key);
+    setIncomeSel(nextTicks(ticked && new Set(incomeOpen(ticked)), incomeSel, incomeOpen(p)));
+    setLineSel(
+      nextTicks(
+        ticked && new Set(linesOpen(ticked)),
+        lineSel,
+        linesOpen(p),
+        p.lines.filter((l) => l.status === "missing").map((l) => l.key),
+      ),
+    );
+    setLineCat(keepPicks(lineCat, linesOpen(p)));
     setSubcategory((s) => s || p.subcategory);
   }
 
@@ -311,35 +345,42 @@ function MonthView({ month }: { month: string }) {
     return n;
   };
 
-  const apply = async () => {
+  const apply = async (scope: Scope) => {
     if (!p) return;
-    const needCat = p.lines.filter((l) => lineSel.has(l.key) && !l.category_id && !lineCat[l.key]);
+    const lineKeys = scope === "lines" ? [...lineSel] : [];
+    const needCat = p.lines.filter((l) => lineKeys.includes(l.key) && !l.category_id && !lineCat[l.key]);
     if (needCat.length)
       return toast({ text: `Pick a category for "${needCat[0]!.item}" (or untick it)`, kind: "error" });
-    setBusy(true);
+    setBusy(scope);
     try {
       const overrides: Record<string, { category: number }> = {};
-      for (const [k, c] of Object.entries(lineCat)) if (c) overrides[k] = { category: c };
+      for (const k of lineKeys) if (lineCat[k]) overrides[k] = { category: lineCat[k]! };
       const res = await api<Applied>(`manager/months/${month}/apply`, {
         method: "POST",
         json: {
           property_id: property.id,
           subcategory: p.subcategory,
           tag_income: tagIncome,
-          attach,
-          create_income: [...incomeSel],
-          create_lines: [...lineSel],
+          attach: scope === "link" || attach,
+          create_income: scope === "income" ? [...incomeSel] : [],
+          create_lines: lineKeys,
           overrides,
         },
       });
       setDone(res);
       const added = res.created_expenses.length + res.created_income.length;
-      toast({ text: added ? `Added ${plural(added, "transaction", "transactions")}` : "Saved", kind: "ok" });
+      toast({
+        text:
+          scope === "link"
+            ? `Linked manager paperwork to ${plural(p.summary.to_link, "transaction")}`
+            : `Added ${plural(added, "transaction")}`,
+        kind: "ok",
+      });
       reload();
     } catch (e) {
       toast({ text: (e as Error).message, kind: "error" });
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
@@ -347,7 +388,7 @@ function MonthView({ month }: { month: string }) {
     if (
       !(await confirm({
         title: "Remove this document?",
-        message: `${d.filename} will be removed. Transactions already added stay in the ledger.`,
+        message: `${d.filename} will be removed. Transactions already added stay as they are.`,
         confirm: "Remove",
         danger: true,
       }))
@@ -374,18 +415,11 @@ function MonthView({ month }: { month: string }) {
   };
 
   const income = p?.income ?? [];
-  const barShown = canWrite && incomeSel.size + lineSel.size > 0;
-  // the toasts move up while the bar is stuck to the bottom, so an Undo never hides under it
-  useEffect(() => {
-    if (!barShown) return;
-    document.documentElement.classList.add("has-bulk-bar");
-    return () => document.documentElement.classList.remove("has-bulk-bar");
-  }, [barShown]);
   const recorded = income.filter((i) => i.status !== "missing");
   const lines = p?.lines ?? [];
   const linesDone = lines.filter((l) => l.status === "exists");
-  const toAdd = incomeSel.size + lineSel.size;
   const missingCount = p?.summary.to_add ?? 0;
+  const toLink = p?.summary.to_link ?? 0;
   const toLook = (p?.checks ?? []).filter(needsLook);
   const explained = (p?.checks ?? []).filter((c) => c.explained);
   const recurring = p?.repeat_dismissals ?? [];
@@ -452,7 +486,7 @@ function MonthView({ month }: { month: string }) {
             <div>
               <h2>
                 {missingCount
-                  ? `${plural(missingCount, "thing")} missing from the ledger`
+                  ? `${plural(missingCount, "transaction")} to add`
                   : toLook.length
                     ? `Recorded, with ${plural(toLook.length, "thing")} to check`
                     : "Everything is recorded"}
@@ -466,21 +500,14 @@ function MonthView({ month }: { month: string }) {
                   .join(" · ")}
               </p>
               {canWrite && missingCount > 0 && (
-                <p className="small">Tick what to add in the lists below, then use the bar under them.</p>
+                <p className="small">Tick what to add in each list, then use the button at the bottom of that list.</p>
               )}
             </div>
           </section>
 
           {done && (
             <div className="alert ok">
-              <p>
-                Added {plural(done.created_income.length + done.created_expenses.length, "transaction", "transactions")}
-                , noted the reservation on {plural(done.tagged.length, "deposit")}
-                {done.flagged.length
-                  ? `, flagged ${plural(done.flagged.length, "deposit")} that ${done.flagged.length === 1 ? "differs" : "differ"} from the statement`
-                  : ""}
-                {attach ? `, and linked the files to ${plural(done.attachments, "transaction", "transactions")}` : ""}.
-              </p>
+              <p>{doneText(done, attach)}.</p>
             </div>
           )}
 
@@ -652,6 +679,17 @@ function MonthView({ month }: { month: string }) {
                   {p.unlisted_income.map((u) => `${fmtDate(u.date)} ${money(u.amount)}`).join(", ")}.
                 </p>
               )}
+              {canWrite && income.some((i) => i.status === "missing") && (
+                <div className="ms-add">
+                  <button
+                    className="btn small primary"
+                    disabled={busy !== null || incomeSel.size === 0}
+                    onClick={() => void apply("income")}
+                  >
+                    {busy === "income" ? "Adding…" : `Add ${plural(incomeSel.size, "transaction")}`}
+                  </button>
+                </div>
+              )}
             </details>
           )}
 
@@ -724,40 +762,32 @@ function MonthView({ month }: { month: string }) {
                   {p.subcategory ? `, under ${p.subcategory}` : ""}.
                 </p>
               )}
+              {canWrite && lines.some((l) => l.status !== "exists") && (
+                <div className="ms-add">
+                  <button
+                    className="btn small primary"
+                    disabled={busy !== null || lineSel.size === 0}
+                    onClick={() => void apply("lines")}
+                  >
+                    {busy === "lines" ? "Adding…" : `Add ${plural(lineSel.size, "transaction")}`}
+                  </button>
+                </div>
+              )}
             </details>
           )}
 
-          {canWrite && (
-            <div
-              className={`ms-apply ${toAdd ? "bulk-bar tx-bulk" : "card"}`}
-              role="region"
-              aria-label="Add to the ledger"
-            >
-              <span className="ms-apply-note">
-                {toAdd ? (
-                  <strong>
-                    {[
-                      incomeSel.size ? plural(incomeSel.size, "deposit") : "",
-                      lineSel.size ? plural(lineSel.size, "invoice line") : "",
-                    ]
-                      .filter(Boolean)
-                      .join(" and ")}{" "}
-                    to add
-                  </strong>
-                ) : missingCount ? (
-                  <span className="muted">Nothing ticked to add.</span>
-                ) : (
-                  <span className="muted">{attach ? "Link the files to their transactions." : "Nothing to add."}</span>
-                )}
+          {canWrite && toLink > 0 && (
+            <section className="card ms-link-card">
+              <span>
+                {capitalize(
+                  listOf(documents.map((d) => (d.kind === "statement" ? "the owner statement" : docLabel(d)))),
+                )}{" "}
+                {documents.length === 1 ? "isn't" : "aren't"} linked to {plural(toLink, "transaction")} yet.
               </span>
-              <button className="btn primary" disabled={busy} onClick={() => void apply()}>
-                {toAdd
-                  ? `Add ${plural(toAdd, "transaction", "transactions")}`
-                  : attach
-                    ? "Attach files to transactions"
-                    : "Save"}
+              <button className="btn small primary" disabled={busy !== null} onClick={() => void apply("link")}>
+                {busy === "link" ? "Linking…" : `Link manager paperwork to ${plural(toLink, "transaction")}`}
               </button>
-            </div>
+            </section>
           )}
 
           <details className="card ms-block ms-more">

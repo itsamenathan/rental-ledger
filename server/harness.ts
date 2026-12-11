@@ -490,12 +490,29 @@ export function generate(today: Date) {
     ),
   }));
 
+  // Last month's owner statement lists a stay whose deposit isn't in the ledger, beside the invoice's lines to add: the
+  // Manager month page then has a button under each of its two lists.
+  const [lmy, lmm] = months.at(-2)!;
+  const lastMonth = ymOf(lmy, lmm);
+  const lastMonthStatement = {
+    month: lastMonth,
+    csv: statementCsv(
+      [
+        ...stayList
+          .filter((st) => st.end.startsWith(lastMonth) && st.payout != null)
+          .map((st) => ({ ...st, channel: st.platform === "vrbo" ? "VRBO" : "Airbnb", payout: st.payout! })),
+        { channel: "Airbnb", start: `${lastMonth}-24`, end: `${lastMonth}-27`, payout: 1240 },
+      ].sort((a, b) => a.start.localeCompare(b.start)),
+    ),
+  };
+
   return {
     rows: rows.sort((a, b) => a.date.localeCompare(b.date)),
     occupancy,
     stays: stayList,
     directStays,
     statements,
+    lastMonthStatement,
     stateTax: {
       location_id: "12345678-0001",
       paid: { year: paidQ.y, quarter: paidQ.q },
@@ -975,10 +992,22 @@ async function reset() {
     });
   }
 
-  // The manager's invoices, saved as paperwork. The sample data has no owner statements, so that warning is marked
-  // as explained. So are the older months' other warnings (the second month repeats Minut and the hot tub, which only
+  // Last month's owner statement, then the manager's invoices, saved as paperwork. The older invoices' months have no
+  // owner statement, so that warning is marked as explained. So are the older months' other warnings (the second month repeats Minut and the hot tub, which only
   // count as recurring from the third), leaving last month with its lines to add and the repeat warnings.
   const managerDocs = await import("./services/manager-documents.ts");
+  await managerDocs.saveDocuments(
+    db,
+    admin,
+    [
+      {
+        filename: `Owner statement ${data.lastMonthStatement.month}.csv`,
+        contentType: "text/csv",
+        data: new TextEncoder().encode(data.lastMonthStatement.csv),
+      },
+    ],
+    { property_id: property.id, month: data.lastMonthStatement.month },
+  );
   for (const [k, inv] of data.managerInvoices.entries()) {
     await managerDocs.saveDocuments(
       db,
