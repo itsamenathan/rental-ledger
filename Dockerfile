@@ -22,6 +22,7 @@ COPY --chown=vp:vp package.json pnpm-lock.yaml pnpm-workspace.yaml .node-version
 RUN vp install --frozen-lockfile --prod
 
 # --- runtime: Node + built SPA + server source (run via Node type stripping) ---
+# scripts/runtime-smoke-test.sh starts the server from the same files: keep its list in step with the COPYs here.
 FROM debian:bookworm-slim AS runtime
 WORKDIR /app
 # Node 26 links against libatomic, which the slim image doesn't have.
