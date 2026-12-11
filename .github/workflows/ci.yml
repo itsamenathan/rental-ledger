@@ -17,8 +17,13 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      container_setup_changed: ${{ steps.setup.outputs.changed }}
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          # A pull request checks out its merge commit; its first parent shows what the pull request changed.
+          fetch-depth: 2
       - uses: voidzero-dev/setup-vp@v1.22.0
         with:
           node-version-file: .node-version
@@ -26,13 +31,26 @@ jobs:
       - run: vp check
       - run: vp test
       - run: vp build
+      - name: Start the server as the image would
+        run: scripts/runtime-smoke-test.sh
+      # The files that decide how the image is built and started. A new one goes in this list.
+      - name: Check whether the container setup changed
+        id: setup
+        if: github.event_name == 'pull_request'
+        run: |
+          files='Dockerfile|\.dockerignore|\.node-version|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml'
+          files="$files|scripts/docker-entrypoint\.sh|scripts/container-smoke-test\.sh|\.github/workflows/ci\.yml"
+          changed="$(git diff --no-renames --name-only HEAD^1 HEAD)"
+          if grep -qxE "$files" <<< "$changed"; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
 
-  # Builds the image after the checks pass, so a broken Dockerfile fails the pull request instead of main, then starts
-  # it with an empty data folder and waits for /healthz, so an image that builds but can't start fails too.
+  # Builds the image after the checks pass, then starts it with an empty data folder and waits for /healthz, so an image
+  # that builds but can't start fails too. A pull request only does this when it changes the container setup (a skipped
+  # job counts as passed), so a broken Dockerfile fails there instead of on main.
   # Only pushes to main publish ghcr.io/<owner>/<repo>:<short sha> and :latest, and only once the image has answered;
   # cleanup needs this job, so old images are kept when it fails.
   container:
     needs: check
+    if: github.event_name == 'push' || needs.check.outputs.container_setup_changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
