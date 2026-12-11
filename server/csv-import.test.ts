@@ -11,6 +11,7 @@ const { TEST_CATEGORIES } = await import("./test-categories.ts");
 const { users } = await import("./db/schema.ts");
 const ledger = await import("./services/ledger.ts");
 const imp = await import("./services/csv-import.ts");
+const { outflowValues } = await import("./services/provider-words.ts");
 const { listAudit } = await import("./services/audit.ts");
 
 function setup() {
@@ -80,6 +81,19 @@ describe("parsing", () => {
     const r = imp.inspectCsv(db, { text });
     expect(r.mapping).toMatchObject({ amount_mode: "direction", outflow_values: ["Debit"] });
     expect(imp.previewImport(db, { text, mapping: r.mapping }).rows.map((x) => x.amount)).toEqual([-4.5, 10]);
+  });
+
+  it("previews sent payments as money out when the in/out column is picked by hand", () => {
+    const { db } = setup();
+    const text =
+      "Date,Description,Amount,Kind\n2026-01-05,Rent,900.00,Payment Received\n2026-01-06,Plumber,120.00,Payment Sent\n";
+    const { mapping } = imp.inspectCsv(db, { text });
+    expect(mapping.columns.direction).toBeUndefined(); // "Kind" isn't guessed
+    // what the import page does when "Kind" is picked as the in/out column
+    const values = ["Payment Received", "Payment Sent"];
+    const picked = { ...mapping, amount_mode: "direction" as const, outflow_values: outflowValues(values) };
+    picked.columns = { ...mapping.columns, direction: "Kind" };
+    expect(imp.previewImport(db, { text, mapping: picked }).rows.map((x) => x.amount)).toEqual([900, -120]);
   });
 });
 

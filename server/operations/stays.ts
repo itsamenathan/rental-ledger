@@ -35,15 +35,16 @@ export const setOccupancyRows: Operation = defineOp({
 export const setOccupancy: Operation = defineOp({
   name: "set_occupancy",
   area: "occupancy",
-  description: "Create or replace a month's occupancy (nights booked, owner/personal nights, check-ins).",
+  description:
+    "Create or update a month's occupancy (nights booked, owner/personal nights, check-ins). Fields left out keep their saved values; owner nights come from owner stays in months that have any.",
   input: rental.occupancyInput,
   property: "one",
   rest: {
     method: "PUT",
     path: "/occupancy",
     doc:
-      "{month, nights_booked, owner_nights, check_ins}, or an array of them; owner_nights is ignored for months " +
-      "with owner stays (derived from them)",
+      "{month, nights_available?, nights_booked?, owner_nights?, check_ins?, notes?}, or an array of them; fields " +
+      "left out keep their saved values, and owner_nights is ignored for months with owner stays (derived from them)",
     arrayBody: { op: setOccupancyRows, key: "rows" },
   },
   run: ({ db, actor }, input) => rental.upsertOccupancy(db, actor, input),

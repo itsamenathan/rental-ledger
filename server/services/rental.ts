@@ -10,20 +10,31 @@ import { ownedId } from "../ownership.ts";
 
 // ======================= occupancy =======================
 
+/**
+ * A month's occupancy as sent: every field but the month is optional, and an omitted one keeps its saved value (or
+ * starts empty for a new month), so a caller that doesn't know about a field can't erase it.
+ */
 export const occupancyInput = z.object({
   property_id: z.number().int(),
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Use YYYY-MM"),
-  nights_available: z.number().int().min(0).max(31).nullable().optional(),
-  nights_booked: z.number().int().min(0).max(31).default(0).describe("Nights rented to guests at fair rental price"),
+  nights_available: z
+    .number()
+    .int()
+    .min(0)
+    .max(31)
+    .nullable()
+    .optional()
+    .describe("Nights the property could be rented; null for every day of the month"),
+  nights_booked: z.number().int().min(0).max(31).optional().describe("Nights rented to guests at fair rental price"),
   owner_nights: z
     .number()
     .int()
     .min(0)
     .max(31)
-    .default(0)
+    .optional()
     .describe("Personal-use nights (owner, family, below-market)"),
-  check_ins: z.number().int().min(0).default(0),
-  notes: z.string().max(2000).default(""),
+  check_ins: z.number().int().min(0).optional(),
+  notes: z.string().max(2000).optional(),
 });
 
 const occupancyCols = {
@@ -65,11 +76,14 @@ export function upsertOccupancy(db: DB, actor: Actor | null, raw: unknown) {
   // keep the stored one (it comes back if the stays are removed).
   const locked = monthHasStays(db, propertyId, o.month);
   const values = {
-    nightsAvailable: o.nights_available ?? daysInMonth(o.month),
-    nightsBooked: o.nights_booked,
-    ownerNights: locked ? (before?.owner_nights ?? 0) : o.owner_nights,
-    checkIns: o.check_ins,
-    notes: o.notes,
+    nightsAvailable:
+      o.nights_available === undefined
+        ? (before?.nights_available ?? daysInMonth(o.month))
+        : (o.nights_available ?? daysInMonth(o.month)),
+    nightsBooked: o.nights_booked ?? before?.nights_booked ?? 0,
+    ownerNights: (locked ? undefined : o.owner_nights) ?? before?.owner_nights ?? 0,
+    checkIns: o.check_ins ?? before?.check_ins ?? 0,
+    notes: o.notes ?? before?.notes ?? "",
   };
   db.insert(occupancy)
     .values({ propertyId, month: o.month, ...values })
@@ -193,17 +207,7 @@ export const rentalAudits = {
             .where(ownedId(db, occupancy, id))
             .get();
           if (!cur) throw notFound("Occupancy month");
-          upsertOccupancy(db, a, {
-            property_id: cur.propertyId,
-            month: cur.month,
-            nights_available: cur.nightsAvailable,
-            nights_booked: cur.nightsBooked,
-            // the saved number, not the one derived from owner stays: it is being written back
-            owner_nights: cur.ownerNights,
-            check_ins: cur.checkIns,
-            notes: cur.notes,
-            ...patch,
-          });
+          upsertOccupancy(db, a, { property_id: cur.propertyId, month: cur.month, ...patch });
         })
       : null,
   // the whole row was recorded

@@ -24,7 +24,7 @@ interface Row {
   manual_owner_nights: number | null;
 }
 
-type Draft = { nights_available: string; nights_booked: string; owner_nights: string; check_ins: string };
+type Draft = Partial<Record<"nights_available" | "nights_booked" | "owner_nights" | "check_ins", string>>;
 
 export default function Occupancy() {
   const { canWrite } = useSession();
@@ -45,7 +45,6 @@ export default function Occupancy() {
     void stays.reload();
     void todo.reload();
     void vsCalendar.reload();
-    window.dispatchEvent(new Event("todo:changed"));
   };
 
   const months = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`);
@@ -66,27 +65,19 @@ export default function Occupancy() {
     k === "owner_nights" && lockedOwner(m)
       ? String(rowFor(m)!.owner_nights)
       : (drafts[m]?.[k] ?? String(rowFor(m)?.[k] ?? ""));
-  const edit = (m: string, k: keyof Draft, v: string) =>
-    setDrafts((d) => ({
-      ...d,
-      [m]: {
-        nights_available: valueOf(m, "nights_available"),
-        nights_booked: valueOf(m, "nights_booked"),
-        owner_nights: valueOf(m, "owner_nights"),
-        check_ins: valueOf(m, "check_ins"),
-        ...d[m],
-        [k]: v,
-      },
-    }));
+  // a draft holds only the fields typed into; the server keeps the rest of the month as saved
+  const edit = (m: string, k: keyof Draft, v: string) => setDrafts((d) => ({ ...d, [m]: { ...d[m], [k]: v } }));
 
   const save = async () => {
+    const count = (v: string | undefined) => (v === undefined ? undefined : Number(v || 0));
     const rows = Object.entries(drafts).map(([month, d]) => ({
       property_id: propertyId,
       month,
-      nights_available: d.nights_available === "" ? null : Number(d.nights_available),
-      nights_booked: Number(d.nights_booked || 0),
-      owner_nights: Number(d.owner_nights || 0),
-      check_ins: Number(d.check_ins || 0),
+      nights_available:
+        d.nights_available === undefined ? undefined : d.nights_available === "" ? null : Number(d.nights_available),
+      nights_booked: count(d.nights_booked),
+      owner_nights: count(d.owner_nights),
+      check_ins: count(d.check_ins),
     }));
     try {
       await api("occupancy", { method: "PUT", json: rows });
