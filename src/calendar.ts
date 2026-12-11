@@ -28,19 +28,7 @@ export interface HistorySummary {
   statement_stays: number;
 }
 
-export interface HistoryImport {
-  listings: string[];
-  listing: string | null;
-  stays: number;
-  added: number;
-  updated: number;
-  unchanged: number;
-  on_calendar: number;
-  skipped_cancelled: number;
-  skipped_upcoming: number;
-  skipped_other_listings: number;
-  dry_run: boolean;
-}
+export type { HistoryImport } from "../server/services/calendar.ts";
 
 export function ago(iso: string | null) {
   if (!iso) return "never";

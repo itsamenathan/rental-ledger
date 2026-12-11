@@ -22,7 +22,8 @@ import { AppError, audit, badRequest, diff, notFound, requireWrite, type Actor }
 import { config } from "../config.ts";
 import { log, withSpan } from "../telemetry.ts";
 import { parseCsv } from "./csv.ts";
-import { savedReservations, toIsoDate } from "./manager-statement.ts";
+import { savedReservations } from "./manager-statement.ts";
+import { guessDateFormat, readDate } from "./provider-values.ts";
 import { BlockedAddressError, safeDownload } from "./safe-download.ts";
 import { parsePatch } from "./patch.ts";
 import { localToday } from "../dates.ts";
@@ -50,11 +51,8 @@ export const nightsBetween = (from: string, to: string) =>
 
 const unescape = (v: string) => v.replace(/\\([\\;,nN])/g, (_, c: string) => (c === "n" || c === "N" ? "\n" : c));
 
-/** DTSTART/DTEND value → YYYY-MM-DD. Date-times keep the date as written (check-in day). */
-function icsDate(value: string): string | null {
-  const m = /^(\d{4})(\d{2})(\d{2})/.exec(value.trim());
-  return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
-}
+/** DTSTART/DTEND value → YYYY-MM-DD, null when it isn't a calendar date. Date-times keep the date as written. */
+const icsDate = (value: string) => readDate(/^\d{8}/.exec(value.trim())?.[0]);
 
 /** Parse the VEVENTs of an iCalendar file. Cancelled events and events without a start date are skipped. */
 export function parseIcs(text: string): IcsEvent[] {
@@ -395,6 +393,8 @@ export interface HistoryImport {
   /** Stays that haven't ended: the linked calendar keeps those up to date. */
   skipped_upcoming: number;
   skipped_other_listings: number;
+  /** Rows whose dates aren't on the calendar (their confirmation code, or "row n"): left out. */
+  unreadable_rows: string[];
   dry_run: boolean;
 }
 
@@ -411,7 +411,7 @@ interface HistoryRow {
 }
 
 /** Columns are matched loosely (Airbnb's export, or any CSV with a code, check-in and checkout per stay). */
-export function parseReservationsCsv(text: string): HistoryRow[] {
+export function parseReservationsCsv(text: string): { rows: HistoryRow[]; unreadable: string[] } {
   const rows = parseCsv(text.replace(/^\uFEFF/, ""));
   const header = rows[0]?.map((h) => h.trim()) ?? [];
   const find = (re: RegExp) => header.findIndex((h) => re.test(h));
@@ -437,11 +437,20 @@ export function parseReservationsCsv(text: string): HistoryRow[] {
         `Found: ${header.filter(Boolean).join(", ") || "nothing"}`,
     );
   const out: HistoryRow[] = [];
-  for (const r of rows.slice(1)) {
-    const start = toIsoDate(r[col.start]);
-    const end = toIsoDate(r[col.end]);
-    if (!start || !end || end <= start) continue;
+  /** codes (or line numbers) of rows whose dates aren't on the calendar */
+  const unreadable: string[] = [];
+  const body = rows.slice(1).filter((r) => r.some((c) => c.trim()));
+  // Airbnb's export is month-first; a column with a first part over 12 is read day-first, never as an impossible date.
+  const format = guessDateFormat(body.flatMap((r) => [r[col.start] ?? "", r[col.end] ?? ""]));
+  for (const [n, r] of body.entries()) {
     const cell = (i: number) => (i >= 0 ? (r[i] ?? "").trim() : "");
+    const start = readDate(r[col.start], format);
+    const end = readDate(r[col.end], format);
+    if (!start || !end) {
+      unreadable.push(cell(col.code) || `row ${n + 2}`);
+      continue;
+    }
+    if (end <= start) continue;
     out.push({
       code: cell(col.code),
       start,
@@ -451,8 +460,13 @@ export function parseReservationsCsv(text: string): HistoryRow[] {
       status: cell(col.status),
     });
   }
-  if (!out.length) throw badRequest("No stays with a start and end date found in the file");
-  return out;
+  if (!out.length)
+    throw badRequest(
+      unreadable.length
+        ? `None of the stays' dates can be read (${unreadable.slice(0, 3).join(", ")}${unreadable.length > 3 ? "…" : ""}). Check the file's start and end date columns.`
+        : "No stays with a start and end date found in the file",
+    );
+  return { rows: out, unreadable };
 }
 
 /**
@@ -464,7 +478,7 @@ export function importReservationHistory(db: DB, actor: Actor | null, raw: unkno
   const i = historyInput.parse(raw);
   if (actor && !i.dry_run) requireWrite(actor);
   const propertyId = ownPropertyId(db, i.property_id);
-  const rows = parseReservationsCsv(i.csv);
+  const { rows, unreadable } = parseReservationsCsv(i.csv);
   const listings = [...new Set(rows.map((r) => r.listing).filter(Boolean))].sort();
   let listing: string | null = null;
   if (i.listing) {
@@ -489,6 +503,7 @@ export function importReservationHistory(db: DB, actor: Actor | null, raw: unkno
     skipped_cancelled: 0,
     skipped_upcoming: 0,
     skipped_other_listings: 0,
+    unreadable_rows: unreadable,
     dry_run: i.dry_run,
   };
   const stays = new Map<string, HistoryRow>();

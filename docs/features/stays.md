@@ -3,7 +3,8 @@
 - Booking calendar (`server/services/calendar.ts`): feed events are upserted by uid on each sync; a missing event is
   deleted only if it hasn't ended (cancelled). Older stays come from `calendar_events` rows with `source = 'history'`
   (an imported Airbnb reservations CSV, `feed_id` null, uid = confirmation code, past stays only; syncs never touch
-  them) and from saved manager statements (derived on every read, negative ids, nothing stored). `listEvents` drops a
+  them; a day-first export is read day-first via `guessDateFormat`, and rows whose dates still can't be read are
+  listed in `unreadable_rows` and left out) and from saved manager statements (derived on every read, negative ids, nothing stored). `listEvents` drops a
   reservation that overlaps one from a higher source (feed > history > statement). The production server refreshes
   linked feeds every `CALENDAR_REFRESH_MINUTES` (`server/scheduler.ts`, started in `main.ts`, never in `vp dev`).
 - Calendar grid (`src/pages/Calendar.tsx`): each reservation is a bar from the middle of its check-in day to the

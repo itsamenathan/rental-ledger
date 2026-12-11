@@ -9,6 +9,7 @@
 import type { DB } from "../db.ts";
 import { badRequest, type Actor } from "../context.ts";
 import { parseCsv } from "./csv.ts";
+import { rowReader } from "./provider-values.ts";
 import { isStripeExport, STRIPE_HEADERS as HEADERS } from "./fee-export-headers.ts";
 export { isStripeExport } from "./fee-export-headers.ts";
 import * as props from "./properties.ts";
@@ -57,12 +58,9 @@ export interface ParsedStripe {
   charges: StripeCharge[];
   /** Failed, uncaptured or test-mode rows, left out */
   skipped: number;
+  /** Charges left out because a date or amount in them can't be read, one sentence each */
+  unreadable: string[];
 }
-
-const money = (raw: string | undefined) => {
-  const n = Number((raw ?? "").replace(/[$,\s]/g, ""));
-  return Number.isFinite(n) ? n : 0;
-};
 
 export function parseStripeCsv(text: string): ParsedStripe {
   const [head, ...rows] = parseCsv(text.replace(/^﻿/, ""));
@@ -78,6 +76,7 @@ export function parseStripeCsv(text: string): ParsedStripe {
   const cell = (r: string[], i: number) => (i >= 0 ? (r[i] ?? "").trim() : "");
   const charges: StripeCharge[] = [];
   let skipped = 0;
+  const unreadable: string[] = [];
   for (const r of rows) {
     const status = cell(r, at.status).toLowerCase();
     const captured = cell(r, at.captured).toLowerCase();
@@ -87,9 +86,24 @@ export function parseStripeCsv(text: string): ParsedStripe {
       continue;
     }
     const id = cell(r, at.id);
-    const date = cell(r, at.created).slice(0, 10);
-    if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    if (!id) {
       skipped++;
+      continue;
+    }
+    // A date or amount that can't be read leaves the charge out (and says so) rather than counting as 0.
+    const read = rowReader();
+    const date = read.date("created", cell(r, at.created), { required: true });
+    const amounts = {
+      amount: read.money("amount", cell(r, at.amount)),
+      fee: read.money("fee", cell(r, at.fee)),
+      application_fee: read.money("application fee", cell(r, at.appFee)),
+      refunded: read.money("amount refunded", cell(r, at.refunded)),
+      disputed: read.money("disputed amount", cell(r, at.disputed)),
+    };
+    const refundedDate = read.date("refunded date", cell(r, at.refundedDate));
+    const problem = read.problem(`Charge ${id}`);
+    if (problem || !date) {
+      unreadable.push(problem!);
       continue;
     }
     // Hostaway-style descriptions: "Channel: homeaway - Guest: "Ann" - Stay 2026.09.01 -> 2026.09.04 - ..."
@@ -100,12 +114,8 @@ export function parseStripeCsv(text: string): ParsedStripe {
     charges.push({
       id,
       date,
-      amount: money(cell(r, at.amount)),
-      fee: money(cell(r, at.fee)),
-      application_fee: money(cell(r, at.appFee)),
-      refunded: money(cell(r, at.refunded)),
-      refunded_date: cell(r, at.refundedDate).slice(0, 10) || null,
-      disputed: money(cell(r, at.disputed)),
+      ...amounts,
+      refunded_date: refundedDate,
       currency: cell(r, at.currency).toLowerCase() || "usd",
       payout_id: cell(r, at.transfer) || null,
       guest,
@@ -114,7 +124,7 @@ export function parseStripeCsv(text: string): ParsedStripe {
       reservation_id: /Reservation Id:\s*(\w+)/i.exec(cell(r, at.description))?.[1] ?? "",
     });
   }
-  return { charges, skipped };
+  return { charges, skipped, unreadable };
 }
 
 // ======================= preview =======================
@@ -155,7 +165,7 @@ export function previewStripe(db: DB, raw: unknown) {
   const input = stripePreviewInput.parse(raw);
   const propertyId = props.resolvePropertyId(db, input.property);
   const parsed = parseStripeCsv(input.text);
-  const warnings: string[] = [];
+  const warnings: string[] = [...parsed.unreadable];
   const whoOf = (c: StripeCharge) =>
     [c.guest, c.reservation_id && `reservation ${c.reservation_id}`].filter(Boolean).join(", ");
 

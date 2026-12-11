@@ -35,3 +35,6 @@
   deleted payout frees the old rows' external ids, and those rows can't be restored beside the new pair. Header tests live in `fee-export-headers.ts`, shared with the app. The
   first import into a fee subcategory with no receipt rule of its own sets it to "never" (the
   export is the record; `receipt_rule_set` in the result).
+- The Stripe and Airbnb exports are read through `rowReader` (`provider-values.ts`): a charge, reservation line or
+  payout with a date or amount that can't be read is left out and becomes a preview warning (`unreadable` from the
+  parser), never an amount of 0. An unreadable Airbnb payout takes its reservations with it.

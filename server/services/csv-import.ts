@@ -19,6 +19,7 @@ import { auditLog, categories, importProfiles, transactions as t } from "../db/s
 import { currentPortfolioId } from "../portfolio.ts";
 import { audit, badRequest, cents, notFound, requireWrite, type Actor } from "../context.ts";
 import { parseCsv } from "./csv.ts";
+import { guessDateFormat, readDate, readMoney } from "./provider-values.ts";
 import { POSSIBLE_DUPLICATE_DAYS } from "./duplicate-window.ts";
 import { candidateCols, candidates, daysApart, isSameBankLine, sameReference, shiftDate } from "./existing-entries.ts";
 import * as ledger from "./ledger.ts";
@@ -107,88 +108,13 @@ function modeOf(xs: number[]) {
   return mode;
 }
 
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** Parse a date in common export shapes; see provider-values.ts. */
+export const parseImportDate = readDate;
+/** Parse money as signed dollars: null for an empty cell, NaN when it can't be read; see provider-values.ts. */
+export const parseImportAmount = readMoney;
 
-function ymd(y: number, m: number, d: number): string | null {
-  if (y < 100) y += 2000;
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
-  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-}
-
-/** Parse a date in common export shapes. `format` decides ambiguous numeric dates like 03/04/2026. */
-export function parseImportDate(raw: string, format: ImportMapping["date_format"] = "MDY"): string | null {
-  const s = raw.trim();
-  let m: RegExpMatchArray | null;
-  if ((m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/))) return ymd(+m[1]!, +m[2]!, +m[3]!);
-  if ((m = s.match(/^(\d{4})(\d{2})(\d{2})$/))) return ymd(+m[1]!, +m[2]!, +m[3]!);
-  if ((m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b/))) {
-    const [a, b, y] = [+m[1]!, +m[2]!, +m[3]!];
-    if (format === "YMD") return null;
-    return format === "DMY" ? ymd(y, b, a) : ymd(y, a, b);
-  }
-  const mon = (x: string) => MONTHS.indexOf(x.slice(0, 3).toLowerCase()) + 1;
-  // 05-Jan-2026, 5 Jan 2026
-  if ((m = s.match(/^(\d{1,2})[\s-]+([A-Za-z]{3,})\.?[\s,-]+(\d{2,4})\b/)) && mon(m[2]!))
-    return ymd(+m[3]!, mon(m[2]!), +m[1]!);
-  // Jan 5, 2026
-  if ((m = s.match(/^([A-Za-z]{3,})\.?\s+(\d{1,2}),?\s+(\d{2,4})\b/)) && mon(m[1]!))
-    return ymd(+m[3]!, mon(m[1]!), +m[2]!);
-  return null;
-}
-
-/** Guess the date format from a column's values (a first part over 12 means day-first). */
-export function detectDateFormat(values: string[]): ImportMapping["date_format"] {
-  let dmy = false;
-  let mdy = false;
-  let iso = 0;
-  let total = 0;
-  for (const v of values) {
-    const s = v.trim();
-    if (!s) continue;
-    total++;
-    if (/^\d{4}[-/.]?\d{1,2}[-/.]?\d{1,2}/.test(s)) iso++;
-    const m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}/);
-    if (m) {
-      if (+m[1]! > 12) dmy = true;
-      if (+m[2]! > 12) mdy = true;
-    }
-  }
-  if (total && iso === total) return "YMD";
-  return dmy && !mdy ? "DMY" : "MDY";
-}
-
-/**
- * Parse money as signed dollars. Handles $ / currency codes, thousands separators, (parentheses), trailing minus
- * and DR/CR suffixes. Returns null for an empty cell and NaN when it can't be read.
- */
-export function parseImportAmount(raw: string, format: ImportMapping["number_format"] = "us"): number | null {
-  let s = raw.trim();
-  if (!s || /^[-–—]$/.test(s)) return null;
-  if (!/\d/.test(s)) return NaN;
-  let sign = 1;
-  const suffix = s.match(/\s*\b(DR|CR)\.?$/i);
-  if (suffix) {
-    if (suffix[1]!.toUpperCase() === "DR") sign = -1;
-    s = s.slice(0, suffix.index);
-  }
-  if (/^\(.*\)$/.test(s)) {
-    sign = -sign;
-    s = s.slice(1, -1);
-  }
-  s = s.replace(/[^\d.,+-]/g, "");
-  if (s.endsWith("-")) {
-    sign = -sign;
-    s = s.slice(0, -1);
-  }
-  if (s.startsWith("-")) {
-    sign = -sign;
-    s = s.slice(1);
-  } else if (s.startsWith("+")) s = s.slice(1);
-  s = format === "eu" ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
-  if (!/^(\d+\.?\d*|\.\d+)$/.test(s)) return s === "" ? null : NaN;
-  return sign * Number(s);
-}
+/** Guess the date format from a column's values; see provider-values.ts. */
+export const detectDateFormat = guessDateFormat;
 
 function detectNumberFormat(values: string[]): ImportMapping["number_format"] {
   let eu = 0;
