@@ -181,6 +181,12 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Fired on window after any write through `api()` succeeds (not signing in or out), so what shows saved data elsewhere on screen (the nav's To
+ * do badge) can reload without each page remembering to say so.
+ */
+export const SAVED_EVENT = "api:saved";
+
 export async function api<T = unknown>(
   path: string,
   init: RequestInit & { json?: unknown; portfolio?: string | null } = {},
@@ -188,7 +194,8 @@ export async function api<T = unknown>(
   const { json, portfolio, ...rest } = init;
   const headers = new Headers(rest.headers);
   if (json !== undefined) headers.set("content-type", "application/json");
-  const res = await fetch(portfolio === undefined ? apiUrl(path) : apiUrl(path, portfolio), {
+  const url = portfolio === undefined ? apiUrl(path) : apiUrl(path, portfolio);
+  const res = await fetch(url, {
     credentials: "same-origin",
     ...rest,
     headers,
@@ -201,12 +208,16 @@ export async function api<T = unknown>(
     // A server fault names its trace (the `traceresponse` header's trace id, shortened) to look up in the traces.
     const ref = res.status >= 500 ? res.headers.get("traceresponse")?.split("-")[1]?.slice(0, 8) : undefined;
     const msg = (body?.error ?? `${res.status} ${res.statusText}`) + (ref ? ` (ref ${ref})` : "");
-    if (res.status === 401 && !path.includes("/auth/")) window.dispatchEvent(new Event("auth:expired"));
+    if (res.status === 401 && !url.startsWith("/api/auth/")) window.dispatchEvent(new Event("auth:expired"));
     // Removed from this portfolio (or it was archived) while the page was open.
     if (res.status === 403 && (body?.details as { code?: string } | undefined)?.code === "no_access")
       window.dispatchEvent(new Event(PORTFOLIO_LOST_EVENT));
     throw new ApiError(res.status, msg, body?.details);
   }
+  const method = (rest.method ?? "GET").toUpperCase();
+  // signing in or out isn't a save, and after signing out the badge can't be read anyway
+  if (method !== "GET" && method !== "HEAD" && !url.startsWith("/api/auth/"))
+    window.dispatchEvent(new Event(SAVED_EVENT));
   return data as T;
 }
 
