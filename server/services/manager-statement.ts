@@ -20,6 +20,7 @@ import { createTransaction, possibleDuplicateRows, updateTransaction } from "./l
 import { listCategories, type Category } from "./categories.ts";
 import type { Audits } from "./reversal.ts";
 import { withSpan } from "../telemetry.ts";
+import { needsLook, NOTHING_SAVED, type Check } from "./manager-check.ts";
 import { ownedId } from "../ownership.ts";
 import {
   addDays,
@@ -194,19 +195,6 @@ export interface LineView extends InvoiceLine {
   date: string;
   /** Not in the ledger yet: entries that look like the one that would be added (see `IncomeRowView`). */
   possible_duplicates?: PossibleDuplicates;
-}
-
-export interface Check {
-  level: "ok" | "warn" | "info";
-  text: string;
-  /** Warnings only: identifies the check for "mark as explained" (changes if the amounts change). */
-  key?: string;
-  /** A warning someone marked as explained: shown as a note, no longer counted. */
-  explained?: { note: string; at: string };
-  /** "income" / "lines" for the payout and invoice-line coverage checks (the page's headline already says this). */
-  code?: "income" | "lines";
-  /** An invoice item billed again (services/invoice-repeats.ts): its normalized phrase, for "This recurs". */
-  phrase?: string;
 }
 
 const norm = (s: string) =>
@@ -498,7 +486,7 @@ function analyze(db: DB, input: PreviewInput, ctx?: ManagerContext): Analysis {
   const warnings: string[] = [];
   if (!direct) {
     const saved = monthPaperwork(context.paperwork, month);
-    if (!saved.saved) throw badRequest(`No saved statement or invoice for ${month}`);
+    if (!saved.saved) throw badRequest(`No saved statement or invoice for ${month}`, { code: NOTHING_SAVED });
     warnings.push(...saved.warnings);
     statement = saved.statement;
     invoices.push(...saved.invoices.map((i) => ({ ...i.invoice, documentId: i.docId })));
@@ -836,7 +824,7 @@ function analyze(db: DB, input: PreviewInput, ctx?: ManagerContext): Analysis {
 }
 
 function view(db: DB, a: Analysis) {
-  const toCheck = a.checks.filter((c) => c.level === "warn" && !c.code).length;
+  const toCheck = a.checks.filter(needsLook).length;
   const toAdd =
     a.income.filter((i) => i.status === "missing").length + a.lines.filter((l) => l.status !== "exists").length;
   return {

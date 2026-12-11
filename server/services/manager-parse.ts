@@ -6,6 +6,8 @@
 import { z } from "zod";
 import { badRequest, cents } from "../context.ts";
 import { parseCsv } from "./csv.ts";
+import { readCents, readDate, rowReader, unreadable } from "./provider-values.ts";
+import { channelKind } from "./provider-words.ts";
 
 // ======================= small helpers (shared with the reconciliation) =======================
 
@@ -37,49 +39,17 @@ export const prevMonth = (iso: string) => {
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
 };
 
-/** "$1,234.56", "(12.00)", "-$5" → integer cents. Anything else → null. */
-export function moneyToCents(raw: string | undefined): number | null {
-  if (raw == null) return null;
-  let s = raw.trim();
-  if (!s) return null;
-  let neg = false;
-  if (/^\(.*\)$/.test(s)) {
-    neg = true;
-    s = s.slice(1, -1);
-  }
-  if (s.startsWith("-")) {
-    neg = !neg;
-    s = s.slice(1);
-  }
-  s = s.replace(/^\$/, "").replace(/,/g, "");
-  if (!/^\d+(\.\d+)?$/.test(s)) return null;
-  const c = Math.round(Number(s) * 100);
-  return neg ? -c : c;
-}
-
-export function toIsoDate(raw: string | undefined): string | null {
-  const s = (raw ?? "").trim();
-  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (m) return `${m[1]}-${m[2]!.padStart(2, "0")}-${m[3]!.padStart(2, "0")}`;
-  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
-  if (m) return `${m[3]!.length === 2 ? `20${m[3]}` : m[3]}-${m[1]!.padStart(2, "0")}-${m[2]!.padStart(2, "0")}`;
-  return null;
-}
-
 export const usd = (c: number) =>
   `${c < 0 ? "-" : ""}$${(Math.abs(c) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export const isAirbnb = (r: { channel: string }) => /airbnb/i.test(r.channel);
+export const isAirbnb = (r: { channel: string }) => channelKind(r.channel) === "airbnb";
 export const channelLabel = (rs: { channel: string }[]) =>
   [
     ...new Set(
-      rs.map((r) =>
-        /vrbo|homeaway/i.test(r.channel)
-          ? "VRBO"
-          : /booking ?engine|direct/i.test(r.channel)
-            ? "direct-booking"
-            : r.channel || "other",
-      ),
+      rs.map((r) => {
+        const kind = channelKind(r.channel);
+        return kind === "vrbo" ? "VRBO" : kind === "direct" ? "direct-booking" : r.channel || "other";
+      }),
     ),
   ].join("/");
 export const shortDate = (iso: string) =>
@@ -183,29 +153,49 @@ export function parseStatementCsv(text: string): ParsedStatement {
   const warnings: string[] = [];
   const reservations: Reservation[] = [];
   let totalsPayout: number | null = null;
-  const num = (r: string[], i: number) => (i >= 0 ? (moneyToCents(r[i]) ?? 0) / 100 : 0);
-
   for (const r of rows.slice(1)) {
     const first = (r[0] ?? "").trim();
     if (/^totals?$/i.test(first)) {
-      totalsPayout ??= moneyToCents(r[col.payout]);
+      const total = readCents(r[col.payout]);
+      if (unreadable(total))
+        warnings.push(`The TOTALS row's payout "${(r[col.payout] ?? "").trim()}" can't be read, so it wasn't checked.`);
+      else totalsPayout ??= total;
       continue;
     }
     const id = (r[col.id] ?? "").trim();
-    const checkIn = toIsoDate(r[col.checkIn]);
-    const checkOut = toIsoDate(r[col.checkOut]);
-    if (!id || !checkIn || !checkOut) continue; // spacer / portfolio total rows
-    const payout = moneyToCents(r[col.payout]);
-    if (payout == null) {
-      warnings.push(`Reservation ${id}: payout "${r[col.payout]}" isn't an amount; skipped`);
+    if (!id) continue; // spacer / portfolio total rows
+    const cell = (i: number) => (i >= 0 ? r[i] : undefined);
+    // A date or amount that can't be read leaves the reservation out (and says so) rather than counting it as 0.
+    const read = rowReader();
+    const checkIn = read.date("check-in", cell(col.checkIn), { required: true });
+    const checkOut = read.date("check-out", cell(col.checkOut), { required: true });
+    const payoutRaw = (cell(col.payout) ?? "").trim();
+    const payoutDollars = read.money("payout", payoutRaw);
+    if (!payoutRaw) read.bad.push('payout ""');
+    const fees = {
+      cleaning_fee: read.money("cleaning fee", cell(col.cleaning)),
+      management_fee: read.money("management fee", cell(col.management)),
+      channel_fee: read.money("channel fee", cell(col.channelFee)),
+      insurance_waiver: read.money("insurance waiver", cell(col.waiver)),
+      commission: read.money("commission", cell(col.commission)),
+      taxes: read.money("taxes", cell(col.taxes)),
+      processing_fee: read.money("processing fee", cell(col.processing)),
+    };
+    const rent = read.money("rent", cell(col.rent));
+    const cancellation = read.money("cancellation payout", cell(cancellationCol));
+    const booked = read.date("reservation date", cell(col.booked));
+    const problem = read.problem(`Reservation ${id}`);
+    if (problem || !checkIn || !checkOut) {
+      warnings.push(problem!);
       continue;
     }
     // Anything money-like in a column we don't model (pet fees, discounts, cancellations...) needs a human look.
     const extra: string[] = [];
     header.forEach((h, i) => {
       if (modeled.has(i) || !/^\(?-?\$/.test((r[i] ?? "").trim())) return;
-      const c = moneyToCents(r[i]);
-      if (c) extra.push(`"${h}" ${usd(c)}`);
+      const c = readCents(r[i]);
+      if (unreadable(c)) extra.push(`"${h}" "${(r[i] ?? "").trim()}"`);
+      else if (c) extra.push(`"${h}" ${usd(c)}`);
     });
     if (extra.length) warnings.push(`Reservation ${id}: amounts in columns that aren't modeled: ${extra.join(", ")}`);
     reservations.push({
@@ -215,18 +205,12 @@ export function parseStatementCsv(text: string): ParsedStatement {
       check_in: checkIn,
       check_out: checkOut,
       nights: col.nights >= 0 ? Number(r[col.nights] ?? 0) || 0 : Math.max(0, dayNumber(checkOut) - dayNumber(checkIn)),
-      payout: payout / 100,
-      cleaning_fee: num(r, col.cleaning),
-      management_fee: num(r, col.management),
-      channel_fee: num(r, col.channelFee),
-      insurance_waiver: num(r, col.waiver),
-      commission: num(r, col.commission),
-      taxes: num(r, col.taxes),
-      processing_fee: num(r, col.processing),
-      booked: col.booked >= 0 ? toIsoDate(r[col.booked]) : null,
+      payout: cents(payoutDollars) / 100,
+      ...fees,
+      booked,
       cancelled:
         (col.nights >= 0 && (r[col.nights] ?? "").trim() !== "" && Number(r[col.nights]) === 0) ||
-        (num(r, cancellationCol) !== 0 && (col.rent < 0 || num(r, col.rent) === 0)),
+        (cancellation !== 0 && (col.rent < 0 || rent === 0)),
     });
   }
   if (!reservations.length) throw badRequest("No reservations found in the statement CSV");
@@ -272,11 +256,8 @@ export const invoiceSchema = z.object({
 });
 export type Invoice = z.infer<typeof invoiceSchema> & { warnings?: string[] };
 
-function longDate(raw: string | undefined): string | null {
-  const m = raw?.match(/([A-Za-z]+)\.?\s+(\d{1,2}),\s*(\d{4})/);
-  const mi = m ? MONTHS.indexOf(m[1]!.toLowerCase()) : -1;
-  return m && mi >= 0 ? `${m[3]}-${String(mi + 1).padStart(2, "0")}-${m[2]!.padStart(2, "0")}` : null;
-}
+/** "November 6, 2026" in an invoice's text → 2026-11-06; null when there's none or it isn't on the calendar. */
+const longDate = (raw: string | undefined) => readDate(raw?.match(/[A-Za-z]+\.?\s+\d{1,2},\s*\d{4}/)?.[0]);
 
 /**
  * Parses the text of an invoice laid out as "Item  Qty  $Price  $Total" rows, each optionally followed by detail lines.
@@ -302,8 +283,8 @@ export function parseInvoiceText(text: string): Invoice {
       current = {
         item: m[1]!,
         quantity: Number(m[2]),
-        unit: moneyToCents(m[3])! / 100,
-        total: moneyToCents(m[4])! / 100,
+        unit: readCents(m[3])! / 100,
+        total: readCents(m[4])! / 100,
         details: [],
       };
       items.push(current);
@@ -320,7 +301,7 @@ export function parseInvoiceText(text: string): Invoice {
     // A trailing "... $168.51" on a detail line is the manager restating the line total; drop that summary line.
     const details = i.details.filter((d) => {
       const t = d.match(/\$([\d,]+\.\d{2})$/);
-      return !(t && moneyToCents(t[1]) === cents(i.total));
+      return !(t && readCents(t[1]) === cents(i.total));
     });
     return {
       item: i.item,
@@ -333,7 +314,7 @@ export function parseInvoiceText(text: string): Invoice {
 
   const joined = lines.join("\n");
   const totalM = joined.match(/(?<![A-Za-z])Total:\s*\$([\d,]+\.\d{2})/);
-  const total = totalM ? moneyToCents(totalM[1])! / 100 : null;
+  const total = totalM ? readCents(totalM[1])! / 100 : null;
   const sum = parsedLines.reduce((s, l) => s + cents(l.amount), 0);
   if (total == null) warnings.push("No invoice Total found; line items could not be verified");
   else if (cents(total) !== sum)

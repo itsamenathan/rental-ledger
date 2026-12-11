@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
-import { api, DEFAULT_SETTINGS, type Me } from "./api.ts";
+import { api, DEFAULT_SETTINGS, SAVED_EVENT, type Me } from "./api.ts";
 import {
   BASENAME,
   PORTFOLIO_LOST_EVENT,
@@ -300,13 +300,20 @@ function Shell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [navigate, scope.key]);
 
-  // Refresh the badge when something is fixed on the To do page.
+  // Refresh the badge after any save (api() announces each one); a burst of saves reloads it once.
+  const reloadTodo = todo.reload;
   useEffect(() => {
-    const onChange = () => void todo.reload();
-    window.addEventListener("todo:changed", onChange);
-    return () => window.removeEventListener("todo:changed", onChange);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onSaved = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void reloadTodo(), 300);
+    };
+    window.addEventListener(SAVED_EVENT, onSaved);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener(SAVED_EVENT, onSaved);
+    };
+  }, [reloadTodo]);
   const badge = (to: string) =>
     to === "/todo" && todo.data?.total ? <span className="nav-count">{todo.data.total}</span> : null;
 

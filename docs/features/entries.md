@@ -37,7 +37,7 @@
   direct/indirect following the category until picked, a known payee filling the category, the category carried over
   by "Save & add another"), and the create payload and offline edit's patch (`changedFields`). A new entry field goes in
   that file only: `Seed`, `seedFromPayload`, `PATCH_KEYS`, `Draft`, `startDraft`, `EntryPayload` and `toSave`; payloads already in someone's outbox keep opening.
-- Possible duplicates (`GLOSSARY.md`, `possibleDuplicates` in `ledger.ts`): a warning, never a refusal. One rule: live
+- Possible duplicates (`GLOSSARY.md`, `possibleDuplicates` in `existing-entries.ts`): a warning, never a refusal. One rule: live
   entries of the same property with exactly the same signed amount within `POSSIBLE_DUPLICATE_DAYS` (3,
   `server/services/duplicate-window.ts`, shared with the CSV import's default `window_days` and the app), payout fee rows
   (`notFeeImport`) and trashed entries left out. The entry form (new entries only, `onOpenEntry` from `AddEntry`) asks
@@ -47,8 +47,14 @@
   `mcp.omit` in `server/operations/entries.ts`, not taken by bulk) and the server saves it with `needs_review` and a note naming the
   matches; an online "save anyway" is never flagged. The Manager review's preview adds `possible_duplicates` to the
   missing payouts and invoice lines it would add, leaving out every entry the review has claimed (matched deposits and
-  lines in any saved statement, deposits tagged as another stay's); applying doesn't check again. Bulk add
-  (`findDuplicates`), CSV import (`findMatches`), payout fees and state tax keep their own matching and don't use it.
+  lines in any saved statement, deposits tagged as another stay's); applying doesn't check again.
+- "Is this already in the books?" is answered in `server/services/existing-entries.ts`: the candidates (live, this
+  portfolio, payout fee rows left out: `candidateWhere`), how references compare (`sameReference`: case and spacing
+  don't count; `referencesAgree`: a missing one never disagrees), and the two kinds of match. A possible duplicate is
+  for the person to decide; the same bank line (`isSameBankLine`: same property, date and amount, references agree)
+  is skipped by an import: bulk add with `skip_duplicates` (`findDuplicates`, after the external id) and the CSV
+  preview's "duplicate" rows (`findMatches`, which tries equal references first). Payout fees and state tax match
+  deposits by their own rules.
   The quick "Add $…" on a missing recurring bill (`RecurringAlertRow`) posts directly and doesn't warn.
   Entries already saved are scanned by the same rule (`server/services/duplicate-scan.ts`): connected groups (day 1, 4,
   7 are one) over the whole history, one To do row each ("Possible duplicates", `PossibleDuplicateRow`; the newest 5,

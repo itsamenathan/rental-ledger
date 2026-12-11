@@ -209,20 +209,11 @@ export function applyCalendarToOccupancy(db: DB, actor: Actor | null, raw: unkno
           reason: `The calendar has fewer nights (${c.calendar!.nights_booked}) than saved (${c.stored!.nights_booked}); confirm to use it`,
         });
       else {
-        const cur = db
-          .select()
-          .from(occupancy)
-          .where(and(eq(occupancy.propertyId, propertyId), eq(occupancy.month, month)))
-          .get();
         upsertOccupancy(db, actor, {
           property_id: propertyId,
           month,
-          nights_available: cur?.nightsAvailable ?? null,
           nights_booked: c.calendar!.nights_booked,
           check_ins: c.calendar!.check_ins,
-          // the stored number, not the derived one: upsertOccupancy keeps it anyway while the month has stays
-          owner_nights: cur?.ownerNights ?? 0,
-          notes: cur?.notes ?? "",
         });
         applied.push({
           month,

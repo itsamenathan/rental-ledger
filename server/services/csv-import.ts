@@ -5,26 +5,30 @@
  * profile whose headers match, else guesses from header names); `previewImport` applies a mapping and checks every
  * row against the ledger; the rows the user keeps are written with `commitImport` (bulkCreate, so undo works).
  *
- * Duplicate check, one-to-one (each existing transaction can be claimed by one file row):
- *  - "duplicate": same external id, or same property + date + amount with an equal (or missing) bank description
+ * Duplicate check, one-to-one (each existing transaction can be claimed by one file row), over the candidates of
+ * existing-entries.ts:
+ *  - "duplicate": same external id, or the same bank line (same property + date + amount, bank descriptions equal
+ *    ignoring case and spacing, or one missing)
  *  - "possible": same property + amount within ±window days (the bank may post a day or two later, or the row
  *    was entered by hand / imported from another provider with different wording)
  */
-import { and, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { auditLog, categories, importProfiles, transactions as t } from "../db/schema.ts";
 import { currentPortfolioId } from "../portfolio.ts";
 import { audit, badRequest, cents, notFound, requireWrite, type Actor } from "../context.ts";
 import { parseCsv } from "./csv.ts";
+import { guessDateFormat, readDate, readMoney } from "./provider-values.ts";
 import { POSSIBLE_DUPLICATE_DAYS } from "./duplicate-window.ts";
-import { notFeeImport } from "./fee-sources.ts";
+import { candidateCols, candidates, daysApart, isSameBankLine, sameReference, shiftDate } from "./existing-entries.ts";
 import * as ledger from "./ledger.ts";
 import { listCategories } from "./categories.ts";
 import { resolvePropertyId } from "./properties.ts";
 import type { Audits } from "./reversal.ts";
 import { withSpan } from "../telemetry.ts";
 import { owned, ownedId } from "../ownership.ts";
+import { outflowValues } from "./provider-words.ts";
 
 // ======================= mapping =======================
 
@@ -104,88 +108,13 @@ function modeOf(xs: number[]) {
   return mode;
 }
 
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** Parse a date in common export shapes; see provider-values.ts. */
+export const parseImportDate = readDate;
+/** Parse money as signed dollars: null for an empty cell, NaN when it can't be read; see provider-values.ts. */
+export const parseImportAmount = readMoney;
 
-function ymd(y: number, m: number, d: number): string | null {
-  if (y < 100) y += 2000;
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
-  return `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-}
-
-/** Parse a date in common export shapes. `format` decides ambiguous numeric dates like 03/04/2026. */
-export function parseImportDate(raw: string, format: ImportMapping["date_format"] = "MDY"): string | null {
-  const s = raw.trim();
-  let m: RegExpMatchArray | null;
-  if ((m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/))) return ymd(+m[1]!, +m[2]!, +m[3]!);
-  if ((m = s.match(/^(\d{4})(\d{2})(\d{2})$/))) return ymd(+m[1]!, +m[2]!, +m[3]!);
-  if ((m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})\b/))) {
-    const [a, b, y] = [+m[1]!, +m[2]!, +m[3]!];
-    if (format === "YMD") return null;
-    return format === "DMY" ? ymd(y, b, a) : ymd(y, a, b);
-  }
-  const mon = (x: string) => MONTHS.indexOf(x.slice(0, 3).toLowerCase()) + 1;
-  // 05-Jan-2026, 5 Jan 2026
-  if ((m = s.match(/^(\d{1,2})[\s-]+([A-Za-z]{3,})\.?[\s,-]+(\d{2,4})\b/)) && mon(m[2]!))
-    return ymd(+m[3]!, mon(m[2]!), +m[1]!);
-  // Jan 5, 2026
-  if ((m = s.match(/^([A-Za-z]{3,})\.?\s+(\d{1,2}),?\s+(\d{2,4})\b/)) && mon(m[1]!))
-    return ymd(+m[3]!, mon(m[1]!), +m[2]!);
-  return null;
-}
-
-/** Guess the date format from a column's values (a first part over 12 means day-first). */
-export function detectDateFormat(values: string[]): ImportMapping["date_format"] {
-  let dmy = false;
-  let mdy = false;
-  let iso = 0;
-  let total = 0;
-  for (const v of values) {
-    const s = v.trim();
-    if (!s) continue;
-    total++;
-    if (/^\d{4}[-/.]?\d{1,2}[-/.]?\d{1,2}/.test(s)) iso++;
-    const m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.]\d{2,4}/);
-    if (m) {
-      if (+m[1]! > 12) dmy = true;
-      if (+m[2]! > 12) mdy = true;
-    }
-  }
-  if (total && iso === total) return "YMD";
-  return dmy && !mdy ? "DMY" : "MDY";
-}
-
-/**
- * Parse money as signed dollars. Handles $ / currency codes, thousands separators, (parentheses), trailing minus
- * and DR/CR suffixes. Returns null for an empty cell and NaN when it can't be read.
- */
-export function parseImportAmount(raw: string, format: ImportMapping["number_format"] = "us"): number | null {
-  let s = raw.trim();
-  if (!s || /^[-–—]$/.test(s)) return null;
-  if (!/\d/.test(s)) return NaN;
-  let sign = 1;
-  const suffix = s.match(/\s*\b(DR|CR)\.?$/i);
-  if (suffix) {
-    if (suffix[1]!.toUpperCase() === "DR") sign = -1;
-    s = s.slice(0, suffix.index);
-  }
-  if (/^\(.*\)$/.test(s)) {
-    sign = -sign;
-    s = s.slice(1, -1);
-  }
-  s = s.replace(/[^\d.,+-]/g, "");
-  if (s.endsWith("-")) {
-    sign = -sign;
-    s = s.slice(0, -1);
-  }
-  if (s.startsWith("-")) {
-    sign = -sign;
-    s = s.slice(1);
-  } else if (s.startsWith("+")) s = s.slice(1);
-  s = format === "eu" ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
-  if (!/^(\d+\.?\d*|\.\d+)$/.test(s)) return s === "" ? null : NaN;
-  return sign * Number(s);
-}
+/** Guess the date format from a column's values; see provider-values.ts. */
+export const detectDateFormat = guessDateFormat;
 
 function detectNumberFormat(values: string[]): ImportMapping["number_format"] {
   let eu = 0;
@@ -279,15 +208,13 @@ const HEADER_GUESSES: [ImportField, RegExp][] = [
 
 const REFERENCE_CANDIDATE = /description|^details?$|narrative|^action$|^transaction$|^particulars$|memo/i;
 
-const OUTFLOW_WORDS = /^(debit|dr|d|withdrawal|withdraw|charge|purchase|sale|out|payment sent|fee|-)$/i;
-
 function guessMapping(sheet: Sheet): ImportMapping {
   const columns: ImportMapping["columns"] = {};
   const used = new Set<number>();
   const directionValues = (i: number) => distinct(sheet.rows.map((r) => r.cells[i] ?? "").filter((v) => v.trim()));
   const looksLikeDirection = (i: number) => {
     const vals = directionValues(i);
-    return vals.length > 0 && vals.length <= 6 && vals.some((v) => OUTFLOW_WORDS.test(v));
+    return vals.length > 0 && vals.length <= 6 && outflowValues(vals).length > 0;
   };
   if (sheet.has_header) {
     for (const [field, re] of HEADER_GUESSES) {
@@ -350,7 +277,7 @@ function guessMapping(sheet: Sheet): ImportMapping {
     delete columns.money_in;
     if (columns.direction) {
       amount_mode = "direction";
-      outflow_values = directionValues(columnIndex(sheet, columns.direction)).filter((v) => OUTFLOW_WORDS.test(v));
+      outflow_values = outflowValues(directionValues(columnIndex(sheet, columns.direction)));
     }
   } else {
     delete columns.direction;
@@ -768,35 +695,15 @@ export function previewImport(db: DB, raw: unknown) {
   };
 }
 
-/** Mark rows that are already in the ledger. Each existing transaction matches at most one row. */
+/**
+ * Mark rows that are already in the ledger (existing-entries.ts): the same transaction id, then the same bank line
+ * ("duplicate"), then a possible duplicate within `windowDays` ("possible"). Each existing entry matches one row.
+ */
 function findMatches(db: DB, rows: PreviewRow[], windowDays: number) {
   const live = rows.filter((r) => r.status === "new");
   if (!live.length) return;
   const claimed = new Set<number>();
-  const cols = {
-    id: t.id,
-    property_id: t.propertyId,
-    date: t.date,
-    amount_cents: t.amountCents,
-    category: categories.name,
-    vendor: t.vendor,
-    reference: t.reference,
-    description: t.description,
-    external_id: t.externalId,
-    deleted_at: t.deletedAt,
-  };
-  type Cand = {
-    id: number;
-    property_id: number;
-    date: string;
-    amount_cents: number;
-    category: string;
-    vendor: string;
-    reference: string;
-    description: string;
-    external_id: string | null;
-    deleted_at: string | null;
-  };
+  type Cand = ReturnType<typeof candidates>[number] & { deleted_at?: string | null };
   const toMatch = (c: Cand, reason: string): ExistingMatch => ({
     id: c.id,
     date: c.date,
@@ -815,7 +722,7 @@ function findMatches(db: DB, rows: PreviewRow[], windowDays: number) {
     const byId = new Map<string, Cand>();
     for (let i = 0; i < ids.length; i += 500)
       for (const c of db
-        .select(cols)
+        .select({ ...candidateCols, external_id: t.externalId, deleted_at: t.deletedAt })
         .from(t)
         .innerJoin(categories, eq(categories.id, t.categoryId))
         .where(and(inArray(t.externalId, ids.slice(i, i + 500)), owned(db, t)))
@@ -831,24 +738,12 @@ function findMatches(db: DB, rows: PreviewRow[], windowDays: number) {
   }
 
   const dates = live.map((r) => r.date!).sort();
-  const shift = (d: string, n: number) => new Date((dayNumber(d) + n) * 86_400_000).toISOString().slice(0, 10);
-  const props = [...new Set(live.map((r) => r.property_id!))];
-  const cands = db
-    .select(cols)
-    .from(t)
-    .innerJoin(categories, eq(categories.id, t.categoryId))
-    .where(
-      and(
-        isNull(t.deletedAt),
-        owned(db, t),
-        inArray(t.propertyId, props),
-        // Stripe/Airbnb fee and add-back rows aren't on any bank statement; only their external id (step 1) can match.
-        notFeeImport,
-        gte(t.date, shift(dates[0]!, -windowDays)),
-        lte(t.date, shift(dates.at(-1)!, windowDays)),
-      ),
-    )
-    .all();
+  // Stripe/Airbnb fee and add-back rows aren't candidates; only their external id (step 1) can match.
+  const cands = candidates(db, {
+    propertyIds: [...new Set(live.map((r) => r.property_id!))],
+    from: shiftDate(dates[0]!, -windowDays),
+    to: shiftDate(dates.at(-1)!, windowDays),
+  });
   const key = (p: number, cents: number) => `${p}:${cents}`;
   const byAmount = new Map<string, Cand[]>();
   for (const c of cands) {
@@ -856,17 +751,28 @@ function findMatches(db: DB, rows: PreviewRow[], windowDays: number) {
     byAmount.set(k, [...(byAmount.get(k) ?? []), c]);
   }
   const pending = () => live.filter((r) => r.status === "new");
-  const sameRef = (a: string, b: string) => norm(a) === norm(b);
+  const line = (r: PreviewRow) => ({
+    propertyId: r.property_id!,
+    date: r.date!,
+    amountCents: cents(r.amount!),
+    reference: r.reference,
+  });
+  const lineOf = (c: Cand) => ({
+    propertyId: c.property_id,
+    date: c.date,
+    amountCents: c.amount_cents,
+    reference: c.reference,
+  });
 
-  // 2. Exact: same day and amount, same (or missing) description. Equal descriptions are claimed first.
+  // 2. The same bank line. Equal descriptions are claimed first, then ones where either side has none.
   for (const strict of [true, false]) {
     for (const r of pending()) {
       const pool = byAmount.get(key(r.property_id!, cents(r.amount!))) ?? [];
       const c = pool.find(
         (c) =>
           !claimed.has(c.id) &&
-          c.date === r.date &&
-          (strict ? sameRef(c.reference, r.reference) : !c.reference || !r.reference),
+          isSameBankLine(lineOf(c), line(r)) &&
+          (!strict || sameReference(c.reference, r.reference)),
       );
       if (!c) continue;
       claimed.add(c.id);
@@ -882,7 +788,7 @@ function findMatches(db: DB, rows: PreviewRow[], windowDays: number) {
     let bestGap = Infinity;
     for (const c of pool) {
       if (claimed.has(c.id)) continue;
-      const gap = Math.abs(dayNumber(c.date) - dayNumber(r.date!));
+      const gap = daysApart(c.date, r.date!);
       if (gap <= windowDays && gap < bestGap) [best, bestGap] = [c, gap];
     }
     if (!best) continue;

@@ -3,7 +3,8 @@
 - Booking calendar (`server/services/calendar.ts`): feed events are upserted by uid on each sync; a missing event is
   deleted only if it hasn't ended (cancelled). Older stays come from `calendar_events` rows with `source = 'history'`
   (an imported Airbnb reservations CSV, `feed_id` null, uid = confirmation code, past stays only; syncs never touch
-  them) and from saved manager statements (derived on every read, negative ids, nothing stored). `listEvents` drops a
+  them; a day-first export is read day-first via `guessDateFormat`, and rows whose dates still can't be read are
+  listed in `unreadable_rows` and left out) and from saved manager statements (derived on every read, negative ids, nothing stored). `listEvents` drops a
   reservation that overlaps one from a higher source (feed > history > statement). The production server refreshes
   linked feeds every `CALENDAR_REFRESH_MINUTES` (`server/scheduler.ts`, started in `main.ts`, never in `vp dev`).
 - Calendar grid (`src/pages/Calendar.tsx`): each reservation is a bar from the middle of its check-in day to the
@@ -21,8 +22,8 @@
   reads `calendarMonths` (shared with `getCalendar`) and offers only ended months with a calendar reservation;
   `incomplete` lists feeds whose earliest event starts after the month began (Airbnb's ~60-day export) unless
   reservation history covers it, and the tax report's "before you file" item skips those months.
-  `applyCalendarToOccupancy` writes only nights_booked/check_ins through `upsertOccupancy` (passing the stored
-  owner_nights/notes/available through, since zod fills defaults) and skips lower calendar numbers without
+  `applyCalendarToOccupancy` sends only nights_booked/check_ins to `upsertOccupancy` (which keeps every field a
+  caller leaves out, notes included) and skips lower calendar numbers without
   `confirm_lower`. "Keep mine" (`keepOccupancyNumbers`, `occupancy_calendar_keeps`) snapshots both sides' nights and
   check-ins; `MonthCompare.kept` is set only while they still match, so a change on either side asks again. Kept months
   leave To do and the tax report check. Differing months carry `stays` (the reservations counted) for the To do row. `ownerStayCandidates` groups block-held nights (no reservation from any source) while they share a

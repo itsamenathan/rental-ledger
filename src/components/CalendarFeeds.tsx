@@ -387,6 +387,13 @@ function HistoryForm({ propertyId, onClose, onDone }: { propertyId: number; onCl
             </span>
           </p>
         )}
+        {preview && preview.unreadable_rows.length > 0 && (
+          <p className="alert warn">
+            {plural(preview.unreadable_rows.length, "row")} left out because the dates can't be read (
+            {preview.unreadable_rows.slice(0, 5).join(", ")}
+            {preview.unreadable_rows.length > 5 ? "…" : ""}). Check the file's date columns.
+          </p>
+        )}
         <div className="form-actions">
           <button type="button" className="btn" onClick={onClose}>
             Cancel

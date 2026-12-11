@@ -62,7 +62,7 @@ export default function RecurringPage() {
   const tracked = data?.series.filter((s) => s.status !== "ignored" && s.status !== "stopped") ?? [];
   const inactive = data?.series.filter((s) => s.status === "ignored" || s.status === "stopped") ?? [];
   const suggestions = data?.suggestions ?? [];
-  const label = (id: number) => data?.series.find((s) => s.id === id)?.label ?? "A recurring bill";
+  const label = (id: number | null) => data?.series.find((s) => s.id === id)?.label ?? "A recurring bill";
   const monthDismissals = data?.dismissals.filter((d) => d.month) ?? [];
   const propName = (id: number) => (scope === "all" ? overview.properties.find((p) => p.id === id)?.name : undefined);
 

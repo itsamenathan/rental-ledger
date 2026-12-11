@@ -45,7 +45,6 @@ export default function CategorySettings() {
   const info = (id: number) => tree.data?.find((t) => t.category_id === id);
   const refresh = async () => {
     await Promise.all([tree.reload(), reloadOverview()]);
-    window.dispatchEvent(new Event("todo:changed"));
   };
   const archived = overview.categories.filter((c) => c.archived);
   const open = overview.categories.find((c) => c.id === openId);
@@ -432,7 +431,6 @@ function VendorList({ canWrite }: { canWrite: boolean }) {
       await fn();
       toast({ text: ok, kind: "ok" });
       await list.reload();
-      window.dispatchEvent(new Event("todo:changed"));
       return true;
     } catch (err) {
       toast({ text: (err as Error).message, kind: "error" });

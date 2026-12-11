@@ -32,3 +32,6 @@
   saved copy (same number). Waiver/commission lines are skipped (reconciled against the statement). "Was scheduled
   in August" only warns if August's invoice billed the same item. Warnings are checks with `phrase`; "This recurs" is
   `invoice_repeat_dismissals` (per property, by normalized phrase), "Explained" is the usual acknowledgement.
+- A statement row whose dates or money can't be read (`provider-values.ts`: not on the calendar, a stray letter in an
+  amount) is left out with a warning naming the cells; an unreadable TOTALS payout is reported instead of checked.
+  Invoice dates ("Issued November 6, 2026") are read the same way.

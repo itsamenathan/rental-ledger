@@ -45,7 +45,6 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
       const r = await syncOutbox(user.id);
       if (r.synced) {
         toast({ text: `Synced ${r.synced} saved-offline ${r.synced === 1 ? "entry" : "entries"}`, kind: "ok" });
-        window.dispatchEvent(new Event("todo:changed"));
       }
       if (r.failed)
         toast({ text: `${r.failed} offline ${r.failed === 1 ? "entry needs" : "entries need"} a look`, kind: "error" });
