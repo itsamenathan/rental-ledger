@@ -104,6 +104,11 @@ release. Add a tool name to select part of the graph. For example, run
   that is data rather than the operation's (an entry's own `property`, like its `category`: add/update transaction and
   bulk rows) and the imports (CSV, Stripe, Airbnb, Grist) still resolve a name or id where they read it. A missing property only falls back to the sole
   active one; with several it's a 400, never a guess.
+- The web app never retypes a server response or rule. Shapes come in with `import type` from the service that
+  builds them (`ReturnType<typeof previewImport>`, `Transaction` in `src/api.ts`), so a renamed field is a type error
+  in the app. A rule both sides apply lives in a server module that imports nothing and the app imports
+  (`provider-words.ts`, `manager-check.ts`, `duplicate-window.ts`). An error the page handles itself carries a
+  `details.code` (`useApi().errorCode`), never matched by its message.
 - Client URLs: every API URL goes through `apiUrl()` (which `api()` uses) to add `?portfolio=<slug>`: wrap any `/api/…`
   href and server-sent `url`/`preview_url` in it. Build links with `useScopedPath()` (another property's page, e.g. a To
   do row's: `usePropertyPath()(propertyId, to)`, never the id in the URL) and send `useProperty().qs` on API calls; the

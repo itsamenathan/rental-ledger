@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
+  ApiError,
   type Category,
   type Overview,
   type PortfolioRef,
@@ -47,6 +48,8 @@ export function useApi<T>(path: string | null) {
   /** the path `data` was loaded from: until a new path's answer arrives, `data` is still the old one's */
   const [dataPath, setDataPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** the failed answer's `details.code`, for an error a page handles itself */
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   // loading until this path's request is answered, and again during a reload
   const request = useMemo(() => ({ path }), [path]);
   const [answered, setAnswered] = useState<object | null>(null);
@@ -63,10 +66,14 @@ export function useApi<T>(path: string | null) {
             setData(d);
             setDataPath(path);
             setError(null);
+            setErrorCode(null);
           }
         },
         (e: Error) => {
-          if (n === seq.current) setError(e.message);
+          if (n !== seq.current) return;
+          setError(e.message);
+          const code = e instanceof ApiError ? (e.details as { code?: unknown } | undefined)?.code : undefined;
+          setErrorCode(typeof code === "string" ? code : null);
         },
       )
       .finally(() => {
@@ -84,7 +91,7 @@ export function useApi<T>(path: string | null) {
     return load();
   }, [path, load]);
   const loading = path !== null && (answered !== request || reloading);
-  return { data, dataPath, error, loading, reload, setData };
+  return { data, dataPath, error, errorCode, loading, reload, setData };
 }
 
 // ---------------- toasts ----------------

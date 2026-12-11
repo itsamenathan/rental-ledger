@@ -20,6 +20,8 @@ import { createTransaction, possibleDuplicateRows, updateTransaction } from "./l
 import { listCategories, type Category } from "./categories.ts";
 import type { Audits } from "./reversal.ts";
 import { withSpan } from "../telemetry.ts";
+import { needsLook, NOTHING_SAVED, type Check } from "./manager-check.ts";
+import { channelKind } from "./provider-words.ts";
 import { readCents, readDate, rowReader, unreadable } from "./provider-values.ts";
 import { ownedId } from "../ownership.ts";
 
@@ -55,17 +57,14 @@ const prevMonth = (iso: string) => {
 const usd = (c: number) =>
   `${c < 0 ? "-" : ""}$${(Math.abs(c) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export const isAirbnb = (r: { channel: string }) => /airbnb/i.test(r.channel);
+export const isAirbnb = (r: { channel: string }) => channelKind(r.channel) === "airbnb";
 const channelLabel = (rs: { channel: string }[]) =>
   [
     ...new Set(
-      rs.map((r) =>
-        /vrbo|homeaway/i.test(r.channel)
-          ? "VRBO"
-          : /booking ?engine|direct/i.test(r.channel)
-            ? "direct-booking"
-            : r.channel || "other",
-      ),
+      rs.map((r) => {
+        const kind = channelKind(r.channel);
+        return kind === "vrbo" ? "VRBO" : kind === "direct" ? "direct-booking" : r.channel || "other";
+      }),
     ),
   ].join("/");
 const shortDate = (iso: string) =>
@@ -588,19 +587,6 @@ export interface LineView extends InvoiceLine {
   possible_duplicates?: PossibleDuplicates;
 }
 
-export interface Check {
-  level: "ok" | "warn" | "info";
-  text: string;
-  /** Warnings only: identifies the check for "mark as explained" (changes if the amounts change). */
-  key?: string;
-  /** A warning someone marked as explained: shown as a note, no longer counted. */
-  explained?: { note: string; at: string };
-  /** "income" / "lines" for the payout and invoice-line coverage checks (the page's headline already says this). */
-  code?: "income" | "lines";
-  /** An invoice item billed again (services/invoice-repeats.ts): its normalized phrase, for "This recurs". */
-  phrase?: string;
-}
-
 const norm = (s: string) =>
   s
     .toLowerCase()
@@ -887,7 +873,7 @@ function analyze(db: DB, input: PreviewInput, ctx?: ManagerContext): Analysis {
   const warnings: string[] = [];
   if (!direct) {
     const texts = docTexts(db, propertyId).filter((d) => d.month === month);
-    if (!texts.length) throw badRequest(`No saved statement or invoice for ${month}`);
+    if (!texts.length) throw badRequest(`No saved statement or invoice for ${month}`, { code: NOTHING_SAVED });
     const statementDocs = texts.filter((d) => d.kind === "statement");
     if (statementDocs.length > 1)
       warnings.push(`${month} has ${statementDocs.length} statements saved; using the latest`);
@@ -1240,7 +1226,7 @@ function analyze(db: DB, input: PreviewInput, ctx?: ManagerContext): Analysis {
 }
 
 function view(db: DB, a: Analysis) {
-  const toCheck = a.checks.filter((c) => c.level === "warn" && !c.code).length;
+  const toCheck = a.checks.filter(needsLook).length;
   const toAdd =
     a.income.filter((i) => i.status === "missing").length + a.lines.filter((l) => l.status !== "exists").length;
   return {

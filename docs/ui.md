@@ -17,6 +17,8 @@ its classes and tokens rather than adding new ones for something a class already
   in lib.tsx; focus on Cancel when `danger`), never `window.confirm`. Folding sections use `<details>`/`<summary>`
   (shared triangle marker, drawn in index.css; never a typed ▸/▾, which is tiny) or a `.section-toggle` button with a
   `.fold-mark`.
+- Save with `api()` (or `useApi` to read). A successful write fires `SAVED_EVENT` and the nav's To do badge reloads,
+  so a page never tells it to by hand.
 
 ## Page skeleton
 

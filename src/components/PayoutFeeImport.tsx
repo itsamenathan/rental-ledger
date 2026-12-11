@@ -5,42 +5,16 @@ import { fmtDate, money, monthShort } from "../format.ts";
 import type { FeeExport } from "../fee-exports.ts";
 import { useProperty, useScopedPath, useSession, useToast } from "../hooks.ts";
 import TodoRow from "./TodoRow.tsx";
+import type { previewStripe, RefundNotice } from "../../server/services/stripe-import.ts";
+import type { commitPayoutFees } from "../../server/services/payout-fees.ts";
+import type { previewAirbnb } from "../../server/services/airbnb-import.ts";
 
-// Mirrors server/services/payout-fees.ts (FeePayout) and the Stripe / Airbnb previews built on it.
-
-interface Payout {
-  payout_id: string | null;
-  status: "ready" | "imported" | "unmatched" | "pending" | "refunded";
-  date: string;
-  gross: number;
-  fees: number;
-  net: number;
-  guests: string[];
-  deposit: { id: number; date: string; amount: number; category: string } | null;
-  imported_ids: number[];
-  notes: string[];
-}
-
-// Mirrors server/services/stripe-import.ts (RefundNotice).
-interface Refund {
-  kind: "check" | "counted_twice" | "never_paid";
-  amount: number;
-  refunded_date: string | null;
-  charge_date: string;
-  guest: string;
-  reservation_id: string;
-  entry: { date: string; amount: number } | null;
-}
-
-interface Preview {
-  /** Stripe only */
-  refunds?: Refund[];
-  payouts: Payout[];
-  years: { year: number; gross: number; fees: number; net: number; imported_fees: number; ready_fees: number }[];
-  summary: { payouts: number; ready: number; imported: number; unmatched: number };
-  warnings: string[];
-  default_category: string;
-}
+// From the server: the Stripe and Airbnb previews, both built on payout-fees.ts (FeePayout).
+type StripePreview = ReturnType<typeof previewStripe>;
+type Preview = (StripePreview | ReturnType<typeof previewAirbnb>) & { refunds?: StripePreview["refunds"] };
+type Payout = Preview["payouts"][number];
+type Refund = RefundNotice;
+type Result = ReturnType<typeof commitPayoutFees>;
 
 /** Words that differ between the two exports */
 const PROVIDERS: Record<
@@ -67,14 +41,6 @@ const PROVIDERS: Record<
     again: "income is your earnings before Airbnb's fee",
   },
 };
-
-interface Result {
-  created: number;
-  payouts: number;
-  fees: number;
-  audit_id: number | null;
-  receipt_rule_set: boolean;
-}
 
 const STATUS: Record<Payout["status"], [string, string]> = {
   ready: ["To add", "badge direct"],

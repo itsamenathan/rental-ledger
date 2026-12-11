@@ -1,6 +1,6 @@
 /**
  * Possible duplicates among entries already saved (To do → "Possible duplicates"). The same rule as the entry form's
- * warning (`possibleDuplicates` in ledger.ts): live entries of one property with exactly the same signed amount within
+ * warning (`possibleDuplicates` in existing-entries.ts, whose candidates these are): live entries of one property with exactly the same signed amount within
  * `POSSIBLE_DUPLICATE_DAYS` of each other, payout fee rows left out, whatever the vendor or category. Entries that chain
  * (day 1, 4 and 7) are one group, and each group is one To do row.
  *
@@ -14,10 +14,10 @@ import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { possibleDuplicateDismissals, transactions as t } from "../db/schema.ts";
 import { audit, badRequest, notFound, requireWrite, type Actor } from "../context.ts";
-import { currentPortfolioId, propertyScope } from "../portfolio.ts";
+import { currentPortfolioId } from "../portfolio.ts";
 import { POSSIBLE_DUPLICATE_DAYS } from "./duplicate-window.ts";
-import { notFeeImport } from "./fee-sources.ts";
-import { listTransactions, txInPortfolio } from "./ledger.ts";
+import { candidateWhere, daysApart } from "./existing-entries.ts";
+import { listTransactions } from "./ledger.ts";
 import { recurring } from "./recurring.ts";
 import type { Audits } from "./reversal.ts";
 import { owned, ownedIds } from "../ownership.ts";
@@ -32,8 +32,6 @@ export interface DuplicateGroup {
   last_date: string;
 }
 
-const dayNumber = (iso: string) => Math.round(Date.parse(iso + "T00:00:00Z") / 86_400_000);
-
 interface Row {
   id: number;
   propertyId: number;
@@ -47,7 +45,7 @@ function matchingPairs(rows: Row[]): [number, number][] {
   const pairs: [number, number][] = [];
   for (let i = 0; i < sorted.length; i++)
     for (let j = i + 1; j < sorted.length; j++) {
-      if (dayNumber(sorted[j]!.date) - dayNumber(sorted[i]!.date) > POSSIBLE_DUPLICATE_DAYS) break;
+      if (daysApart(sorted[j]!.date, sorted[i]!.date) > POSSIBLE_DUPLICATE_DAYS) break;
       pairs.push([Math.min(sorted[i]!.id, sorted[j]!.id), Math.max(sorted[i]!.id, sorted[j]!.id)]);
     }
   return pairs;
@@ -66,7 +64,7 @@ export function possibleDuplicateGroups(
   const rows: Row[] = db
     .select({ id: t.id, propertyId: t.propertyId, date: t.date, amountCents: t.amountCents })
     .from(t)
-    .where(and(isNull(t.deletedAt), txInPortfolio(db), propertyScope(db, t.propertyId, opts.propertyId), notFeeImport))
+    .where(candidateWhere(db, { propertyId: opts.propertyId }))
     .all()
     .filter((r) => r.amountCents !== 0);
 

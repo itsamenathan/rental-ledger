@@ -96,7 +96,6 @@ export default function StateTax() {
   const [openTx, setOpenTx] = useState<number | null>(null);
   const changed = () => {
     void reload();
-    window.dispatchEvent(new Event("todo:changed"));
   };
 
   return (

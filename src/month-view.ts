@@ -4,6 +4,7 @@
  * entries. The search and the filters mean the same as the API's `q`, `kind`, `needs_review`, `needs_receipt` and
  * `category`, so "Export CSV" can send them and download what is on screen.
  */
+import { FEE_SOURCES, isFeeSource, REFUNDED_MARK, type FeeSource } from "../server/services/provider-words.ts";
 import type { Transaction, TxLink } from "./api.ts";
 import { fmtDate, money } from "./format.ts";
 
@@ -144,9 +145,7 @@ export function txParts(
   return { main: parts[0] ?? t.category, rest: parts.slice(1), hasName: parts.length > 0 };
 }
 
-/** The fee imports' `source` values (server/services/fee-sources.ts) and the name shown for each. */
-export const FEE_SOURCES: Record<string, string> = { stripe: "Stripe", airbnb: "Airbnb" };
-const isFee = (x: { source: string }) => x.source in FEE_SOURCES;
+const isFee = (x: { source: string }) => isFeeSource(x.source);
 
 /** One line of a payout: the deposit, the fee the provider kept, or that fee added back to income. */
 export interface PayoutLine {
@@ -181,13 +180,13 @@ export function feePayout(
     subcategory: x.subcategory,
   });
   return {
-    provider: FEE_SOURCES[fee.source]!,
+    provider: FEE_SOURCES[fee.source as FeeSource],
     deposit: line(deposit),
     fee: line(fee),
     addBack: addBack ? line(addBack) : null,
     gross: Math.round((deposit.amount - fee.amount) * 100) / 100,
-    // A refund came out of the payout, so `gross` is that much less than before fees. Mirrors server/services/payout-fees.ts.
-    afterRefund: / \(after a refund\)$/.test(fee.description),
+    // A refund came out of the payout, so `gross` is that much less than before fees.
+    afterRefund: fee.description.endsWith(REFUNDED_MARK),
     self: t.id === deposit.id ? ("deposit" as const) : t.id === fee.id ? ("fee" as const) : ("addBack" as const),
   };
 }
