@@ -63,6 +63,10 @@ release. Add a tool name to select part of the graph. For example, run
   enclosing span; only slow statements get a span). A service that runs several independent parts (To do's checks, a
   month per manager document) wraps each in `withSpan(name, attrs, fn)`, as does slow work outside a request.
   Conventions and attributes: `docs/observability.md`.
+- Dates and money in provider files (bank CSVs, owner statements, reservation exports, calendar feeds, Stripe,
+  Airbnb) are read only through `server/services/provider-values.ts`: `readDate` (only dates on the calendar),
+  `readMoney`/`readCents` (null = empty, NaN = unreadable). A row with an unreadable value is left out and reported,
+  never stored as a guess or counted as 0.
 - Fetch user-supplied URLs (calendar feeds) only through `safeDownload` in `server/services/safe-download.ts`: it
   refuses private/loopback addresses at connect time and on every redirect (`CALENDAR_ALLOW_PRIVATE_NETWORK` opts out).
 - Never write to Grist; `server/grist-import.ts` must stay GET-only.

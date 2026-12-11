@@ -101,7 +101,7 @@ describe("test harness data", () => {
     const trimmed = sampleIcs(data, "airbnb", [], "2026-09-17");
     expect(trimmed).not.toContain("DTSTART;VALUE=DATE:2024");
     expect(trimmed).toContain("SUMMARY:Reserved");
-    const rows = parseReservationsCsv(sampleReservationsCsv(data, "Harbor View Cottage", "2026-11-16"));
+    const { rows } = parseReservationsCsv(sampleReservationsCsv(data, "Harbor View Cottage", "2026-11-16"));
     expect(rows.length).toBe(data.stays.filter((s) => s.platform === "airbnb").length + 1);
     expect(rows[0]).toMatchObject({
       start: data.stays[0]!.start,

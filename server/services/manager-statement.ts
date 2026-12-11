@@ -20,6 +20,7 @@ import { createTransaction, possibleDuplicateRows, updateTransaction } from "./l
 import { listCategories, type Category } from "./categories.ts";
 import type { Audits } from "./reversal.ts";
 import { withSpan } from "../telemetry.ts";
+import { readCents, readDate, unreadable } from "./provider-values.ts";
 import { ownedId } from "../ownership.ts";
 
 // ======================= small helpers =======================
@@ -50,35 +51,6 @@ const prevMonth = (iso: string) => {
   const [y, m] = iso.slice(0, 7).split("-").map(Number) as [number, number];
   return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
 };
-
-/** "$1,234.56", "(12.00)", "-$5" → integer cents. Anything else → null. */
-export function moneyToCents(raw: string | undefined): number | null {
-  if (raw == null) return null;
-  let s = raw.trim();
-  if (!s) return null;
-  let neg = false;
-  if (/^\(.*\)$/.test(s)) {
-    neg = true;
-    s = s.slice(1, -1);
-  }
-  if (s.startsWith("-")) {
-    neg = !neg;
-    s = s.slice(1);
-  }
-  s = s.replace(/^\$/, "").replace(/,/g, "");
-  if (!/^\d+(\.\d+)?$/.test(s)) return null;
-  const c = Math.round(Number(s) * 100);
-  return neg ? -c : c;
-}
-
-export function toIsoDate(raw: string | undefined): string | null {
-  const s = (raw ?? "").trim();
-  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (m) return `${m[1]}-${m[2]!.padStart(2, "0")}-${m[3]!.padStart(2, "0")}`;
-  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
-  if (m) return `${m[3]!.length === 2 ? `20${m[3]}` : m[3]}-${m[1]!.padStart(2, "0")}-${m[2]!.padStart(2, "0")}`;
-  return null;
-}
 
 const usd = (c: number) =>
   `${c < 0 ? "-" : ""}$${(Math.abs(c) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -197,31 +169,62 @@ export function parseStatementCsv(text: string): ParsedStatement {
   const warnings: string[] = [];
   const reservations: Reservation[] = [];
   let totalsPayout: number | null = null;
-  const num = (r: string[], i: number) => (i >= 0 ? (moneyToCents(r[i]) ?? 0) / 100 : 0);
+  /** what each money column is called in a warning */
+  const label = new Map<number, string>([
+    [col.cleaning, "cleaning fee"],
+    [col.management, "management fee"],
+    [col.rent, "rent"],
+    [col.channelFee, "channel fee"],
+    [col.waiver, "insurance waiver"],
+    [col.commission, "commission"],
+    [col.taxes, "taxes"],
+    [col.processing, "processing fee"],
+    [cancellationCol, "cancellation payout"],
+  ]);
 
   for (const r of rows.slice(1)) {
     const first = (r[0] ?? "").trim();
     if (/^totals?$/i.test(first)) {
-      totalsPayout ??= moneyToCents(r[col.payout]);
+      const total = readCents(r[col.payout]);
+      if (!unreadable(total)) totalsPayout ??= total;
       continue;
     }
     const id = (r[col.id] ?? "").trim();
-    const checkIn = toIsoDate(r[col.checkIn]);
-    const checkOut = toIsoDate(r[col.checkOut]);
-    if (!id || !checkIn || !checkOut) continue; // spacer / portfolio total rows
-    const payout = moneyToCents(r[col.payout]);
-    if (payout == null) {
+    if (!id) continue; // spacer / portfolio total rows
+    const checkIn = readDate(r[col.checkIn]);
+    const checkOut = readDate(r[col.checkOut]);
+    if (!checkIn || !checkOut) {
+      if ((r[col.checkIn] ?? "").trim() || (r[col.checkOut] ?? "").trim())
+        warnings.push(
+          `Reservation ${id}: check-in "${(r[col.checkIn] ?? "").trim()}" or check-out "${(r[col.checkOut] ?? "").trim()}" isn't a date; skipped`,
+        );
+      continue;
+    }
+    const payout = readCents(r[col.payout]);
+    if (payout == null || unreadable(payout)) {
       warnings.push(`Reservation ${id}: payout "${r[col.payout]}" isn't an amount; skipped`);
       continue;
     }
+    /** a fee column in dollars: empty is 0; unreadable is 0 with a warning */
+    const num = (i: number) => {
+      if (i < 0) return 0;
+      const c = readCents(r[i]);
+      if (!unreadable(c)) return (c ?? 0) / 100;
+      warnings.push(
+        `Reservation ${id}: ${label.get(i) ?? header[i]} "${(r[i] ?? "").trim()}" isn't an amount; counted as $0.00`,
+      );
+      return 0;
+    };
     // Anything money-like in a column we don't model (pet fees, discounts, cancellations...) needs a human look.
     const extra: string[] = [];
     header.forEach((h, i) => {
       if (modeled.has(i) || !/^\(?-?\$/.test((r[i] ?? "").trim())) return;
-      const c = moneyToCents(r[i]);
-      if (c) extra.push(`"${h}" ${usd(c)}`);
+      const c = readCents(r[i]);
+      if (unreadable(c)) extra.push(`"${h}" "${(r[i] ?? "").trim()}"`);
+      else if (c) extra.push(`"${h}" ${usd(c)}`);
     });
     if (extra.length) warnings.push(`Reservation ${id}: amounts in columns that aren't modeled: ${extra.join(", ")}`);
+    const cancellationAmount = num(cancellationCol);
     reservations.push({
       reservation_id: id,
       channel: (r[col.channel] ?? "").trim(),
@@ -230,17 +233,17 @@ export function parseStatementCsv(text: string): ParsedStatement {
       check_out: checkOut,
       nights: col.nights >= 0 ? Number(r[col.nights] ?? 0) || 0 : Math.max(0, dayNumber(checkOut) - dayNumber(checkIn)),
       payout: payout / 100,
-      cleaning_fee: num(r, col.cleaning),
-      management_fee: num(r, col.management),
-      channel_fee: num(r, col.channelFee),
-      insurance_waiver: num(r, col.waiver),
-      commission: num(r, col.commission),
-      taxes: num(r, col.taxes),
-      processing_fee: num(r, col.processing),
-      booked: col.booked >= 0 ? toIsoDate(r[col.booked]) : null,
+      cleaning_fee: num(col.cleaning),
+      management_fee: num(col.management),
+      channel_fee: num(col.channelFee),
+      insurance_waiver: num(col.waiver),
+      commission: num(col.commission),
+      taxes: num(col.taxes),
+      processing_fee: num(col.processing),
+      booked: col.booked >= 0 ? readDate(r[col.booked]) : null,
       cancelled:
         (col.nights >= 0 && (r[col.nights] ?? "").trim() !== "" && Number(r[col.nights]) === 0) ||
-        (num(r, cancellationCol) !== 0 && (col.rent < 0 || num(r, col.rent) === 0)),
+        (cancellationAmount !== 0 && (col.rent < 0 || num(col.rent) === 0)),
     });
   }
   if (!reservations.length) throw badRequest("No reservations found in the statement CSV");
@@ -316,8 +319,8 @@ export function parseInvoiceText(text: string): Invoice {
       current = {
         item: m[1]!,
         quantity: Number(m[2]),
-        unit: moneyToCents(m[3])! / 100,
-        total: moneyToCents(m[4])! / 100,
+        unit: readCents(m[3])! / 100,
+        total: readCents(m[4])! / 100,
         details: [],
       };
       items.push(current);
@@ -334,7 +337,7 @@ export function parseInvoiceText(text: string): Invoice {
     // A trailing "... $168.51" on a detail line is the manager restating the line total; drop that summary line.
     const details = i.details.filter((d) => {
       const t = d.match(/\$([\d,]+\.\d{2})$/);
-      return !(t && moneyToCents(t[1]) === cents(i.total));
+      return !(t && readCents(t[1]) === cents(i.total));
     });
     return {
       item: i.item,
@@ -347,7 +350,7 @@ export function parseInvoiceText(text: string): Invoice {
 
   const joined = lines.join("\n");
   const totalM = joined.match(/(?<![A-Za-z])Total:\s*\$([\d,]+\.\d{2})/);
-  const total = totalM ? moneyToCents(totalM[1])! / 100 : null;
+  const total = totalM ? readCents(totalM[1])! / 100 : null;
   const sum = parsedLines.reduce((s, l) => s + cents(l.amount), 0);
   if (total == null) warnings.push("No invoice Total found; line items could not be verified");
   else if (cents(total) !== sum)

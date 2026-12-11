@@ -11,6 +11,7 @@
 import type { DB } from "../db.ts";
 import { badRequest, type Actor } from "../context.ts";
 import { parseCsv } from "./csv.ts";
+import { readDate, readMoney } from "./provider-values.ts";
 import { AIRBNB_HEADERS as HEADERS, isAirbnbExport } from "./fee-export-headers.ts";
 export { isAirbnbExport } from "./fee-export-headers.ts";
 import * as props from "./properties.ts";
@@ -62,17 +63,6 @@ export interface AirbnbPayoutRow {
   lines: AirbnbLine[];
 }
 
-const money = (raw: string | undefined) => {
-  const n = Number((raw ?? "").replace(/[$,\s]/g, ""));
-  return Number.isFinite(n) ? n : 0;
-};
-/** MM/DD/YYYY (Airbnb's US export) or already ISO → YYYY-MM-DD; "" when it's neither. */
-const isoDate = (raw: string) => {
-  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(raw);
-  if (us) return `${us[3]}-${us[1]!.padStart(2, "0")}-${us[2]!.padStart(2, "0")}`;
-  return /^\d{4}-\d{2}-\d{2}$/.test(raw.slice(0, 10)) ? raw.slice(0, 10) : "";
-};
-
 export function parseAirbnbCsv(text: string) {
   const [head, ...rows] = parseCsv(text.replace(/^﻿/, ""));
   if (!head || !isAirbnbExport(head))
@@ -90,45 +80,77 @@ export function parseAirbnbCsv(text: string) {
   const unpaid: AirbnbLine[] = [];
   let skipped = 0;
   let current: AirbnbPayoutRow | null = null;
+  /** Lines left out because a date or amount in them can't be read, one sentence each */
+  const unreadable: string[] = [];
   for (const r of rows) {
     if (r.every((c) => !c.trim())) continue;
     const type = cell(r, at.type);
-    const date = isoDate(cell(r, at.date));
-    if (!type || !date) {
+    if (!type) {
       skipped++;
       continue;
     }
+    // A date or amount that can't be read leaves the line out (and says so) rather than guessing. Empty money is 0.
+    const bad: string[] = [];
+    const date = readDate(cell(r, at.date));
+    if (!date) bad.push(`date "${cell(r, at.date)}"`);
+    const optionalDate = (name: string, i: number) => {
+      if (!cell(r, i)) return "";
+      const d = readDate(cell(r, i));
+      if (!d) bad.push(`${name} "${cell(r, i)}"`);
+      return d ?? "";
+    };
+    const money = (name: string, i: number) => {
+      const n = readMoney(cell(r, i));
+      if (n == null) return 0;
+      if (Number.isNaN(n)) bad.push(`${name} "${cell(r, i)}"`);
+      return n;
+    };
+    const what = () =>
+      /^payout$/i.test(type)
+        ? `Payout ${cell(r, at.reference) || cell(r, at.date)}`
+        : `${type} ${cell(r, at.code) || ""} (${cell(r, at.date)})`.replace(/\s+\(/, " (");
     if (/^payout$/i.test(type)) {
-      current = {
+      const payout: AirbnbPayoutRow = {
         reference: cell(r, at.reference),
-        date,
-        arriving: isoDate(cell(r, at.arriving)),
-        paid_out: money(cell(r, at.paidOut)),
+        date: date ?? "",
+        arriving: optionalDate("arriving by", at.arriving),
+        paid_out: money("paid out", at.paidOut),
         currency: (cell(r, at.currency) || "USD").toUpperCase(),
         lines: [],
       };
+      if (bad.length) {
+        unreadable.push(`${what()}: ${bad.join(", ")} can't be read; left out with its lines`);
+        // its lines must not land under the payout before it
+        current = payout;
+        continue;
+      }
+      current = payout;
       payouts.push(current);
       continue;
     }
-    const amount = money(cell(r, at.amount));
-    const serviceFee = money(cell(r, at.serviceFee));
+    const amount = money("amount", at.amount);
+    const serviceFee = money("service fee", at.serviceFee);
     const line: AirbnbLine = {
       type,
-      date,
+      date: date ?? "",
       confirmation_code: cell(r, at.code),
       guest: cell(r, at.guest),
-      start: isoDate(cell(r, at.start)),
-      end: isoDate(cell(r, at.end)),
+      start: optionalDate("start date", at.start),
+      end: optionalDate("end date", at.end),
       nights: Number(cell(r, at.nights)) || 0,
       listing: cell(r, at.listing),
       amount,
       service_fee: serviceFee,
-      fast_pay_fee: money(cell(r, at.fastPay)),
-      gross: cell(r, at.gross) ? money(cell(r, at.gross)) : r2(amount + serviceFee),
+      fast_pay_fee: money("fast pay fee", at.fastPay),
+      gross: cell(r, at.gross) ? money("gross earnings", at.gross) : r2(amount + serviceFee),
     };
+    if (bad.length) {
+      unreadable.push(`${what()}: ${bad.join(", ")} can't be read; left out`);
+      continue;
+    }
     (current ? current.lines : unpaid).push(line);
   }
-  return { payouts, unpaid, skipped };
+  return { payouts, unpaid, skipped, unreadable };
 }
 
 // ======================= preview =======================
@@ -146,7 +168,7 @@ export function previewAirbnb(db: DB, raw: unknown, today = localToday()) {
   const input = airbnbPreviewInput.parse(raw);
   const propertyId = props.resolvePropertyId(db, input.property);
   const parsed = parseAirbnbCsv(input.text);
-  const warnings: string[] = [];
+  const warnings: string[] = [...parsed.unreadable];
   const listings = [...new Set([...parsed.payouts.flatMap((p) => p.lines), ...parsed.unpaid].map((l) => l.listing))]
     .filter(Boolean)
     .sort();
