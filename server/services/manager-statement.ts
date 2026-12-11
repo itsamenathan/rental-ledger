@@ -20,7 +20,7 @@ import {
   transactions,
 } from "../db/schema.ts";
 import { inPortfolio, propertyScope, ownPropertyId } from "../portfolio.ts";
-import { audit, badRequest, cents, requireWrite, type Actor } from "../context.ts";
+import { AppError, audit, badRequest, cents, requireWrite, type Actor } from "../context.ts";
 import { notFeeImport } from "./fee-sources.ts";
 import { dismissedPhrases } from "./invoice-repeats.ts";
 import {
@@ -42,7 +42,7 @@ import { checkText, differenceAmount, feeOnShortfall } from "./manager-wording.t
 import { createTransaction, possibleDuplicateRows, updateTransaction } from "./ledger.ts";
 import { listCategories, type Category } from "./categories.ts";
 import type { Audits } from "./reversal.ts";
-import { withSpan } from "../telemetry.ts";
+import { log, withSpan } from "../telemetry.ts";
 import { ownedId } from "../ownership.ts";
 import {
   lastDayOfMonth,
@@ -382,8 +382,7 @@ function analyze(db: DB, input: PreviewInput, ctx?: ManagerContext): Analysis {
   );
   const checks = m.findings.map((f): Check => {
     const c: Check = { kind: f.kind, level: f.level, text: checkText(f) };
-    if (f.kind === "payouts") c.code = "income";
-    else if (f.kind === "lines") c.code = "lines";
+    if (isCoverage(f)) c.code = f.kind === "payouts" ? "income" : "lines";
     else if (f.level === "warn") {
       c.key = checkKey(f);
       const ack = acks.get(c.key);
@@ -749,9 +748,11 @@ export function managerAttention(db: DB, opts: { propertyId?: number } = {}) {
 
 /**
  * "Explained" marks made before checks had ids are keyed by a hash of the warning's wording at the time (`w:…`).
- * Runs at startup (db.ts, also for a restored backup): reviews each month that has such marks once and moves every
- * mark whose warning still shows to that check's id key. A mark whose warning no longer shows matched nothing before
- * either and is left as it is. Delete this, and `legacyDifferenceText`, once every database has been through it.
+ * Runs at startup (db.ts, also for a restored backup; span `startup.rekey_explained`): reviews each month that has
+ * such marks once and moves every mark to the key of each check it explained (several, when they read the same). A
+ * mark whose warning no longer shows matched nothing before either; it is kept as `old:…` so its month isn't reviewed
+ * again on every start. Not audited: no one did it, and there is nothing to undo. Delete this, and
+ * `legacyDifferenceText`, once every database has been through it.
  */
 export function rekeyExplainedChecks(db: DB): number {
   const legacy = db
@@ -760,6 +761,9 @@ export function rekeyExplainedChecks(db: DB): number {
       propertyId: managerAcknowledgements.propertyId,
       month: managerAcknowledgements.month,
       key: managerAcknowledgements.checkKey,
+      note: managerAcknowledgements.note,
+      createdAt: managerAcknowledgements.createdAt,
+      createdBy: managerAcknowledgements.createdBy,
       portfolioId: properties.portfolioId,
     })
     .from(managerAcknowledgements)
@@ -773,36 +777,65 @@ export function rekeyExplainedChecks(db: DB): number {
       .digest("hex")
       .slice(0, 12)}`;
   const groups = new Map<string, typeof legacy>();
-  for (const r of legacy)
-    groups.set(`${r.propertyId}|${r.month}`, [...(groups.get(`${r.propertyId}|${r.month}`) ?? []), r]);
+  for (const r of legacy) {
+    const group = `${r.propertyId}|${r.month}`;
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group)!.push(r);
+  }
   const contexts = new Map<number, ManagerContext>();
   let moved = 0;
   for (const rows of groups.values()) {
     const { propertyId, month, portfolioId } = rows[0]!;
-    inPortfolio(portfolioId, () => {
-      let a: Analysis;
-      try {
-        if (!contexts.has(propertyId)) contexts.set(propertyId, managerContext(db, propertyId));
-        a = analyze(db, previewInput.parse({ property_id: propertyId, month }), contexts.get(propertyId));
-      } catch {
-        return; // no saved paperwork for the month any more: its marks match nothing
-      }
-      const newKeyOf = new Map(
-        a.findings.filter((f) => f.level === "warn" && !isCoverage(f)).map((f) => [oldKey(f), checkKey(f)]),
-      );
-      const taken = new Set(a.checks.filter((c) => c.explained).map((c) => c.key));
-      tx(db, () => {
-        for (const r of rows) {
-          const key = newKeyOf.get(r.key);
-          if (!key) continue;
-          const row = eq(managerAcknowledgements.id, r.id); // unscoped: a row found above, every portfolio
-          if (taken.has(key)) db.delete(managerAcknowledgements).where(row).run();
-          else db.update(managerAcknowledgements).set({ checkKey: key }).where(row).run();
-          taken.add(key);
-          moved++;
+    try {
+      inPortfolio(portfolioId, () => {
+        let a: Analysis | null = null;
+        try {
+          if (!contexts.has(propertyId)) contexts.set(propertyId, managerContext(db, propertyId));
+          a = analyze(db, previewInput.parse({ property_id: propertyId, month }), contexts.get(propertyId));
+        } catch (err) {
+          // No saved paperwork for the month any more: its marks match nothing. Anything else is worth knowing.
+          if (!(err instanceof AppError && err.status === 400)) throw err;
         }
+        const newKeys = new Map<string, string[]>();
+        for (const f of a?.findings ?? [])
+          if (f.level === "warn" && !isCoverage(f))
+            newKeys.set(oldKey(f), [...(newKeys.get(oldKey(f)) ?? []), checkKey(f)]);
+        const taken = new Set(a?.checks.filter((c) => c.explained).map((c) => c.key));
+        tx(db, () => {
+          for (const r of rows) {
+            const row = eq(managerAcknowledgements.id, r.id); // unscoped: a row found above, every portfolio
+            const keys = (newKeys.get(r.key) ?? []).filter((k) => !taken.has(k));
+            if (!keys.length) {
+              db.update(managerAcknowledgements)
+                .set({ checkKey: `old:${r.key}` })
+                .where(row)
+                .run();
+              continue;
+            }
+            db.update(managerAcknowledgements).set({ checkKey: keys[0]! }).where(row).run();
+            for (const key of keys.slice(1))
+              db.insert(managerAcknowledgements)
+                .values({
+                  propertyId,
+                  month,
+                  checkKey: key,
+                  note: r.note,
+                  createdAt: r.createdAt,
+                  createdBy: r.createdBy,
+                })
+                .run();
+            for (const key of keys) taken.add(key);
+            moved++;
+          }
+        });
       });
-    });
+    } catch (err) {
+      // One month's marks stay as they were (and are tried again on the next start); the others still move.
+      log.warn(
+        { err, property: propertyId, month },
+        "couldn't move a month's explained manager warnings to their check ids",
+      );
+    }
   }
   return moved;
 }

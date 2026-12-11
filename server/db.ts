@@ -81,7 +81,7 @@ function runMigrations(db: DB, path: string): number {
   const converted = backfillRecurringSeries(db);
   if (converted.length) log.info({ db: path, portfolios: converted }, "recurring bills converted to stored series");
   try {
-    const rekeyed = rekeyExplainedChecks(db);
+    const rekeyed = withSpan("startup.rekey_explained", {}, () => rekeyExplainedChecks(db));
     if (rekeyed) log.info({ db: path, marks: rekeyed }, "explained manager warnings moved to their check ids");
   } catch (err) {
     // Only the old marks are at stake (they'd show as unexplained again); never stop the server for them.

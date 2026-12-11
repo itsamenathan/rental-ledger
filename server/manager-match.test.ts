@@ -130,10 +130,55 @@ describe("matching a month", () => {
       ["fee:management_fee:3000:3000", "ok"],
       ["fee:cleaning_fee:10000:10000", "ok"],
     ]);
+    expect(m.findings.find((f) => f.kind === "invoice_total")).toMatchObject({ id: "invoice_total:77", level: "ok" });
     expect(m.findings.find((f) => f.kind === "lines")).toMatchObject({
       level: "warn",
       missing: 1,
       missingCents: 10000,
     });
+  });
+});
+
+describe("check ids", () => {
+  const line = (item: string, amount: number) => ({ item, description: "", quantity: 1, amount });
+  const invoice = (number: string, lines: ReturnType<typeof line>[]) => ({
+    number,
+    issued: "2026-11-06",
+    paid: null,
+    total: null,
+    documentId: null,
+    lines,
+  });
+
+  it("names the manager's total by the amounts and whether lines are still to add", () => {
+    const own = entry("2026-10-31", -30, { subcategory: "Acme" });
+    const m = matchMonth(
+      month([], [], {
+        subcategory: "Acme",
+        invoices: [invoice("77", [line("Management", 30), line("Repairs", 40)])],
+        monthExpenses: [own],
+      }),
+    );
+    expect(m.findings.find((f) => f.kind === "manager_total")).toMatchObject({
+      id: "manager_total:7000:7000:pending",
+      level: "ok",
+    });
+  });
+
+  it("names an item billed again by the invoice, the item and where it was billed before", () => {
+    const m = matchMonth(
+      month([], [], {
+        invoices: [invoice("78", [line("Light bulbs", 12)])],
+        savedInvoices: [{ ...invoice("71", [line("Light bulbs", 12)]), month: "2026-09" }],
+      }),
+    );
+    const repeat = m.findings.find((f) => f.kind === "repeat")!;
+    expect(repeat.id).toMatch(/^repeat:78:again:.*:2026-09#71$/);
+    expect(checkText(repeat)).toContain("was also billed on");
+  });
+
+  it("names payouts that couldn't be tied and deposits no statement explains by kind only", () => {
+    const m = matchMonth(month([stay("V1", "vrbo", "2026-10-10", "2026-10-12", 400)], [entry("2026-10-20", 250)]));
+    expect(m.findings.filter((f) => f.level === "info").map((f) => f.id)).toEqual(["batched", "unlisted"]);
   });
 });

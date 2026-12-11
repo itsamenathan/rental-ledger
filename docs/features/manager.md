@@ -27,10 +27,10 @@
 - Manager warnings can be "marked as explained" (`manager_acknowledgements`, keyed by a hash of the check's `id`).
   The id carries the amounts where a changed amount should ask again (a payout that differs: the reservation, payout,
   difference and deposit date), never the wording, so rewording a check in manager-wording.ts keeps its marks. A new
-  check gets its own kind and id; changing an existing id drops its marks. Parser and paperwork warnings (`file`)
-  are still keyed by their text; "billed again" (`repeat`) by the invoice, the phrase and the earlier invoices
+  check gets its own kind and id; changing an existing id drops its marks. Warnings from reading a file (`file`)
+  have their text as their id, so rewording one in the parser asks again; "billed again" (`repeat`) by the invoice, the phrase and the earlier invoices
   (invoice-repeats.ts). Marks made before checks had ids (`w:` keys, a hash of the wording) are moved to their id key once,
-  at startup (`rekeyExplainedChecks`). Months with entries to add or unexplained warnings count on the To do page.
+  at startup (`rekeyExplainedChecks`); one that matches no warning any more becomes `old:…`. Months with entries to add or unexplained warnings count on the To do page.
 - Invoice repeats (`server/services/invoice-repeats.ts`): each month's invoice lines are compared with the property's
   earlier saved invoices (`managerContext().paperwork.invoices`) at the detail level: `description` split on
   "; " into sub-items, normalized by `normalizePhrase` (months, years, dates, punctuation, a leading "(2)"/"2 x"

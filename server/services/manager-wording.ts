@@ -1,6 +1,7 @@
 /**
  * What the month review says about each check (manager-match.ts finds them). Rewording here is safe: "explained" marks
- * follow a check's id, never its text.
+ * follow a check's id, never its text. Two kinds come worded: "billed again" (`repeat`, invoice-repeats.ts, whose id is
+ * its own) and warnings from reading a file (`file`, whose id is its text, so rewording one there asks again).
  */
 import { cents } from "../context.ts";
 import type { ComparedFee, Finding, IncomeRowView } from "./manager-match.ts";

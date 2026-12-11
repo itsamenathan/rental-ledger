@@ -375,6 +375,13 @@ describe("reconcile + apply", () => {
     mark(hash("a warning that no longer shows"), "stale");
     expect(ms.rekeyExplainedChecks(db)).toBe(2);
     expect(ms.rekeyExplainedChecks(db)).toBe(0);
+    // the one that matches nothing is set aside, so its month isn't reviewed again on every start
+    const keys = db
+      .select()
+      .from(managerAcknowledgements)
+      .all()
+      .map((a) => a.checkKey);
+    expect(keys.filter((k) => !k.startsWith("c:"))).toEqual([`old:${hash("a warning that no longer shows")}`]);
     const p = ms.previewManagerMonth(db, { property_id: HOME, month: "2026-10" });
     expect(p.checks.filter((c) => c.explained).map((c) => [c.kind, c.explained!.note, c.key!.slice(0, 2)])).toEqual([
       ["payout_differs", "partial refund", "c:"],

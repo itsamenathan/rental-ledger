@@ -473,7 +473,8 @@ export function matchMonth(input: MonthInput): MonthMatch {
       const after = ledgerTotal + sumCents(todo);
       findings.push({
         kind: "manager_total",
-        id: `manager_total:${after}:${invoiceCents}`,
+        // "would total" while lines are still to add: adding them asks again
+        id: `manager_total:${after}:${invoiceCents}:${todo.length > 0 ? "pending" : "done"}`,
         level: after === invoiceCents ? "ok" : "warn",
         subcategory,
         month,

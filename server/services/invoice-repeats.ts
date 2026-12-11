@@ -224,9 +224,10 @@ export function findInvoiceRepeats(opts: {
   const suppressed = new Set<string>();
   const emit = (phrase: string, id: string, text: string) => {
     if (opts.dismissed.has(phrase)) suppressed.add(phrase);
-    else if (!warnings.some((w) => w.id === id)) warnings.push({ text, phrase, id });
+    else if (!warnings.some((w) => w.text === text)) warnings.push({ text, phrase, id });
   };
-  const ids = (invs: RepeatInvoice[]) => invs.map((b) => `${b.month}#${b.number}`).join(",");
+  /** "2026-08#1980,2026-09#2011": the invoices an item was billed on, for an id */
+  const refsOf = (invs: RepeatInvoice[]) => invs.map((b) => `${b.month}#${b.number}`).join(",");
   /** "the August invoice (#1980)", "the July (#1950) and August (#1980) invoices" */
   const where = (invs: RepeatInvoice[]) => {
     const num = (b: RepeatInvoice) => (b.number ? ` (#${b.number})` : "");
@@ -237,7 +238,7 @@ export function findInvoiceRepeats(opts: {
 
   for (const a of current) {
     const prefix = current.length > 1 && a.number ? `Invoice ${a.number}: ` : "";
-    const self = a.number || String(a.documentId ?? "");
+    const invoiceRef = a.number || String(a.documentId ?? "");
     const earlier = pool.slice(
       0,
       pool.findIndex((x) => x === a),
@@ -258,7 +259,7 @@ export function findInvoiceRepeats(opts: {
         hinted.add(n);
         emit(
           i.phrase,
-          `${self}:scheduled:${i.phrase}:${i.amount}:${h.text}:${ids(hit)}`,
+          `${invoiceRef}:scheduled:${i.item}:${i.amount}:${h.text}:${refsOf(hit)}`,
           `${prefix}"${i.item}" (${usd(i.amount)}) says "${h.text}"; ${where(hit)} already billed "${billed.item}" (${usd(billed.amount)})`,
         );
       }
@@ -273,7 +274,11 @@ export function findInvoiceRepeats(opts: {
         parsed.get(b)!.entries.some((f) => f.phrase === e.phrase && f.price === e.price),
       );
       if (hits.length)
-        emit(e.phrase, `${self}:again:${key}:${ids(hits)}`, `${prefix}${e.label} was also billed on ${where(hits)}`);
+        emit(
+          e.phrase,
+          `${invoiceRef}:again:${key}:${refsOf(hits)}`,
+          `${prefix}${e.label} was also billed on ${where(hits)}`,
+        );
     }
   }
   return { warnings, suppressed: [...suppressed] };
