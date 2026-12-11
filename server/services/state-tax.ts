@@ -214,8 +214,8 @@ function buildQuarter(db: DB, propertyId: number, q: QuarterRef, today: string, 
   for (const m of missing)
     warnings.push(
       inputs.docMonths.has(m)
-        ? `The saved ${monthLabel(m)} statement can't be read, so its stays aren't counted. Open it on the Manager page.`
-        : `No manager statement is saved for ${monthLabel(m)}, so the gross is missing that month's stays.`,
+        ? `The saved ${monthLabel(m)} statement can't be read, so its reservations aren't counted. Open it on the Manager page.`
+        : `No manager statement is saved for ${monthLabel(m)}, so the gross is missing that month's reservations.`,
     );
   const noChannel = counted.filter((r) => !r.channel.trim());
   if (noChannel.length)

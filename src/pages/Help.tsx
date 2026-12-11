@@ -249,19 +249,20 @@ const HELP_SECTIONS: Section[] = [
         </p>
         <ul>
           <li>
-            <strong>Payouts</strong>: each reservation's payout is looked for among your deposits (Airbnb as one
-            deposit; VRBO as a deposit plus balance, or inside a Stripe transfer).
+            <strong>Owner payouts</strong>: what the statement says you earned from each reservation is looked for among
+            your deposits (Airbnb as one deposit; VRBO as a deposit plus balance, or inside a Stripe payout). A missing
+            Airbnb deposit can be added.
           </li>
           <li>
             <strong>Invoice lines</strong> missing from the ledger can be added in one step, with the subcategory your
-            earlier entries used. Tick what to add in the Payouts and Invoice lists; the "Add" bar sits right under them
-            and follows you down the page. If a line or payout you're about to add looks like an entry you already have
-            (same amount within 3 days, and not already matched to something on the statement or invoice), a yellow{" "}
-            <strong>Possible duplicate</strong> note under it names that entry so you can check first.
+            earlier entries used. Tick what to add in the Owner payouts and Invoice lists; the "Add" bar sits right
+            under them and follows you down the page. If a line or deposit you're about to add looks like an entry you
+            already have (same amount within 3 days, and not already matched to something on the statement or invoice),
+            a yellow <strong>Possible duplicate</strong> note under it names that entry so you can check first.
           </li>
           <li>
-            <strong>Warnings</strong> point out differences (a payout that doesn't match, a charge billed again). "Mark
-            as explained" hides one until the amounts change.
+            <strong>Warnings</strong> point out differences (a deposit that doesn't match its owner payout, a charge
+            billed again). "Mark as explained" hides one until the amounts change.
           </li>
         </ul>
       </>
@@ -319,37 +320,37 @@ const HELP_SECTIONS: Section[] = [
   },
   {
     id: "calendar",
-    group: "Stays",
-    summary: "Booking calendars, older reservations and your own stays.",
+    group: "Reservations",
+    summary: "Booking calendars, older reservations and your owner stays.",
     title: "Calendar, reservations and owner stays",
     body: (
       <>
         <p>
           In <strong>Property</strong> settings, add each listing's calendar link (Airbnb: the listing's Availability →
           Connect calendars → Export calendar; VRBO: Calendar → Import/Export → Export). The Calendar page shows each
-          stay as a bar from check-in to checkout and refreshes the links on its own. The checkout day stays free for
-          the next guest; click a bar for its details.
+          reservation as a bar from check-in to checkout and refreshes the links on its own. The checkout day stays free
+          for the next guest; click a bar for its details.
         </p>
         <p>
           A <strong>hatched bar</strong> means the dates are blocked on a platform. The calendar can't tell whether
-          that's your own stay, a hold or another platform's guest: click it and choose{" "}
+          that's an owner stay, a hold or another platform's guest: click it and choose{" "}
           <strong>Mark as owner stay</strong> if you stayed.
         </p>
         <p>
-          Airbnb's calendar link only reaches back about 60 days. For older stays, export your reservations from Airbnb
+          Airbnb's calendar link only reaches back about 60 days. For older reservations, export them from Airbnb
           (Reservations → Export) and use <strong>Import reservations CSV</strong> in Property settings. Saved manager
-          statements add their stays too.
+          statements add their reservations too.
         </p>
         <p>
           <strong>Owner stays</strong> are your own nights at the property (personal use). Add them on the Occupancy
-          page; blocked calendar dates that look like a stay are suggested on To do.
+          page; blocked calendar dates that look like an owner stay are suggested on To do.
         </p>
       </>
     ),
   },
   {
     id: "occupancy",
-    group: "Stays",
+    group: "Reservations",
     summary: "Nights rented and personal use, month by month.",
     title: "Occupancy",
     body: (
@@ -388,14 +389,14 @@ const HELP_SECTIONS: Section[] = [
   {
     id: "state-tax",
     group: "Taxes",
-    summary: "Quarterly lodging tax on bookings the platform doesn't collect.",
+    summary: "Quarterly lodging tax on reservations the platform doesn't collect it for.",
     title: "State sales tax",
     body: (
       <>
         <p>
-          For quarterly lodging tax on bookings the platform doesn't collect for you: the page adds up the owner payout
-          of every non-Airbnb reservation by checkout date, from your saved manager statements. It doesn't compute the
-          tax; enter the gross on the state's return.
+          For quarterly lodging tax on reservations the platform doesn't collect it for: the page adds up the owner
+          payout of every non-Airbnb reservation by checkout date, from your saved manager statements. It doesn't
+          compute the tax; enter the gross on the state's return.
         </p>
         <p>
           The return is due the 20th after the quarter ends. Add your Location ID on the page to get reminders on To do.

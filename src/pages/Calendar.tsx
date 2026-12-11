@@ -71,7 +71,7 @@ const fmtDay = (iso: string) =>
 const eventLabel = (e: CalEvent) => e.summary || KIND_LABEL[e.kind];
 
 const historyText = (h: HistorySummary) =>
-  "; past stays from " +
+  "; past reservations from " +
   [h.stays && "a reservations export", h.statement_stays && "manager statements"].filter(Boolean).join(" and ");
 
 /** Read-only availability from the imported Airbnb/VRBO calendars. */
@@ -303,11 +303,11 @@ export default function Calendar() {
       </p>
 
       <section className="card">
-        <h2 className="section-head">Bookings in {monthTitle(month)}</h2>
+        <h2 className="section-head">Reservations in {monthTitle(month)}</h2>
         {hidden > 0 && (
           <p className="muted small">
-            {hidden} block{hidden === 1 ? "" : "s"} hidden: a booking already covers those nights (each platform blocks
-            the other&apos;s reservations).
+            {hidden} block{hidden === 1 ? "" : "s"} hidden: a reservation already covers those nights (each platform
+            blocks the other&apos;s reservations).
           </p>
         )}
         {!events.length ? (

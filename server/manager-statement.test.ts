@@ -336,7 +336,7 @@ describe("reconcile + apply", () => {
     const warns = p.checks.filter((c) => c.level === "warn" && !c.code).map((c) => c.text);
     expect(warns).toHaveLength(1);
     expect(warns[0]).toContain(
-      "The Oct 2 stay (#R1) is $1,000.50 on the statement but $800.50 was deposited (Oct 4), $200.00 less. Ask your manager about the $200.00",
+      "Reservation #R1 (check-in Oct 2) has an owner payout of $1,000.50 on the statement but $800.50 was deposited (Oct 4), $200.00 less. Ask your manager about the $200.00",
     );
     // $30.00 fee on $1,000.50: about $6.00 of it on the missing $200.00.
     expect(warns[0]).toContain(
@@ -347,7 +347,7 @@ describe("reconcile + apply", () => {
       key: expect.stringMatching(/^c:/),
     });
     expect(
-      p.checks.find((c) => c.level === "info" && c.text.startsWith("A VRBO payout ($400.00) couldn't be tied")),
+      p.checks.find((c) => c.level === "info" && c.text.startsWith("A VRBO owner payout ($400.00) couldn't be tied")),
     ).toBeTruthy();
   });
 

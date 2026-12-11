@@ -24,7 +24,7 @@ type Review = ReturnType<typeof previewManagerMonth>;
 type Applied = ReturnType<typeof applySavedMonth>;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const CHANNEL_NAMES = { airbnb: "Airbnb", vrbo: "VRBO", direct: "Direct booking", other: null };
+const CHANNEL_NAMES = { airbnb: "Airbnb", vrbo: "VRBO", direct: "Booked direct", other: null };
 const channelName = (c: string) => CHANNEL_NAMES[channelKind(c)] ?? c;
 const fileUrl = (d: Doc) => apiUrl(`/api/manager/documents/${d.id}/file`);
 const docLabel = (d: Doc) =>
@@ -171,7 +171,7 @@ function YearView() {
                 : `${plural(saved.length, "month")} checked: everything is recorded`}
             </h2>
             <p>
-              {money(saved.reduce((s, m) => s + m.payouts, 0))} in payouts and{" "}
+              {money(saved.reduce((s, m) => s + m.payouts, 0))} in owner payouts and{" "}
               {money(saved.reduce((s, m) => s + m.invoice_total, 0))} in invoices across the saved months.
             </p>
           </div>
@@ -184,7 +184,7 @@ function YearView() {
             <tr>
               <th>Month</th>
               <th>Files</th>
-              <th className="num">Payouts</th>
+              <th className="num">Owner payouts</th>
               <th className="num">Invoice</th>
               <th>Status</th>
             </tr>
@@ -459,7 +459,7 @@ function MonthView({ month }: { month: string }) {
               </h2>
               <p>
                 {[
-                  income.length ? `${recorded.length} of ${plural(income.length, "payout")} recorded` : "",
+                  income.length ? `${recorded.length} of ${plural(income.length, "deposit")} recorded` : "",
                   lines.length ? `${linesDone.length} of ${plural(lines.length, "invoice line")} recorded` : "",
                 ]
                   .filter(Boolean)
@@ -475,7 +475,7 @@ function MonthView({ month }: { month: string }) {
             <div className="alert ok">
               <p>
                 Added {plural(done.created_income.length + done.created_expenses.length, "entry", "entries")}, noted the
-                reservation on {plural(done.tagged.length, "payout")}
+                reservation on {plural(done.tagged.length, "deposit")}
                 {done.flagged.length
                   ? `, flagged ${plural(done.flagged.length, "deposit")} that ${done.flagged.length === 1 ? "differs" : "differ"} from the statement`
                   : ""}
@@ -568,9 +568,10 @@ function MonthView({ month }: { month: string }) {
           {income.length > 0 && (
             <details className="card table-card ms-block" open={income.length > recorded.length}>
               <summary>
-                <span className="ms-title">Payouts</span>
+                <span className="ms-title">Owner payouts</span>
                 <span className="ms-sum">
-                  {recorded.length} of {income.length} recorded · {money(income.reduce((s, i) => s + i.payout, 0))}
+                  {recorded.length} of {plural(income.length, "deposit")} recorded ·{" "}
+                  {money(income.reduce((s, i) => s + i.payout, 0))}
                 </span>
               </summary>
               <table className="data-table">
@@ -582,7 +583,7 @@ function MonthView({ month }: { month: string }) {
                           {r.status === "missing" && canWrite && (
                             <input
                               type="checkbox"
-                              aria-label={`Add payout for the stay starting ${r.check_in}`}
+                              aria-label={`Add the deposit for the reservation starting ${r.check_in}`}
                               checked={incomeSel.has(r.reservation_id)}
                               onChange={(e) => setIncomeSel(toggle(incomeSel, r.reservation_id, e.target.checked))}
                             />
@@ -619,7 +620,7 @@ function MonthView({ month }: { month: string }) {
                             </span>
                           )}
                           {r.status === "batched" && (
-                            <span className="badge muted" title="Paid through Stripe, combined with other bookings">
+                            <span className="badge muted" title="Paid through Stripe, combined with other reservations">
                               Paid via Stripe
                             </span>
                           )}
@@ -639,7 +640,7 @@ function MonthView({ month }: { month: string }) {
               </table>
               {income.some((i) => i.status === "missing") && (
                 <p className="muted small ms-foot">
-                  New payouts are dated two days after check-in and flagged for review, because the statement doesn't
+                  New deposits are dated two days after check-in and flagged for review, because the statement doesn't
                   say when the money arrived.
                 </p>
               )}
@@ -734,7 +735,7 @@ function MonthView({ month }: { month: string }) {
                 {toAdd ? (
                   <strong>
                     {[
-                      incomeSel.size ? plural(incomeSel.size, "payout") : "",
+                      incomeSel.size ? plural(incomeSel.size, "deposit") : "",
                       lineSel.size ? plural(lineSel.size, "invoice line") : "",
                     ]
                       .filter(Boolean)
@@ -789,7 +790,7 @@ function MonthView({ month }: { month: string }) {
                 </label>
                 <label className="check">
                   <input type="checkbox" checked={tagIncome} onChange={(e) => setTagIncome(e.target.checked)} /> Note
-                  the reservation number on recorded payouts (only where the description is empty)
+                  the reservation number on recorded deposits (only where the description is empty)
                 </label>
               </>
             )}

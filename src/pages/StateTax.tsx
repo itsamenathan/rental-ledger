@@ -123,10 +123,10 @@ export default function StateTax() {
             />
           ))}
           <p className="muted small">
-            The gross is what the manager paid you (the owner payout) for every stay not booked through Airbnb, which
-            collects and remits its own tax, counted in the quarter the guest checked out. It's read from the saved
-            manager statements. The state works out the tax from the gross; enter what you paid when you mark a quarter
-            paid, and it's added as a {data.category} expense (no subcategory, direct).
+            The gross is what the manager paid you (the owner payout) for every reservation not booked through Airbnb,
+            which collects and remits its own tax, counted in the quarter the guest checked out. It's read from the
+            saved manager statements. The state works out the tax from the gross; enter what you paid when you mark a
+            quarter paid, and it's added as a {data.category} expense (no subcategory, direct).
           </p>
         </>
       )}
@@ -251,7 +251,7 @@ function QuarterCard({
         )}
       </div>
       <p className="muted small st-sub">
-        Stays checking out {shortDate(q.start)} – {shortDate(q.end)}
+        Reservations checking out {shortDate(q.start)} – {shortDate(q.end)}
         {" · "}
         {f ? `due ${fmtDate(q.due_date)}` : dueText(q)}
       </p>
@@ -271,8 +271,8 @@ function QuarterCard({
             )}
           </div>
           <div className="tile-sub">
-            {plural(q.reservations.length, "stay")}
-            {q.excluded.airbnb.count > 0 && ` · ${plural(q.excluded.airbnb.count, "Airbnb stay")} left out`}
+            {plural(q.reservations.length, "reservation")}
+            {q.excluded.airbnb.count > 0 && ` · ${plural(q.excluded.airbnb.count, "Airbnb reservation")} left out`}
           </div>
         </div>
         <div>
@@ -327,7 +327,7 @@ function QuarterCard({
 
       {q.reservations.length > 0 && (
         <details className="st-details">
-          <summary>Stays in the gross</summary>
+          <summary>Reservations in the gross</summary>
           <div className="table-card st-table">
             <table className="data-table">
               <thead>
@@ -336,7 +336,7 @@ function QuarterCard({
                   <th>Check-out</th>
                   <th>Channel</th>
                   <th>Reservation</th>
-                  <th className="num">Payout</th>
+                  <th className="num">Owner payout</th>
                   <th className="num">Tax</th>
                 </tr>
               </thead>

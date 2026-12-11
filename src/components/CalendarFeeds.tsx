@@ -230,8 +230,8 @@ function PastStays({ propertyId }: { propertyId: number }) {
     if (
       !data ||
       !(await confirm({
-        title: "Remove imported stays?",
-        message: `The ${data.stays} stays imported from a reservations export will be removed.`,
+        title: "Remove imported reservations?",
+        message: `The ${data.stays} reservations imported from a reservations export will be removed.`,
         confirm: "Remove",
         danger: true,
       }))
@@ -246,16 +246,16 @@ function PastStays({ propertyId }: { propertyId: number }) {
   };
   return (
     <div className="cal-history">
-      <h3>Past stays</h3>
+      <h3>Past reservations</h3>
       <p className="muted small">
-        Airbnb&apos;s calendar link only shows recent and upcoming stays; the calendar keeps each stay once it has seen
-        it. For older ones, import Airbnb&apos;s reservations export (Reservations → Export → Download CSV file). Stays
-        on saved manager statements show on the calendar too.
+        Airbnb&apos;s calendar link only shows recent and upcoming reservations; the calendar keeps each one once it has
+        seen it. For older ones, import Airbnb&apos;s reservations export (Reservations → Export → Download CSV file).
+        Reservations on saved manager statements show on the calendar too.
       </p>
       {data && (
         <p className="small">
           {data.stays
-            ? `${data.stays} stay${data.stays === 1 ? "" : "s"} imported (${fmtDate(data.first!)} – ${fmtDate(data.last!)})`
+            ? `${data.stays} reservation${data.stays === 1 ? "" : "s"} imported (${fmtDate(data.first!)} – ${fmtDate(data.last!)})`
             : "No reservations export imported"}
           {" · "}
           {data.statement_stays} on manager statements
@@ -268,7 +268,7 @@ function PastStays({ propertyId }: { propertyId: number }) {
           </button>
           {!!data?.stays && (
             <button className="btn small danger-outline" onClick={() => void clear()}>
-              Remove imported stays
+              Remove imported reservations
             </button>
           )}
         </div>
@@ -375,14 +375,14 @@ function HistoryForm({ propertyId, onClose, onDone }: { propertyId: number; onCl
         {error && <p className="small neg">{error}</p>}
         {preview && (
           <p className="small">
-            {plural(preview.stays, "past stay")}: {preview.added} new
+            {plural(preview.stays, "past reservation")}: {preview.added} new
             {!!preview.updated && `, ${preview.updated} changed`}
             {!!preview.unchanged && `, ${preview.unchanged} already imported`}.
             {!!preview.on_calendar && ` ${plural(preview.on_calendar, "is", "are")} already on a linked calendar.`}
             <span className="muted">
               {" "}
               Skipped: {plural(preview.skipped_cancelled, "cancelled request")},{" "}
-              {plural(preview.skipped_upcoming, "upcoming stay")} (the calendar link covers those)
+              {plural(preview.skipped_upcoming, "upcoming reservation")} (the calendar link covers those)
               {!!preview.skipped_other_listings && `, ${plural(preview.skipped_other_listings, "other-listing row")}`}.
             </span>
           </p>

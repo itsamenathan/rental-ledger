@@ -26,7 +26,7 @@ export const AREAS = {
   files: { title: "Receipts and files" },
   categories: { title: "Categories" },
   properties: { title: "Properties" },
-  occupancy: { title: "Occupancy and stays" },
+  occupancy: { title: "Occupancy and owner stays" },
   calendar: { title: "Booking calendar" },
   manager: {
     title: "Manager paperwork",

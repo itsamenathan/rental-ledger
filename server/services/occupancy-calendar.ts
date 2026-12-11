@@ -335,8 +335,8 @@ export function rankBlock(c: {
   next_to_guest: boolean;
 }): { signal: Signal; reason: string } {
   if (c.nights === 1 && c.next_to_guest)
-    return { signal: "weak", reason: "One night next to a guest stay, often a turnover or prep-time block" };
-  if (c.nights > 31) return { signal: "weak", reason: "A long block, often dates closed to bookings" };
+    return { signal: "weak", reason: "One night next to a reservation, often a turnover or prep-time block" };
+  if (c.nights > 31) return { signal: "weak", reason: "A long block, often dates closed to guests" };
   const notBlocking = c.covering.filter((f) => !c.blocked_on.includes(f));
   if (c.covering.length >= 2 && !notBlocking.length)
     return { signal: "strong", reason: `Blocked on every calendar (${listFormat(c.blocked_on)})` };
@@ -551,7 +551,7 @@ export const occupancyCalendarAudits = {
     id ? { describe: "Suggest it again", run: (db, a) => undismissCandidate(db, a, id) } : null,
   "owner_stay_dismissal:delete": ({ changes }) =>
     typeof changes.start_date === "string"
-      ? { describe: "Mark it as not a stay again", run: (db, a) => dismissCandidate(db, a, changes) }
+      ? { describe: "Mark it as not an owner stay again", run: (db, a) => dismissCandidate(db, a, changes) }
       : null,
   "occupancy_calendar_keep:create": ({ entityId: id }) =>
     id ? { describe: "Ask about the month again", run: (db, a) => unkeepOccupancyNumbers(db, a, id) } : null,

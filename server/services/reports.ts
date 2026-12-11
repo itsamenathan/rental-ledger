@@ -766,7 +766,7 @@ export function taxReportCsv(r: ReturnType<typeof taxReport>) {
   for (const l of r.income.by_category)
     push("Income by category", l.category, { amount: l.amount, notes: `${l.count} transactions` });
   for (const l of r.income.by_payer)
-    push("Income by payer", l.payer, { amount: l.amount, notes: `${l.count} payouts` });
+    push("Income by payer", l.payer, { amount: l.amount, notes: `${l.count} deposit${l.count === 1 ? "" : "s"}` });
   for (const [section, list] of [
     ["Expenses", r.worksheet.lines],
     ["Other expenses", r.worksheet.other],

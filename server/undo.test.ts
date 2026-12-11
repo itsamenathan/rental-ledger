@@ -487,7 +487,7 @@ const CASES: Record<string, (w: World) => Case> = {
         return { entityId: id, changes: { property_id: w.pid, ...STAY } };
       },
       state: () => notStays(w),
-      describe: () => "Mark it as not a stay again",
+      describe: () => "Mark it as not an owner stay again",
     };
   },
   "occupancy_calendar_keep:create": (w) => {
