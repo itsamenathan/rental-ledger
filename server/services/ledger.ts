@@ -1,28 +1,11 @@
-import {
-  and,
-  asc,
-  count,
-  desc,
-  eq,
-  exists,
-  gte,
-  inArray,
-  isNull,
-  lte,
-  ne,
-  not,
-  notInArray,
-  or,
-  sql,
-  type SQL,
-} from "drizzle-orm";
+import { and, asc, count, desc, eq, exists, gte, inArray, isNull, lte, ne, not, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { AnyColumn } from "drizzle-orm";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
 import { attachments, auditLog, categories, properties, transactions, users } from "../db/schema.ts";
 import { POSSIBLE_DUPLICATE_DAYS } from "./duplicate-window.ts";
-import { notFeeImport } from "./fee-sources.ts";
+import { isSameBankLine, possibleDuplicates, sameBankLines } from "./existing-entries.ts";
 import { deletedWith, followEdit, restoredWith } from "./fee-pair.ts";
 import { AppError, audit, badRequest, cents, diff, notFound, requireWrite, type Actor } from "../context.ts";
 import { missingReceiptIds, needsReceipt } from "./receipts.ts";
@@ -563,39 +546,6 @@ function uploadsOf(raw: unknown): number[] {
   return ids == null ? [] : uploadIds.parse(ids);
 }
 
-const shiftDate = (iso: string, days: number) =>
-  new Date(Date.parse(iso + "T00:00:00Z") + days * 86_400_000).toISOString().slice(0, 10);
-
-/**
- * Possible duplicates of an entry about to be added (the glossary's definition): live entries of the same property
- * with exactly this signed amount, dated within `POSSIBLE_DUPLICATE_DAYS` either side. Payout fee rows never count.
- * `excludeIds` are entries already spoken for (the Manager review's matches). Nearest date first.
- */
-export function possibleDuplicates(
-  db: DB,
-  q: { propertyId: number; date: string; amountCents: number; excludeIds?: number[] },
-): number[] {
-  if (!q.amountCents) return [];
-  const rows = db
-    .select({ id: t.id, date: t.date })
-    .from(t)
-    .where(
-      and(
-        isNull(t.deletedAt),
-        txInPortfolio(db),
-        eq(t.propertyId, q.propertyId),
-        eq(t.amountCents, q.amountCents),
-        gte(t.date, shiftDate(q.date, -POSSIBLE_DUPLICATE_DAYS)),
-        lte(t.date, shiftDate(q.date, POSSIBLE_DUPLICATE_DAYS)),
-        notFeeImport,
-        q.excludeIds?.length ? notInArray(t.id, q.excludeIds) : undefined,
-      ),
-    )
-    .all();
-  const gap = (d: string) => Math.abs(Date.parse(d + "T00:00:00Z") - Date.parse(q.date + "T00:00:00Z"));
-  return rows.sort((a, b) => gap(a.date) - gap(b.date) || a.id - b.id).map((r) => r.id);
-}
-
 export const similarQuery = z.object({
   property_id: z.number().int(),
   date: isoDate,
@@ -850,7 +800,10 @@ export function restoreTransaction(db: DB, actor: Actor, id: number) {
 export const bulkInput = z.object({
   transactions: z.array(z.unknown()).min(1).max(5000),
   dry_run: z.boolean().default(false),
-  skip_duplicates: z.boolean().default(true).describe("Skip rows that look like existing transactions"),
+  skip_duplicates: z
+    .boolean()
+    .default(true)
+    .describe("Skip rows that are the same bank line as an existing transaction"),
   needs_review: z.boolean().optional().describe("Force needs_review on every row (e.g. for agent-categorized imports)"),
 });
 
@@ -862,28 +815,13 @@ export interface BulkRowResult {
   error?: string;
 }
 
-/** Find likely duplicates: same external_id, or same property+date+amount (and same reference when both have one). */
+/** Saved entries this row repeats: the one with its external_id, else the same bank line (existing-entries.ts). */
 function findDuplicates(db: DB, row: PreparedRow): number[] {
   if (row.externalId) {
     const r = withExternalId(db, row.externalId);
     if (r) return [r.id];
   }
-  return db
-    .select({ id: t.id, reference: t.reference })
-    .from(t)
-    .where(
-      and(
-        isNull(t.deletedAt),
-        eq(t.propertyId, row.propertyId),
-        eq(t.date, row.date),
-        eq(t.amountCents, row.amountCents),
-        // A payout's fee and add-back aren't bank lines: a real entry of the same amount isn't their duplicate.
-        notFeeImport,
-      ),
-    )
-    .all()
-    .filter((r) => !row.reference || !r.reference || r.reference === row.reference)
-    .map((r) => r.id);
+  return sameBankLines(db, row);
 }
 
 export function bulkCreate(db: DB, actor: Actor | null, raw: unknown, opts: CreateOptions = {}) {
@@ -901,10 +839,7 @@ export function bulkCreate(db: DB, actor: Actor | null, raw: unknown, opts: Crea
         // duplicates within this same batch
         const inBatch = seen.some(
           (s) =>
-            s.date === row.date &&
-            s.amountCents === row.amountCents &&
-            s.propertyId === row.propertyId &&
-            (!s.reference || !row.reference || s.reference === row.reference) &&
+            isSameBankLine(s, row) &&
             (s.externalId == null || row.externalId == null || s.externalId === row.externalId),
         );
         // A repeated external_id is always refused (it's unique); look-alikes only when skipping duplicates.

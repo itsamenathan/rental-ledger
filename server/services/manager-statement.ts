@@ -43,6 +43,7 @@ import { createTransaction, possibleDuplicateRows, updateTransaction } from "./l
 import { listCategories, type Category } from "./categories.ts";
 import type { Audits } from "./reversal.ts";
 import { log, withSpan } from "../telemetry.ts";
+import { needsLook, NOTHING_SAVED, type Check } from "./manager-check.ts";
 import { ownedId } from "../ownership.ts";
 import {
   lastDayOfMonth,
@@ -136,22 +137,6 @@ type PreviewInput = z.infer<typeof previewInput>;
  * were keyed by: only `rekeyExplainedChecks` reads it (delete both once every database has been through it). */
 function legacyDifferenceText(i: IncomeRowView) {
   return `The ${shortDate(i.check_in)} stay (#${i.reservation_id}) is ${usd(cents(i.payout))} on the statement but ${usd(cents(i.payout) + cents(i.difference!))} was deposited (${shortDate(i.transaction_date!)}). Ask your manager about the difference (a refund, resolution or adjustment); the management fee may have been charged on the full amount`;
-}
-
-export interface Check {
-  /** What the check is about (manager-match.ts `Finding`). */
-  kind: Finding["kind"];
-  level: "ok" | "warn" | "info";
-  text: string;
-  /** Warnings only: identifies the check for "mark as explained" (changes if the amounts change, never with the
-   * wording). */
-  key?: string;
-  /** A warning someone marked as explained: shown as a note, no longer counted. */
-  explained?: { note: string; at: string };
-  /** "income" / "lines" for the payout and invoice-line coverage checks (the page's headline already says this). */
-  code?: "income" | "lines";
-  /** An invoice item billed again (services/invoice-repeats.ts): its normalized phrase, for "This recurs". */
-  phrase?: string;
 }
 
 interface Analysis {
@@ -331,7 +316,7 @@ function analyze(db: DB, input: PreviewInput, ctx?: ManagerContext): Analysis {
   const warnings: string[] = [];
   if (!direct) {
     const saved = monthPaperwork(context.paperwork, month);
-    if (!saved.saved) throw badRequest(`No saved statement or invoice for ${month}`);
+    if (!saved.saved) throw badRequest(`No saved statement or invoice for ${month}`, { code: NOTHING_SAVED });
     warnings.push(...saved.warnings);
     statement = saved.statement;
     invoices.push(...saved.invoices.map((i) => ({ ...i.invoice, documentId: i.docId })));
@@ -413,7 +398,7 @@ function analyze(db: DB, input: PreviewInput, ctx?: ManagerContext): Analysis {
 }
 
 function view(db: DB, a: Analysis) {
-  const toCheck = a.checks.filter((c) => c.level === "warn" && !c.code).length;
+  const toCheck = a.checks.filter(needsLook).length;
   const toAdd =
     a.income.filter((i) => i.status === "missing").length + a.lines.filter((l) => l.status !== "exists").length;
   return {

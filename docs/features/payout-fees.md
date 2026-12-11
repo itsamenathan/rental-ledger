@@ -8,7 +8,7 @@
   the payout row, with the reservation/adjustment rows under it) that matches an unclaimed income row (no live fee rows linked to it yet) with
   exactly its net amount (±35 days; or, for Stripe, one smaller by refunds, below) gets two rows on the deposit's date: the fees as an expense (default Commissions, subcategory
   "Stripe"/"Airbnb") and the same amount back as income ("Stripe fees"/"Airbnb fees"), `source` = "stripe"/"airbnb"
-  (`FEE_SOURCES` in `fee-sources.ts`, mirrored in month-view.ts), external ids `<source>:<payout>:fee`/`:gross`, and
+  (`FEE_SOURCES` in `provider-words.ts`, shared with the app), external ids `<source>:<payout>:fee`/`:gross`, and
   `linked_to` = the deposit. `transactions.linked_to` is a general "belongs with" link: lists and the single-entry
   read add `links` (parent / child / sibling, with `source`; live entries only, `linksFor` in ledger.ts). In date
   order the Month and Transactions lists move a fee and its add-back under their deposit (`nestLinked`), each with a
@@ -35,3 +35,6 @@
   deleted payout frees the old rows' external ids, and those rows can't be restored beside the new pair. Header tests live in `fee-export-headers.ts`, shared with the app. The
   first import into a fee subcategory with no receipt rule of its own sets it to "never" (the
   export is the record; `receipt_rule_set` in the result).
+- The Stripe and Airbnb exports are read through `rowReader` (`provider-values.ts`): a charge, reservation line or
+  payout with a date or amount that can't be read is left out and becomes a preview warning (`unreadable` from the
+  parser), never an amount of 0. An unreadable Airbnb payout takes its reservations with it.

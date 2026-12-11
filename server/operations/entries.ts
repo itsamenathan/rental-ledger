@@ -112,7 +112,7 @@ export const bulkAddTransactions = defineOp({
   name: "bulk_add_transactions",
   area: "entries",
   description:
-    "Import many transactions at once (e.g. from a bank CSV). Detects duplicates by external_id, or same property+date+amount (+reference). Use dry_run=true first.",
+    "Import many transactions at once (e.g. from a bank CSV). Detects duplicates by external_id, or the same bank line: same property+date+amount, and a reference that is missing or the same ignoring case and spacing. Use dry_run=true first.",
   input: ledger.bulkInput,
   // Agents get each row checked up front and preview by default; REST reports a bad row in its answer.
   mcp: { fields: { transactions: bulkRows }, defaults: { dry_run: true } },
