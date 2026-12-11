@@ -6,102 +6,25 @@ import { fmtDate, money, monthTitle } from "../format.ts";
 import { useApi, useSession, useToast, useScopedPath, useProperty, useWorkingYear, useConfirm } from "../hooks.ts";
 import TxEditModal from "../components/TxEditModal.tsx";
 import { DuplicateNotice } from "../components/PossibleDuplicates.tsx";
-import type { Lookalikes } from "../possible-duplicates.ts";
 import { MonthNav } from "../components/MonthPicker.tsx";
 import { YearSelect } from "../lib.tsx";
 import HelpLink from "../components/HelpLink.tsx";
 import TodoRow from "../components/TodoRow.tsx";
+import type { managerYear, previewManagerMonth, SavedDoc } from "../../server/services/manager-statement.ts";
+import type { applySavedMonth, SaveResult } from "../../server/services/manager-documents.ts";
+import { needsLook as isNeedsLook, NOTHING_SAVED } from "../../server/services/manager-check.ts";
+import { channelKind } from "../../server/services/provider-words.ts";
 
-// ---------------- types ----------------
+// ---------------- types (from the server) ----------------
 
-interface Doc {
-  id: number;
-  month: string;
-  kind: "statement" | "invoice";
-  filename: string;
-  content_type: string;
-  size: number;
-  reference: string;
-  created_at: string;
-}
-interface MonthRow {
-  month: string;
-  statement: Doc | null;
-  invoices: Doc[];
-  status: "empty" | "done" | "todo" | "check" | "error";
-  to_add: number;
-  to_check: number;
-  payouts: number;
-  invoice_total: number;
-  error?: string;
-}
-interface SaveResult {
-  filename: string;
-  status: "saved" | "replaced" | "duplicate" | "conflict" | "error";
-  message: string;
-  document?: Doc;
-}
-interface IncomeRow {
-  reservation_id: string;
-  channel: string;
-  check_in: string;
-  check_out: string;
-  nights: number;
-  payout: number;
-  status: "matched" | "differs" | "missing" | "batched";
-  transaction_date?: string;
-  transactions?: { id: number; date: string; amount: number }[];
-  difference?: number;
-  /** Missing payouts only: entries already in the ledger that look like the one that would be added */
-  possible_duplicates?: Lookalikes;
-}
-interface Line {
-  key: string;
-  item: string;
-  description: string;
-  amount: number;
-  invoice: string;
-  category: string | null;
-  category_id: number | null;
-  status: "exists" | "missing" | "uncategorized";
-  ledger_category?: string;
-  transaction_id?: number;
-  date: string;
-  /** Lines not in the ledger yet: entries that look like the one that would be added */
-  possible_duplicates?: Lookalikes;
-}
-interface Check {
-  level: "ok" | "warn" | "info";
-  text: string;
-  code?: "income" | "lines";
-  key?: string;
-  explained?: { note: string; at: string };
-  /** An invoice item billed again: the phrase "This recurs" remembers. */
-  phrase?: string;
-}
-interface Review {
-  month: string;
-  subcategory: string;
-  documents: Doc[];
-  invoices: { number: string; paid: string | null; total: number | null; document_id: number | null }[];
-  income: IncomeRow[];
-  unlisted_income: { id: number; date: string; amount: number }[];
-  lines: Line[];
-  checks: Check[];
-  repeat_dismissals: { id: number; phrase: string }[];
-  categories: { id: number; name: string }[];
-}
-interface Applied {
-  tagged: number[];
-  flagged: number[];
-  created_income: number[];
-  created_expenses: number[];
-  attachments: number;
-}
+type Doc = SavedDoc;
+type MonthRow = ReturnType<typeof managerYear>["months"][number];
+type Review = ReturnType<typeof previewManagerMonth>;
+type Applied = ReturnType<typeof applySavedMonth>;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-const channelName = (c: string) =>
-  /vrbo|homeaway/i.test(c) ? "VRBO" : /booking ?engine/i.test(c) ? "Direct booking" : /airbnb/i.test(c) ? "Airbnb" : c;
+const CHANNEL_NAMES = { airbnb: "Airbnb", vrbo: "VRBO", direct: "Direct booking", other: null };
+const channelName = (c: string) => CHANNEL_NAMES[channelKind(c)] ?? c;
 const fileUrl = (d: Doc) => apiUrl(`/api/manager/documents/${d.id}/file`);
 const docLabel = (d: Doc) =>
   d.kind === "statement" ? "Owner statement" : `Invoice${d.reference ? ` #${d.reference}` : ""}`;
@@ -287,7 +210,10 @@ function YearView() {
                 <td className="num">{m.status === "empty" ? "" : money(m.payouts)}</td>
                 <td className="num">{m.status === "empty" ? "" : money(m.invoice_total)}</td>
                 <td>
-                  <span className={`badge ${STATUS[m.status].badge}`} title={m.error}>
+                  <span
+                    className={`badge ${STATUS[m.status].badge}`}
+                    title={m.status === "error" ? m.error : undefined}
+                  >
                     {STATUS[m.status].text(m)}
                   </span>
                 </td>
@@ -460,8 +386,8 @@ function MonthView({ month }: { month: string }) {
   const lines = p?.lines ?? [];
   const linesDone = lines.filter((l) => l.status === "exists");
   const toAdd = incomeSel.size + lineSel.size;
-  const missingCount = income.length - recorded.length + (lines.length - linesDone.length);
-  const needsLook = (p?.checks ?? []).filter((c) => c.level === "warn" && !c.code);
+  const missingCount = p?.summary.to_add ?? 0;
+  const needsLook = (p?.checks ?? []).filter(isNeedsLook);
   const explained = (p?.checks ?? []).filter((c) => c.explained);
   const recurring = p?.repeat_dismissals ?? [];
   const otherChecks = (p?.checks ?? []).filter((c) => (c.level !== "warn" || c.code) && !c.explained);
@@ -519,7 +445,7 @@ function MonthView({ month }: { month: string }) {
         {canWrite && <Upload month={month} onSaved={reload} />}
       </section>
 
-      {review.error && !/No saved statement/.test(review.error) && <div className="alert error">{review.error}</div>}
+      {review.error && review.errorCode !== NOTHING_SAVED && <div className="alert error">{review.error}</div>}
 
       {p && documents.length > 0 && (
         <>

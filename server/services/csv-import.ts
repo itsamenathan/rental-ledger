@@ -25,6 +25,7 @@ import { resolvePropertyId } from "./properties.ts";
 import type { Audits } from "./reversal.ts";
 import { withSpan } from "../telemetry.ts";
 import { owned, ownedId } from "../ownership.ts";
+import { outflowValues } from "./provider-words.ts";
 
 // ======================= mapping =======================
 
@@ -279,15 +280,13 @@ const HEADER_GUESSES: [ImportField, RegExp][] = [
 
 const REFERENCE_CANDIDATE = /description|^details?$|narrative|^action$|^transaction$|^particulars$|memo/i;
 
-const OUTFLOW_WORDS = /^(debit|dr|d|withdrawal|withdraw|charge|purchase|sale|out|payment sent|fee|-)$/i;
-
 function guessMapping(sheet: Sheet): ImportMapping {
   const columns: ImportMapping["columns"] = {};
   const used = new Set<number>();
   const directionValues = (i: number) => distinct(sheet.rows.map((r) => r.cells[i] ?? "").filter((v) => v.trim()));
   const looksLikeDirection = (i: number) => {
     const vals = directionValues(i);
-    return vals.length > 0 && vals.length <= 6 && vals.some((v) => OUTFLOW_WORDS.test(v));
+    return vals.length > 0 && vals.length <= 6 && outflowValues(vals).length > 0;
   };
   if (sheet.has_header) {
     for (const [field, re] of HEADER_GUESSES) {
@@ -350,7 +349,7 @@ function guessMapping(sheet: Sheet): ImportMapping {
     delete columns.money_in;
     if (columns.direction) {
       amount_mode = "direction";
-      outflow_values = directionValues(columnIndex(sheet, columns.direction)).filter((v) => OUTFLOW_WORDS.test(v));
+      outflow_values = outflowValues(directionValues(columnIndex(sheet, columns.direction)));
     }
   } else {
     delete columns.direction;

@@ -1,4 +1,10 @@
 import { apiUrl, PORTFOLIO_LOST_EVENT } from "./portfolio.ts";
+import type { Category as ServerCategory } from "../server/services/categories.ts";
+import type { Property as ServerProperty } from "../server/services/properties.ts";
+import type { Transaction as ServerTransaction, TxLink as ServerTxLink } from "../server/services/ledger.ts";
+import type { Attachment as ServerAttachment } from "../server/services/attachments.ts";
+import type { FileLibrary as ServerFileLibrary, LibraryFile as ServerLibraryFile } from "../server/services/files.ts";
+import type { RecurringAlert as ServerRecurringAlert, Series, Suggestion } from "../server/services/recurring.ts";
 
 export type Allocation = "direct" | "indirect" | null;
 
@@ -45,19 +51,7 @@ export interface Me {
   portfolios?: PortfolioRef[];
 }
 
-export interface Category {
-  id: number;
-  name: string;
-  kind: "income" | "expense";
-  default_allocation: Allocation;
-  description: string;
-  sort_order: number;
-  archived: boolean;
-  /** when an expense here should have a receipt (server/services/receipts.ts) */
-  receipt_policy: "always" | "threshold" | "never";
-  /** dollar threshold for 'threshold'; null = Overview.receipt_min */
-  receipt_min: number | null;
-}
+export type Category = ServerCategory;
 
 /** A vendor/subcategory name that never needs a receipt. */
 export interface ReceiptExclusion {
@@ -67,82 +61,18 @@ export interface ReceiptExclusion {
   matches: number;
 }
 
-export interface Property {
-  id: number;
-  name: string;
-  /** Web address within the portfolio: /<portfolio>/<slug>/… */
-  slug: string;
-  address: string;
-  /* the tax worksheet's general information (server/worksheet.ts) */
-  city: string;
-  state: string;
-  zip: string;
-  property_type: number | null;
-  notes: string;
-  archived: boolean;
-  /** the state sales-tax Location ID its quarterly return is filed under (State tax page) */
-  state_tax_location_id: string;
-}
+export type Property = ServerProperty;
 
-export interface Transaction {
-  id: number;
-  property_id: number;
-  property: string;
-  date: string;
-  amount: number;
-  category_id: number;
-  category: string;
-  kind: "income" | "expense";
-  subcategory: string;
-  vendor: string;
-  allocation: Allocation;
-  possible_depreciation: boolean;
-  depreciation_note: string;
-  description: string;
-  account: string;
-  reference: string;
-  needs_review: boolean;
-  review_note: string;
-  source: string;
-  external_id: string | null;
-  /** The entry this one belongs with (e.g. a Stripe fee → its deposit) */
-  linked_to: number | null;
-  /** The recurring bill (`RecurringSeries.id`) this entry is a payment of, or null */
-  recurring_id: number | null;
+export type Transaction = ServerTransaction & {
   /** Entries linked with this one, both ways (lists and the single-entry read) */
   links?: TxLink[];
-  attachment_count: number;
   /** Only in lists: an expense that should have a receipt and doesn't. */
   needs_receipt?: boolean;
-  created_at: string;
-  created_by: string | null;
-  updated_at: string;
-  updated_by: string | null;
-}
+};
 
-export interface TxLink {
-  id: number;
-  date: string;
-  amount: number;
-  category: string;
-  subcategory: string;
-  vendor: string;
-  description: string;
-  source: string;
-  /** parent: what this entry belongs with; child: belongs with this one; sibling: the parent's other child */
-  relation: "parent" | "child" | "sibling";
-}
+export type TxLink = ServerTxLink;
 
-export interface Attachment {
-  id: number;
-  transaction_id: number;
-  filename: string;
-  content_type: string;
-  size: number;
-  created_at: string;
-  /** A picture of the file is at `/api/attachments/:id/preview` (scanned PDFs). */
-  has_preview?: boolean;
-}
+export type Attachment = ServerAttachment;
 
 /** How many entries each quick filter would show under the other filters (`counts=true` on the list). */
 export interface TxCounts {
@@ -225,42 +155,9 @@ export const qs = (params: Record<string, string | number | boolean | null | und
   return s ? `?${s}` : "";
 };
 
-export interface LibraryFile {
-  key: string;
-  filename: string;
-  content_type: string;
-  size: number;
-  uploaded_at: string;
-  month: string;
-  date: string;
-  url: string;
-  /** A picture of a file that isn't an image (a scanned PDF's first page). */
-  preview_url: string | null;
-  manager: { id: number; kind: "statement" | "invoice"; month: string; reference: string; property: string } | null;
-  links: {
-    attachment_id: number;
-    transaction_id: number;
-    date: string;
-    amount: number;
-    category: string;
-    kind: "income" | "expense";
-    vendor: string;
-    subcategory: string;
-    description: string;
-    property: string;
-  }[];
-  /** Other attachments/manager documents keeping this file; 0 = unlinking the last listed entry deletes it. */
-  other_uses: number;
-}
+export type LibraryFile = ServerLibraryFile;
 
-export interface FileLibrary {
-  period: { month: string | null; year: number };
-  files: LibraryFile[];
-  totals: { files: number; bytes: number; receipts: number; manager: number };
-  missing: Transaction[];
-  missing_total: number;
-  receipt_min: number;
-}
+export type FileLibrary = Omit<ServerFileLibrary, "missing"> & { missing: Transaction[] };
 
 // ---------------- reports ----------------
 
@@ -276,16 +173,7 @@ export interface Totals {
 
 export type ChecklistState = "paid" | "missing" | "upcoming" | "skipped";
 
-export interface RecurringAlert {
-  level: "warning" | "info";
-  type: "missing" | "duplicate" | "amount_changed" | "unusual";
-  series_id: number;
-  label: string;
-  month: string;
-  message: string;
-  expected_amount: number;
-  ids?: number[];
-}
+export type RecurringAlert = ServerRecurringAlert;
 
 export interface ChecklistItem {
   series_id: number;
@@ -344,46 +232,16 @@ export interface CategoryMonths {
 }
 
 /** What a recurring bill looks like, worked out from its entries. */
-export interface RecurringCore {
-  label: string;
-  property_id: number;
-  category_id: number;
-  category: string;
-  kind: "income" | "expense";
-  vendor: string;
-  subcategory: string;
-  allocation: Allocation;
-  cadence: number;
-  cadence_label: string;
-  occurrences: number;
-  first_date: string;
-  last_date: string;
-  last_amount: number;
-  typical_amount: number;
-  fixed_amount: boolean;
-  expected_day: number;
-  next_due: string;
-  expected_months: string[];
-}
+export type RecurringCore = Omit<Series, "id" | "name" | "tracked" | "status" | "missing_months" | "history">;
 
 /** A stored recurring bill: its entries carry `recurring_id` = `id`. */
-export interface RecurringSeries extends RecurringCore {
-  id: number;
-  /** "" = named after its latest entry */
-  name: string;
-  tracked: boolean;
-  status: "ok" | "due" | "missing" | "stopped" | "ignored";
-  missing_months: string[];
-  history: { month: string; amount: number; count: number; ids: number[]; dates: string[] }[];
-}
+export type RecurringSeries = Series;
 
 /** A bill without its month-by-month history, as the To do list sends it (`GET /todo/list`). */
 export type SeriesInfo = Omit<RecurringSeries, "history">;
 
 /** Entries that look like a bill nobody has confirmed. Pass any of `transaction_ids` to `trackRecurring`. */
-export interface RecurringSuggestion extends RecurringCore {
-  transaction_ids: number[];
-}
+export type RecurringSuggestion = Suggestion;
 
 export interface Recurring {
   today: string;

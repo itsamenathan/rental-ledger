@@ -6,121 +6,33 @@ import TxEditModal from "../components/TxEditModal.tsx";
 import { fmtDate, money } from "../format.ts";
 import { feeExportKind, type FeeExport } from "../fee-exports.ts";
 import { POSSIBLE_DUPLICATE_DAYS } from "../../server/services/duplicate-window.ts";
+import { outflowValues } from "../../server/services/provider-words.ts";
+import type {
+  commitImport,
+  ImportField,
+  ImportMapping,
+  inspectCsv,
+  PreviewRow,
+  previewImport,
+} from "../../server/services/csv-import.ts";
 import { usePersistentState, useSession, useToast, useScopedPath, useProperty } from "../hooks.ts";
 import HelpLink from "../components/HelpLink.tsx";
 
-// ---------- types (mirror server/services/csv-import.ts) ----------
+// ---------- types (from server/services/csv-import.ts) ----------
 
-const FIELDS = {
-  date: { label: "Date", hint: "When it was paid or received" },
-  amount: { label: "Amount (+/−)", hint: "One signed amount column" },
-  money_out: { label: "Money out", hint: "Debits / withdrawals / charges" },
-  money_in: { label: "Money in", hint: "Credits / deposits" },
-  direction: { label: "Debit / credit type", hint: "A column saying which way the money went" },
-  reference: { label: "Bank description", hint: "Used to spot duplicates and guess the vendor" },
-  vendor: { label: "Payee / vendor", hint: "" },
-  category: { label: "Category", hint: "Matched to your categories by name" },
-  subcategory: { label: "Subcategory", hint: "" },
-  description: { label: "Notes / memo", hint: "" },
-  external_id: { label: "Transaction ID", hint: "A unique id per row: makes re-imports exact" },
-  account: { label: "Account", hint: "" },
-  property: { label: "Property", hint: "Matched by name" },
-} as const;
-type Field = keyof typeof FIELDS;
-interface Mapping {
-  delimiter: "," | ";" | "\t" | "|";
-  header_row: number;
-  has_header: boolean;
-  columns: Partial<Record<Field, string>>;
-  date_format: "YMD" | "MDY" | "DMY";
-  number_format: "us" | "eu";
-  amount_mode: "signed" | "split" | "direction";
-  negate: boolean;
-  outflow_values: string[];
-  account: string;
-  skip_rules: { column: string; contains: string }[];
-}
-
-interface Inspection {
-  delimiter: Mapping["delimiter"];
-  header_row: number;
-  has_header: boolean;
-  row_count: number;
-  preamble: string[][];
-  rows: { line: number; cells: string[] }[];
-  columns: { key: string; label: string; samples: string[]; values: string[] | null }[];
-  headers: string[];
-  profile: { id: number; name: string } | null;
-  mapping: Mapping;
-  profiles: { id: number; name: string }[];
-}
-
-interface Match {
-  id: number;
-  date: string;
-  amount: number;
-  category: string;
-  vendor: string;
-  reference: string;
-  description: string;
-  deleted: boolean;
-  reason: string;
-}
-
-type Status = "new" | "duplicate" | "possible" | "error" | "skipped";
-
-interface PreviewRow {
-  line: number;
-  status: Status;
-  skipped_by: string | null;
-  cells: string[];
-  errors: string[];
-  warnings: string[];
-  date: string | null;
-  amount: number | null;
-  reference: string;
-  vendor: string;
-  description: string;
-  category_id: number | null;
-  category_source: "file" | "history" | "default" | null;
-  subcategory: string;
-  account: string;
-  external_id: string | null;
-  property_id: number | null;
-  match: Match | null;
-}
-
-interface Preview {
-  rows: PreviewRow[];
-  summary: {
-    total: number;
-    new: number;
-    duplicate: number;
-    possible: number;
-    error: number;
-    skipped: number;
-    money_in: number;
-    money_out: number;
-    from: string | null;
-    to: string | null;
-  };
-}
+type Field = ImportField;
+type Mapping = ImportMapping;
+type Inspection = ReturnType<typeof inspectCsv>;
+type Preview = ReturnType<typeof previewImport>;
+type Status = PreviewRow["status"];
+type ImportResult = ReturnType<typeof commitImport>;
 
 interface ReviewRow extends PreviewRow {
   include: boolean;
 }
 
-interface ImportResult {
-  created: number;
-  duplicates: number;
-  errors: number;
-  audit_id: number | null;
-}
-
 type Step = "upload" | "map" | "review" | "done";
 type Filter = "all" | Status | "uncategorized";
-
-const OUTFLOW = /^(debit|dr|d|withdrawal|withdraw|charge|purchase|sale|out|fee|-)$/i;
 
 /** "History_for_Account_X123.csv" -> "History for Account X123" */
 const defaultProfileName = (file: string) =>
@@ -538,7 +450,7 @@ function MapStep(p: MapProps) {
     let next = withAmountMode({ ...mapping, columns });
     if (field === "direction") {
       const vals = info.columns.find((c) => c.key === key)?.values ?? [];
-      next = { ...next, outflow_values: vals.filter((v) => OUTFLOW.test(v)) };
+      next = { ...next, outflow_values: outflowValues(vals) };
     }
     p.setMapping(next);
   };
