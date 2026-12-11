@@ -1,9 +1,11 @@
 /**
  * A property's saved manager paperwork (`manager_documents`), read for everything that needs it: the month review
- * (manager-statement.ts), the calendar's statement stays, State tax, occupancy and To do.
+ * (manager-statement.ts), saving documents (manager-documents.ts), the calendar's statement stays (and the occupancy
+ * built from them), State tax and To do.
  *
- * - Each document is parsed once: results are kept by the file's content hash (`sha256`), so a To do load that asks
- *   for the same property's paperwork several times reads the rows again but parses nothing again.
+ * - Each document is parsed once: results are kept per database handle and document row (a row's text never
+ *   changes), so a To do load that asks for the same property's paperwork several times reads the rows again but
+ *   parses nothing again, and a restore, which swaps the handle, starts afresh.
  * - Which copy wins is decided here only: in a month with several statements the latest upload is used, and a
  *   reservation on several statements (its deposit month and its stay month) is read from the latest statement, by
  *   month and then upload.
@@ -22,10 +24,12 @@ import {
   type Reservation,
 } from "./manager-parse.ts";
 
+export type DocKind = "statement" | "invoice";
+
 export interface SavedDoc {
   id: number;
   month: string;
-  kind: "statement" | "invoice";
+  kind: DocKind;
   filename: string;
   content_type: string;
   size: number;
@@ -65,10 +69,10 @@ export function listDocuments(db: DB, propertyId: number, opts: { month?: string
 type Parsed =
   | { kind: "statement"; statement: ParsedStatement }
   | { kind: "invoice"; invoice: Invoice }
-  | { kind: "statement" | "invoice"; error: string };
+  | { kind: DocKind; error: string };
 
-/** Parsed documents by `kind:sha256`. Parsing depends only on the bytes, so this is safe across restores. */
-const parsed = new Map<string, Parsed>();
+/** Parsed documents by row id, per database handle. */
+const cache = new WeakMap<DB, Map<number, Parsed>>();
 const CACHE_LIMIT = 2000;
 
 function deepFreeze<T>(v: T): T {
@@ -80,7 +84,7 @@ function deepFreeze<T>(v: T): T {
 }
 
 /** Read a document's text into its parsed form; an unreadable file is an `error`, never thrown. */
-export function parseDocument(kind: "statement" | "invoice", text: string): Parsed {
+function parseDocument(kind: DocKind, text: string): Parsed {
   try {
     // Frozen: every caller shares the result, so none may change it.
     return deepFreeze(
@@ -106,14 +110,14 @@ export interface SavedInvoice {
 export interface UnreadableDoc {
   docId: number;
   month: string;
-  kind: "statement" | "invoice";
+  kind: DocKind;
   error: string;
 }
 
 export interface Paperwork {
   propertyId: number;
   /** every saved document, by month and then upload */
-  documents: { id: number; month: string; kind: "statement" | "invoice" }[];
+  documents: { id: number; month: string; kind: DocKind }[];
   /** the readable ones, in the same order */
   statements: SavedStatement[];
   invoices: SavedInvoice[];
@@ -124,41 +128,36 @@ export interface Paperwork {
 export function savedPaperwork(db: DB, propertyId: number): Paperwork {
   return withSpan("manager.paperwork", { "app.property.id": propertyId }, () => {
     const documents = db
-      .select({
-        id: managerDocuments.id,
-        month: managerDocuments.month,
-        kind: managerDocuments.kind,
-        sha256: managerDocuments.sha256,
-      })
+      .select({ id: managerDocuments.id, month: managerDocuments.month, kind: managerDocuments.kind })
       .from(managerDocuments)
       .where(propertyScope(db, managerDocuments.propertyId, propertyId))
       .orderBy(managerDocuments.month, managerDocuments.id)
       .all();
-    const key = (d: { kind: string; sha256: string }) => `${d.kind}:${d.sha256}`;
-    const unparsed = documents.filter((d) => !parsed.has(key(d)));
+    let saved = cache.get(db);
+    if (!saved) cache.set(db, (saved = new Map()));
+    // This call's results, so trimming the cache below can't drop one it is about to read.
+    const mine = new Map<number, Parsed>();
+    const unparsed: number[] = [];
+    for (const d of documents) {
+      const p = saved.get(d.id);
+      if (p) mine.set(d.id, p);
+      else unparsed.push(d.id);
+    }
     for (let i = 0; i < unparsed.length; i += 500)
       for (const t of db
-        .select({
-          id: managerDocuments.id,
-          kind: managerDocuments.kind,
-          sha256: managerDocuments.sha256,
-          text: managerDocuments.text,
-        })
+        .select({ id: managerDocuments.id, kind: managerDocuments.kind, text: managerDocuments.text })
         .from(managerDocuments)
-        .where(
-          inArray(
-            managerDocuments.id,
-            unparsed.slice(i, i + 500).map((d) => d.id),
-          ),
-        )
-        .all()) {
-        if (parsed.size >= CACHE_LIMIT) parsed.delete(parsed.keys().next().value!);
-        parsed.set(key(t), parseDocument(t.kind, t.text));
-      }
+        .where(inArray(managerDocuments.id, unparsed.slice(i, i + 500))) // unscoped: ids from the scoped query above
+        .all())
+        mine.set(t.id, parseDocument(t.kind, t.text));
+    for (const id of unparsed) {
+      if (saved.size >= CACHE_LIMIT) saved.delete(saved.keys().next().value!);
+      saved.set(id, mine.get(id)!);
+    }
     const out: Paperwork = { propertyId, documents: [], statements: [], invoices: [], unreadable: [] };
     for (const d of documents) {
       out.documents.push({ id: d.id, month: d.month, kind: d.kind });
-      const p = parsed.get(key(d))!;
+      const p = mine.get(d.id)!;
       if ("error" in p) out.unreadable.push({ docId: d.id, month: d.month, kind: d.kind, error: p.error });
       else if (p.kind === "statement") out.statements.push({ docId: d.id, month: d.month, statement: p.statement });
       else out.invoices.push({ docId: d.id, month: d.month, invoice: p.invoice });
@@ -185,11 +184,11 @@ export function monthPaperwork(p: Paperwork, month: string) {
     if (bad) warnings.push(`The saved statement couldn't be read: ${bad.error}`);
     else statement = p.statements.find((s) => s.docId === latest.id)!.statement;
   }
-  const invoices: (SavedInvoice & { documentId: number })[] = [];
+  const invoices: SavedInvoice[] = [];
   for (const d of docs.filter((x) => x.kind === "invoice")) {
     const bad = p.unreadable.find((u) => u.docId === d.id);
     if (bad) warnings.push(`A saved invoice couldn't be read: ${bad.error}`);
-    else invoices.push({ ...p.invoices.find((i) => i.docId === d.id)!, documentId: d.id });
+    else invoices.push(p.invoices.find((i) => i.docId === d.id)!);
   }
   return { saved: docs.length > 0, statement, invoices, warnings };
 }

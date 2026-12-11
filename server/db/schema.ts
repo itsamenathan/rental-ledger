@@ -418,7 +418,8 @@ export const filePreviews = sqliteTable("file_previews", {
 
 /**
  * Property-manager paperwork saved for re-checking later: owner-statement CSVs and invoices, one row per file.
- * `text` keeps the CSV / extracted invoice text so it's re-parsed on every review (parser fixes apply to old months).
+ * `text` keeps the CSV / extracted invoice text, parsed when read (saved-paperwork.ts), so parser fixes apply to old
+ * months after a restart.
  * Files live in the uploads folder and may share a stored file with attachments (same sha256).
  */
 export const managerDocuments = sqliteTable(

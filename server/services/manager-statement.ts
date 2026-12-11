@@ -501,7 +501,7 @@ function analyze(db: DB, input: PreviewInput, ctx?: ManagerContext): Analysis {
     if (!saved.saved) throw badRequest(`No saved statement or invoice for ${month}`);
     warnings.push(...saved.warnings);
     statement = saved.statement;
-    invoices.push(...saved.invoices.map((i) => ({ ...i.invoice, documentId: i.documentId })));
+    invoices.push(...saved.invoices.map((i) => ({ ...i.invoice, documentId: i.docId })));
   }
   invoices = invoices.sort((a, b) => (a.issued ?? "").localeCompare(b.issued ?? ""));
 
