@@ -76,7 +76,7 @@ function summaryText(r: ReturnType<typeof taxReport>, receipts: number, stateTax
     L.push(`  Personal use: ${ranges.text} (${ranges.nights} days; first night to checkout day)`);
     if (ranges.nights !== r.use.personal_days)
       L.push(
-        `  (the other ${r.use.personal_days - ranges.nights} days were entered by hand for months without dated stays)`,
+        `  (the other ${r.use.personal_days - ranges.nights} days were entered by hand for months without dated owner stays)`,
       );
     L.push("");
   }

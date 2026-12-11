@@ -580,7 +580,7 @@ export function applyManagerMonth(db: DB, actor: Actor, raw: unknown) {
         result.skipped.push(`Reservation ${id}: not missing from the ledger`);
         continue;
       }
-      if (!a.incomeCategory) throw badRequest("No income category exists to book the payout under");
+      if (!a.incomeCategory) throw badRequest("No income category exists to record the deposit under");
       const created = createTransaction(
         db,
         actor,

@@ -710,7 +710,7 @@ export function taxReport(db: DB, year: number, propertyId: number) {
     checks.push({
       level: "info",
       code: "calendar_nights_differ",
-      message: `Before you file: the booking calendar's guest nights differ from the saved occupancy in ${differ.length} month(s) (calendar vs saved: ${detail.join(", ")}). Review them on the Occupancy page; direct bookings that aren't on the calendar are a good reason to keep yours.`,
+      message: `Before you file: the booking calendar's guest nights differ from the saved occupancy in ${differ.length} month(s) (calendar vs saved: ${detail.join(", ")}). Review them on the Occupancy page; booked-direct reservations that aren't on the calendar are a good reason to keep yours.`,
     });
   }
   if (possibleDepreciation.length)
@@ -766,7 +766,7 @@ export function taxReportCsv(r: ReturnType<typeof taxReport>) {
   for (const l of r.income.by_category)
     push("Income by category", l.category, { amount: l.amount, notes: `${l.count} transactions` });
   for (const l of r.income.by_payer)
-    push("Income by payer", l.payer, { amount: l.amount, notes: `${l.count} payouts` });
+    push("Income by payer", l.payer, { amount: l.amount, notes: `${l.count} deposit${l.count === 1 ? "" : "s"}` });
   for (const [section, list] of [
     ["Expenses", r.worksheet.lines],
     ["Other expenses", r.worksheet.other],

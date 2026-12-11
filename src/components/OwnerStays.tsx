@@ -176,7 +176,7 @@ function GuestNightRow({ m, onChange }: { m: GuestMonth; onChange: () => void })
       m.calendar_lower &&
       !(await confirm({
         title: "Use the calendar's numbers?",
-        message: `The calendar has fewer nights than you entered for ${monthTitle(m.month)}. Direct bookings aren't on the calendar.`,
+        message: `The calendar has fewer nights than you entered for ${monthTitle(m.month)}. Reservations booked direct aren't on the calendar.`,
         confirm: "Use the calendar's",
       }))
     )
@@ -217,7 +217,7 @@ function GuestNightRow({ m, onChange }: { m: GuestMonth; onChange: () => void })
     >
       <input
         aria-label="Why your numbers are right (optional)"
-        placeholder="Why? (optional, e.g. direct booking Sep 12–15)"
+        placeholder="Why? (optional, e.g. booked direct Sep 12–15)"
         value={note}
         maxLength={500}
         onChange={(e) => setNote(e.target.value)}
@@ -243,7 +243,7 @@ function GuestNightRow({ m, onChange }: { m: GuestMonth; onChange: () => void })
             : "nothing"}
           .{" "}
           <span className="todo-more" aria-expanded={showStays}>
-            {showStays ? "Hide stays" : `Show the calendar's ${plural(m.stays.length, "stay")}`}
+            {showStays ? "Hide reservations" : `Show the calendar's ${plural(m.stays.length, "reservation")}`}
           </span>
         </>
       }

@@ -112,7 +112,7 @@ describe("owner stays", () => {
     const r = stays.addOwnerStay(db, actor, { property_id: pid, start_date: "2026-04-12", end_date: "2026-04-15" });
     expect(r.stay.id).toBeGreaterThan(0);
     expect(r.warnings).toHaveLength(1);
-    expect(r.warnings[0]).toMatch(/^1 night\(s\) overlap a guest stay/);
+    expect(r.warnings[0]).toMatch(/^1 night\(s\) overlap a reservation/);
     expect(
       stays.addOwnerStay(db, actor, { property_id: pid, start_date: "2026-04-15", end_date: "2026-04-16" }).warnings,
     ).toEqual([]);

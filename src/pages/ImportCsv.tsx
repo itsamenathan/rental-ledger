@@ -340,7 +340,7 @@ function UploadStep({ busy, onFile }: { busy: boolean; onFile: (f: File | undefi
           ⇪
         </span>
         <strong>{busy ? "Reading…" : "Drop a CSV export here, or click to choose"}</strong>
-        <span className="muted small">Any bank, credit card, payment app or booking platform.</span>
+        <span className="muted small">Any bank, credit card, payment app or rental site.</span>
       </label>
       <ul className="imp-points">
         <li>

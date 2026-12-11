@@ -939,7 +939,8 @@ function details(r: AuditRow) {
     return `${show(c.name)}: ${show(c.added)} added, ${show(c.updated)} changed, ${show(c.removed)} cancelled`;
   if (r.entity === "calendar_history" && r.action === "import")
     return `Reservation history${c.listing ? ` (${show(c.listing)})` : ""}: ${show(c.added)} added, ${show(c.updated)} changed`;
-  if (r.entity === "calendar_history" && r.action === "delete") return `${show(c.removed)} imported stays removed`;
+  if (r.entity === "calendar_history" && r.action === "delete")
+    return `${show(c.removed)} imported reservations removed`;
   if (r.action === "undo") return `${VERB[String(c.action)] ?? show(c.action)} ${show(c.entity)} #${show(c.entity_id)}`;
   if (Array.isArray(c.ids)) return `${c.ids.length} transactions`;
   if (Array.isArray(c.transactions)) return `${c.transactions.length} transactions`;

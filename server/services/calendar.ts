@@ -463,8 +463,8 @@ export function parseReservationsCsv(text: string): { rows: HistoryRow[]; unread
   if (!out.length)
     throw badRequest(
       unreadable.length
-        ? `None of the stays' dates can be read (${unreadable.slice(0, 3).join(", ")}${unreadable.length > 3 ? "…" : ""}). Check the file's start and end date columns.`
-        : "No stays with a start and end date found in the file",
+        ? `None of the reservations' dates can be read (${unreadable.slice(0, 3).join(", ")}${unreadable.length > 3 ? "…" : ""}). Check the file's start and end date columns.`
+        : "No reservations with a start and end date found in the file",
     );
   return { rows: out, unreadable };
 }
@@ -659,7 +659,7 @@ function statementStays(db: DB, propertyId: number): Omit<CalendarEvent, "id">[]
       start_date: r.check_in,
       end_date: r.check_out,
       nights: nightsBetween(r.check_in, r.check_out),
-      summary: `${r.channel || "Stay"} · #${r.reservation_id}`,
+      summary: `${r.channel || "Reservation"} · #${r.reservation_id}`,
     }));
 }
 

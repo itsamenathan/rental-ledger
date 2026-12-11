@@ -66,7 +66,7 @@ export const compareOccupancyCalendar = defineOp({
     "For each month of a year: the calendar's guest nights and check-ins vs the saved occupancy. Only months " +
     'that have ended and have at least one calendar reservation are compared (otherwise status "not_ended" or ' +
     '"no_data", which is not zero). calendar_lower means the calendar has fewer nights than saved, possibly a ' +
-    "direct booking it doesn't know about. Months that differ list the reservations counted (stays) and kept " +
+    "booked-direct reservation it doesn't know about. Months that differ list the reservations counted (stays) and kept " +
     "(non-null when the user said to keep the saved numbers; those aren't asked about again).",
   input: z.object({ year }),
   property: "one",
@@ -100,8 +100,8 @@ export const keepOccupancyNumbers = defineOp({
   name: "keep_occupancy_numbers",
   area: "occupancy",
   description:
-    "Keep the saved guest nights of a month whose calendar numbers differ (for example a direct booking the " +
-    "calendar doesn't know), so it stops showing on the To do list. Asked again if either side's numbers change. " +
+    "Keep the saved guest nights of a month whose calendar numbers differ (for example a booked-direct reservation " +
+    "the calendar doesn't know), so it stops showing on the To do list. Asked again if either side's numbers change. " +
     "Only with the user's OK.",
   input: occCal.keepInput.extend({ note: occCal.keepInput.shape.note.describe("Why the saved numbers are right") }),
   property: "one",
@@ -129,7 +129,7 @@ export const listOwnerStays = defineOp({
   name: "list_owner_stays",
   area: "occupancy",
   description:
-    "Personal-use stays by date (owner, family, below-market) with nights and nights_in_year. end_date is the " +
+    "Owner stays (personal use) by date: owner, family, below-market, with nights and nights_in_year. end_date is the " +
     "checkout day (not counted).",
   input: z.object({ year: year.optional() }),
   property: "scope",
@@ -142,8 +142,8 @@ export const addOwnerStay = defineOp({
   name: "add_owner_stay",
   area: "occupancy",
   description:
-    "Record a personal-use stay by date. Its nights become that month's owner (personal) nights, split by each " +
-    "night's date across months and years. Rejects overlaps with another stay; returns warnings when it " +
+    "Record an owner stay (personal use) by date. Its nights become that month's owner (personal) nights, split by each " +
+    "night's date across months and years. Rejects overlaps with another owner stay; returns warnings when it " +
     "overlaps guest reservations on the calendar.",
   input: ownerStays.ownerStayInput,
   property: "one",
@@ -345,7 +345,7 @@ export const getReservationHistory = defineOp({
   rest: {
     method: "GET",
     path: "/calendar/history",
-    doc: "past stays imported from a reservations export, and how many saved manager statements add",
+    doc: "past reservations imported from a reservations export, and how many saved manager statements add",
   },
   run: ({ db }, input) => calendar.getHistory(db, input),
 });
@@ -354,9 +354,9 @@ export const importReservationHistory = defineOp({
   name: "import_reservation_history",
   area: "calendar",
   description:
-    "Add past stays to the booking calendar from a reservations export CSV (Airbnb: Reservations → Export to " +
+    "Add past reservations to the booking calendar from a reservations export CSV (Airbnb: Reservations → Export to " +
     "CSV; needs start and end date columns, uses the confirmation code to update on re-import). Cancelled " +
-    "requests and stays that haven't ended are skipped (the iCal feed covers those). With several listings in " +
+    "requests and reservations that haven't ended are skipped (the iCal feed covers those). With several listings in " +
     "the file, pass `listing`. Use dry_run=true first.",
   input: calendar.historyInput,
   property: "one",
@@ -367,7 +367,7 @@ export const importReservationHistory = defineOp({
 export const clearReservationHistory = defineOp({
   name: "clear_reservation_history",
   area: "calendar",
-  description: "Remove every stay imported with import_reservation_history for one property.",
+  description: "Remove every reservation imported with import_reservation_history for one property.",
   property: "one",
   destructive: true,
   rest: { method: "DELETE", path: "/calendar/history" },

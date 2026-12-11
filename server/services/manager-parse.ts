@@ -48,7 +48,7 @@ export const channelLabel = (rs: { channel: string }[]) =>
     ...new Set(
       rs.map((r) => {
         const kind = channelKind(r.channel);
-        return kind === "vrbo" ? "VRBO" : kind === "direct" ? "direct-booking" : r.channel || "other";
+        return kind === "vrbo" ? "VRBO" : kind === "direct" ? "booked-direct" : r.channel || "other";
       }),
     ),
   ].join("/");
