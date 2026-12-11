@@ -83,7 +83,7 @@ export function checkText(f: Finding): string {
       return `${label} differs: invoice ${usd(f.invoiceCents)} vs statement ${usd(f.statementCents)}${f.invoiceCents || f.fee === "management_fee" ? "" : " (not billed on this invoice; it may come on a later one)"}`;
     }
     case "lodging_tax":
-      return `Owner payouts include ${usd(f.cents)} of lodging tax collected from guests on VRBO and booked-direct reservations`;
+      return `Owner payouts include ${usd(f.cents)} of sales tax collected from guests on VRBO and booked-direct reservations`;
     case "no_statement":
       return `No owner statement saved for ${f.month} yet`;
     case "no_invoice":

@@ -276,7 +276,7 @@ function QuarterCard({
           </div>
         </div>
         <div>
-          <div className="tile-label">Lodging tax on statements</div>
+          <div className="tile-label">Sales tax on statements</div>
           <div className="tile-value st-secondary">{money(q.taxes_collected)}</div>
           <div className="tile-sub">collected from guests, to cross-check</div>
         </div>

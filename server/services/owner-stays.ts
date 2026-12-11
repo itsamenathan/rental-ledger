@@ -180,7 +180,7 @@ function guestOverlapWarnings(db: DB, propertyId: number, start: string, end: st
     .map((e) => {
       const a = e.start_date > start ? e.start_date : start;
       const b = e.end_date < end ? e.end_date : end;
-      return `${nightsBetween(a, b)} night(s) overlap a guest stay on the calendar (${e.feed}: ${shortDate(e.start_date)} – ${shortDate(e.end_date)}, ${e.summary}).`;
+      return `${nightsBetween(a, b)} night(s) overlap a reservation on the calendar (${e.feed}: ${shortDate(e.start_date)} – ${shortDate(e.end_date)}, ${e.summary}).`;
     });
 }
 

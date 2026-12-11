@@ -345,7 +345,7 @@ export const getReservationHistory = defineOp({
   rest: {
     method: "GET",
     path: "/calendar/history",
-    doc: "past stays imported from a reservations export, and how many saved manager statements add",
+    doc: "past reservations imported from a reservations export, and how many saved manager statements add",
   },
   run: ({ db }, input) => calendar.getHistory(db, input),
 });

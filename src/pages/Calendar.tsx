@@ -202,7 +202,7 @@ export default function Calendar() {
             <dd>{s.free_nights}</dd>
             <dt>Free nights</dt>
           </div>
-          <div title="Blocked on a platform, not booked">
+          <div title="Blocked on a channel, not booked">
             <dd>{s.blocked_nights}</dd>
             <dt>Not available</dt>
           </div>
@@ -306,7 +306,7 @@ export default function Calendar() {
         <h2 className="section-head">Reservations in {monthTitle(month)}</h2>
         {hidden > 0 && (
           <p className="muted small">
-            {hidden} block{hidden === 1 ? "" : "s"} hidden: a reservation already covers those nights (each platform
+            {hidden} block{hidden === 1 ? "" : "s"} hidden: a reservation already covers those nights (each channel
             blocks the other&apos;s reservations).
           </p>
         )}
@@ -374,8 +374,8 @@ export default function Calendar() {
           </dl>
           {open.kind === "blocked" && (
             <p className="muted small">
-              The platform only says these nights are blocked. It could be an owner stay, a hold, or another
-              platform&apos;s guest.
+              The channel only says these nights are blocked. It could be an owner stay or another channel&apos;s
+              reservation.
               {canWrite && " If you stayed here, record it below so the nights count as personal use."}
             </p>
           )}

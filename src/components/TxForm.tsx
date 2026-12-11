@@ -721,7 +721,7 @@ function ScanHint({ read, amount, onUse }: { read: ScanRead; amount: string; onU
 }
 
 const TAX_HELP = {
-  direct: "Only for the rental (guests, cleaning, platform fees).",
+  direct: "Only for the rental (guests, cleaning, channel fees).",
   indirect: "Benefits the whole property (mortgage, insurance, property tax).",
 };
 

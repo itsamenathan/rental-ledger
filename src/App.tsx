@@ -188,7 +188,7 @@ const NAV = [
 /** Sidebar groups (Add entry is a button above them; Settings sits at the bottom). */
 const SIDEBAR: { title?: string; items: string[] }[] = [
   { title: "Money", items: ["/", "/todo", "/transactions", "/files", "/statement", "/categories", "/recurring"] },
-  { title: "Reservations", items: ["/calendar", "/occupancy"] },
+  { title: "Occupancy", items: ["/calendar", "/occupancy"] },
   { title: "Taxes", items: ["/reports", "/state-tax"] },
 ];
 const MOBILE_NAV = ["/", "/transactions", "/add", "/todo"];

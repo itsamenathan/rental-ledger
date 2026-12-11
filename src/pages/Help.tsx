@@ -320,7 +320,7 @@ const HELP_SECTIONS: Section[] = [
   },
   {
     id: "calendar",
-    group: "Reservations",
+    group: "Occupancy",
     summary: "Booking calendars, older reservations and your owner stays.",
     title: "Calendar, reservations and owner stays",
     body: (
@@ -333,8 +333,8 @@ const HELP_SECTIONS: Section[] = [
         </p>
         <p>
           A <strong>hatched bar</strong> means the dates are blocked on a platform. The calendar can't tell whether
-          that's an owner stay, a hold or another platform's guest: click it and choose{" "}
-          <strong>Mark as owner stay</strong> if you stayed.
+          that's an owner stay or another channel's reservation: click it and choose <strong>Mark as owner stay</strong>{" "}
+          if you stayed.
         </p>
         <p>
           Airbnb's calendar link only reaches back about 60 days. For older reservations, export them from Airbnb
@@ -350,7 +350,7 @@ const HELP_SECTIONS: Section[] = [
   },
   {
     id: "occupancy",
-    group: "Reservations",
+    group: "Occupancy",
     summary: "Nights rented and personal use, month by month.",
     title: "Occupancy",
     body: (
@@ -389,12 +389,12 @@ const HELP_SECTIONS: Section[] = [
   {
     id: "state-tax",
     group: "Taxes",
-    summary: "Quarterly lodging tax on reservations the platform doesn't collect it for.",
+    summary: "Quarterly sales tax on reservations whose channel doesn't collect it.",
     title: "State sales tax",
     body: (
       <>
         <p>
-          For quarterly lodging tax on reservations the platform doesn't collect it for: the page adds up the owner
+          For the quarterly sales tax on reservations whose channel doesn't collect it: the page adds up the owner
           payout of every non-Airbnb reservation by checkout date, from your saved manager statements. It doesn't
           compute the tax; enter the gross on the state's return.
         </p>

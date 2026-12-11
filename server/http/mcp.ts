@@ -25,12 +25,12 @@ Rental property bookkeeping. Data model:
   entries for bills escrow paid).
 - occupancy: per-month nights booked, owner (personal) nights, check-ins; gives the days rented and days of personal use for taxes. It is
   the record: nothing writes to it on its own.
-- owner stays: personal-use stays by date (owner, family, below-market; end_date = checkout day, not counted). For
+- owner stays: personal use by date (owner, family, below-market; end_date = checkout day, not counted). For
   a month with any stay night, owner_nights comes from the stays (owner_nights_source "stays") and a typed
   owner_nights is ignored; other months keep the typed number.
 - booking calendar: availability imported from Airbnb/VRBO iCal feeds (reservations and blocked dates), plus past
-  stays from an imported reservations export and from saved manager statements (feeds forget old stays). It misses
-  direct/off-platform bookings, and an owner stay shows only as a block, so don't treat it as the occupancy record.
+  reservations from an imported reservations export and from saved manager statements (feeds forget old ones). It
+  misses reservations booked direct, and an owner stay shows only as a block, so don't treat it as the occupancy record.
   list_owner_stay_candidates suggests blocks that may be owner stays and compare_occupancy_calendar compares guest
   nights; ask the user before add_owner_stay / apply_calendar_to_occupancy.
 - state sales tax: a quarterly return per property (due the 20th after the quarter ends), filed with only the gross =
