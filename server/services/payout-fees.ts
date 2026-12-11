@@ -29,6 +29,7 @@ import { audit, badRequest, cents, requireWrite, type Actor } from "../context.t
 import { resolveCategory, setSubcategoryReceiptRule } from "./categories.ts";
 import * as ledger from "./ledger.ts";
 import { FEE_SOURCES, notFeeImport, type FeeSource } from "./fee-sources.ts";
+import { REFUNDED_MARK } from "./provider-words.ts";
 import { linkToDeposits, pairExternalIds, pairRows, releaseDeletedRows } from "./fee-pair.ts";
 import type { Audits } from "./reversal.ts";
 import { withSpan } from "../telemetry.ts";
@@ -36,7 +37,6 @@ import { owned, ownedIds } from "../ownership.ts";
 
 export const DEFAULT_FEE_CATEGORY = "Commissions";
 /** Ends the fee rows' description when refunds came out of their payout; src/month-view.ts reads it. */
-const REFUNDED_MARK = " (after a refund)";
 /** How far a deposit may be dated from its payout (hand-entered dates can be weeks off). */
 const WINDOW_DAYS = 35;
 
