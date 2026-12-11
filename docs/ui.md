@@ -139,7 +139,7 @@ Small building blocks are CSS classes:
 - **Empty**: one plain sentence in `<p className="muted">` that says what would appear and how to get it ("No files
   for December 2026 yet. Attach receipts to entries…"). Inside a table, use `<td colSpan={n} className="empty">`.
 - **Errors**: a failed page load is `<div className="alert error">` under the head. A failed action is an error toast.
-  Messages say what happened in plain words, using the app's terms (see "Words" in AGENTS.md).
+  Messages say what happened in plain words, using the app's terms (see "Words" in CODING_STANDARDS.md).
 
 ## Colour, type and spacing
 
