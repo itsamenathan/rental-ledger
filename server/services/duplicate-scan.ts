@@ -160,7 +160,7 @@ function pairsAmong(db: DB, ids: number[]) {
     .from(t)
     .where(and(ownedIds(db, t, ids), isNull(t.deletedAt)))
     .all();
-  if (rows.length !== new Set(ids).size) throw notFound("Entry");
+  if (rows.length !== new Set(ids).size) throw notFound("Transaction");
   const byKey = new Map<string, Row[]>();
   for (const r of rows)
     byKey.set(`${r.propertyId}:${r.amountCents}`, [...(byKey.get(`${r.propertyId}:${r.amountCents}`) ?? []), r]);
@@ -176,7 +176,7 @@ export function dismissPossibleDuplicates(db: DB, actor: Actor, raw: unknown) {
   const { ids } = dismissInput.parse(raw);
   return tx(db, () => {
     const pairs = pairsAmong(db, ids);
-    if (!pairs.length) throw badRequest("None of these entries match each other, so there's nothing to dismiss.");
+    if (!pairs.length) throw badRequest("None of these transactions match each other, so there's nothing to dismiss.");
     const portfolioId = currentPortfolioId(db);
     const stored: [number, number][] = [];
     for (const [low, high] of pairs) {

@@ -8,12 +8,12 @@ type Activity = ReturnType<typeof serverActivity>;
 type Event = Activity["recent"][number];
 
 const actions: Record<Event["kind"], [verb: string, item: string, plural: string, icon: string]> = {
-  added: ["Added", "entry", "entries", "+"],
-  edited: ["Edited", "entry", "entries", "✎"],
-  reviewed: ["Reviewed", "entry", "entries", "✓"],
-  imported: ["Imported", "entry", "entries", "↓"],
-  deleted: ["Deleted", "entry", "entries", "−"],
-  restored: ["Restored", "entry", "entries", "↶"],
+  added: ["Added", "transaction", "transactions", "+"],
+  edited: ["Edited", "transaction", "transactions", "✎"],
+  reviewed: ["Reviewed", "transaction", "transactions", "✓"],
+  imported: ["Imported", "transaction", "transactions", "↓"],
+  deleted: ["Deleted", "transaction", "transactions", "−"],
+  restored: ["Restored", "transaction", "transactions", "↶"],
   attached: ["Attached", "receipt", "receipts", "↑"],
   unlinked: ["Removed", "receipt", "receipts", "−"],
 };
@@ -95,12 +95,12 @@ function ActivityChart({
 }
 
 const types: Record<Event["kind"], string> = {
-  added: "Entries added",
-  edited: "Entries edited",
-  reviewed: "Entries reviewed",
-  imported: "Entries imported",
-  deleted: "Entries deleted",
-  restored: "Entries restored",
+  added: "Transactions added",
+  edited: "Transactions edited",
+  reviewed: "Transactions reviewed",
+  imported: "Transactions imported",
+  deleted: "Transactions deleted",
+  restored: "Transactions restored",
   attached: "Receipts attached",
   unlinked: "Receipts removed",
 };
@@ -263,7 +263,7 @@ export default function ServerActivity({ events }: { events: (period: ActivityPe
         )}
         {!showServer && recent?.length === 0 && (
           <p className="empty">
-            {kind ? "No activity of this type in this period." : "No entry or receipt activity in this period."}
+            {kind ? "No activity of this type in this period." : "No transaction or receipt activity in this period."}
           </p>
         )}
         {!showServer &&

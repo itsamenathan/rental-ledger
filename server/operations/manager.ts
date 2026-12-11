@@ -84,7 +84,7 @@ export const dismissInvoiceRepeat = defineOp({
   name: "dismiss_invoice_repeat",
   area: "manager",
   description:
-    '"This recurs": stop flagging an invoice phrase (the `phrase` of a repeat warning from preview_manager_month) as billed again, for this property only. Ask the user first.',
+    '"Repeat charge": stop flagging an invoice phrase (the `phrase` of a repeat warning from preview_manager_month) as billed again, for this property only. Ask the user first.',
   input: repeats.repeatDismissInput,
   property: "one",
   rest: { method: "POST", path: "/manager/repeat-dismissals", status: 201, doc: "{phrase, note?}" },

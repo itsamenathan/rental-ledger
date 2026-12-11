@@ -183,7 +183,7 @@ export default function Files() {
         <input
           type="search"
           className="tx-search"
-          placeholder="Search files, vendors, categories"
+          placeholder="Search files, payees, categories"
           defaultValue={q}
           onChange={(e) => set({ q: e.target.value })}
           aria-label="Search"
@@ -206,7 +206,7 @@ export default function Files() {
           {month && (
             <>
               {" · "}
-              <Link to={scoped(`/months/${month}`)}>{monthTitle(month)} entries</Link>
+              <Link to={scoped(`/months/${month}`)}>{monthTitle(month)} transactions</Link>
             </>
           )}
         </p>
@@ -235,7 +235,7 @@ export default function Files() {
             <div id="needs-receipt">
               <p className="muted small">
                 Not required, but handy if your preparer asks. Expenses of {money(d.receipt_min).replace(/\.00$/, "")}+
-                by default; <Link to="/settings/categories">choose per category or vendor</Link>.
+                by default; <Link to="/settings/categories">choose per category or payee</Link>.
                 {canWrite && " Drop a file on a row, or tap its paperclip."}
               </p>
               <ul className="tx-mini tx-flat">
@@ -271,7 +271,7 @@ export default function Files() {
             <p className="empty">
               {q || source !== "all"
                 ? "No files match."
-                : `No files for ${month ? monthTitle(month) : year} yet. Attach receipts to entries, or upload manager paperwork on the Manager page.`}
+                : `No files for ${month ? monthTitle(month) : year} yet. Attach receipts to transactions, or upload manager paperwork on the Manager page.`}
             </p>
           ) : (
             [...groups].map(([m, files]) => (
@@ -430,7 +430,7 @@ function FileRow({
             ))}
           </ul>
         ) : (
-          <span className="muted small">No entries in this period</span>
+          <span className="muted small">No transactions in this period</span>
         )}
       </div>
       <div className="file-actions">
@@ -457,7 +457,7 @@ function FileRow({
                   Rename
                 </button>
                 <button className="menu-item" role="menuitem" onClick={onLink}>
-                  Link to another entry…
+                  Link to another transaction…
                 </button>
                 {f.links.map((l) => (
                   <button
@@ -520,15 +520,16 @@ function LinkDialog({ file, onClose, onDone }: { file: LibraryFile; onClose: () 
   return (
     <Modal title={`Link ${file.filename}`} onClose={onClose}>
       <p className="muted small">
-        Pick another entry to attach this file to. It stays on the {file.links.length === 1 ? "entry" : "entries"} it's
-        already on; unlink those separately if it was on the wrong one.
+        Pick another transaction to attach this file to. It stays on the{" "}
+        {file.links.length === 1 ? "transaction" : "transactions"} it's already on; unlink those separately if it was on
+        the wrong one.
       </p>
       <div className="tx-tools">
         <input
           type="search"
           className="tx-search"
           placeholder="Search name, note or amount"
-          aria-label="Search entries"
+          aria-label="Search transactions"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           autoFocus
@@ -544,7 +545,7 @@ function LinkDialog({ file, onClose, onDone }: { file: LibraryFile; onClose: () 
             <TxRow key={t.id} t={t} ctx={pick} withCategory />
           ))}
       </ul>
-      {list.data && list.data.items.every((t) => linked.has(t.id)) && <p className="muted">No entries found.</p>}
+      {list.data && list.data.items.every((t) => linked.has(t.id)) && <p className="muted">No transactions found.</p>}
     </Modal>
   );
 }

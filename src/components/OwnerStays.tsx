@@ -148,7 +148,7 @@ type GuestMonth = MonthCompare & { property_id: number; property?: string };
 
 /**
  * Months where the calendar's guest nights differ from the saved ones (To do page); wrap in a ul.todo-list. Tapping a
- * row lists the reservations the calendar counted. "Use calendar" copies its numbers; "Keep mine" says the saved ones
+ * row lists the reservations the calendar counted. "Use calendar" copies its numbers; "Mark as explained" says the saved ones
  * are right (asked again only if either side changes).
  */
 export function GuestNightList({ items, onChange }: { items: GuestMonth[]; onChange: () => void }) {
@@ -223,7 +223,7 @@ function GuestNightRow({ m, onChange }: { m: GuestMonth; onChange: () => void })
         onChange={(e) => setNote(e.target.value)}
         autoFocus
       />
-      <button className="btn small primary">Keep mine</button>
+      <button className="btn small primary">Mark as explained</button>
       <button type="button" className="btn small" onClick={() => setKeeping(false)}>
         Cancel
       </button>
@@ -262,7 +262,7 @@ function GuestNightRow({ m, onChange }: { m: GuestMonth; onChange: () => void })
             Use calendar
           </button>
           <button className="btn small" onClick={() => setKeeping((v) => !v)} aria-expanded={keeping}>
-            Keep mine
+            Mark as explained
           </button>
         </>
       )}

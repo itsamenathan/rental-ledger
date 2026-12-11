@@ -267,7 +267,7 @@ export interface MonthInput {
   subcategory: string;
   /** Every saved invoice of the property, for "billed again". */
   savedInvoices: RepeatInvoice[];
-  /** "This recurs" phrases. */
+  /** "Repeat charge" phrases. */
   dismissed: Set<string>;
   /** Warnings from reading the paperwork, in order: shown as they are. */
   fileWarnings: string[];
@@ -282,7 +282,7 @@ export interface MonthMatch {
   findings: Finding[];
   /** Entries spoken for (deposits matched to a stay, rows matched to an invoice line): never a possible duplicate. */
   claimed: Set<number>;
-  /** "This recurs" phrases that hid a repeat this month. */
+  /** "Repeat charge" phrases that hid a repeat this month. */
   suppressed: string[];
 }
 

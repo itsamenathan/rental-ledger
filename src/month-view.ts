@@ -1,6 +1,6 @@
 /**
  * What the Month page's Transactions card shows: the filter, search, category, sort and layout. They live in the
- * page's URL (so Back, Add entry and a shared link keep them) and are applied here in the browser to the month's
+ * page's URL (so Back, Add transaction and a shared link keep them) and are applied here in the browser to the month's
  * entries. The search and the filters mean the same as the API's `q`, `kind`, `needs_review`, `needs_receipt` and
  * `category`, so "Export CSV" can send them and download what is on screen.
  */

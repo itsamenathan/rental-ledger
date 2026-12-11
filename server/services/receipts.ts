@@ -139,7 +139,7 @@ export function removeReceiptExclusion(db: DB, actor: Actor, ref: number | strin
       ),
     )
     .get();
-  if (!row) throw notFound("Vendor on the never-ask list");
+  if (!row) throw notFound("Payee on the never-ask list");
   db.delete(e)
     .where(ownedId(db, e, row.id))
     .run();

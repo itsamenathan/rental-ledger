@@ -44,10 +44,16 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
     try {
       const r = await syncOutbox(user.id);
       if (r.synced) {
-        toast({ text: `Synced ${r.synced} saved-offline ${r.synced === 1 ? "entry" : "entries"}`, kind: "ok" });
+        toast({
+          text: `Synced ${r.synced} saved-offline ${r.synced === 1 ? "transaction" : "transactions"}`,
+          kind: "ok",
+        });
       }
       if (r.failed)
-        toast({ text: `${r.failed} offline ${r.failed === 1 ? "entry needs" : "entries need"} a look`, kind: "error" });
+        toast({
+          text: `${r.failed} offline ${r.failed === 1 ? "transaction needs" : "transactions need"} a look`,
+          kind: "error",
+        });
       // navigator.onLine can't be trusted either way (captive wifi, no signal but "connected"); results can.
       if (r.offline) setOnline(false);
       else if (r.synced) setOnline(true);
@@ -108,13 +114,13 @@ export function SyncBanner() {
   if (online && !entries.length) return null;
   const parts = [
     !online && "You're offline",
-    waiting && `${plural(waiting, "entry", "entries")} waiting to sync`,
-    failed && `${plural(failed, "entry", "entries")} couldn't be saved`,
+    waiting && `${plural(waiting, "transaction", "transactions")} waiting to send`,
+    failed && `${plural(failed, "transaction", "transactions")} couldn't be saved`,
   ].filter(Boolean);
   return (
     <div className={`sync-banner ${failed ? "error" : online ? "" : "offline"}`} role="status">
       <span>{parts.join(" · ") || "You're offline"}</span>
-      {!online && !entries.length && <span className="muted">New entries will be saved on this device.</span>}
+      {!online && !entries.length && <span className="muted">New transactions will be saved on this device.</span>}
       {entries.length > 0 && (
         <span className="sync-actions">
           {waiting > 0 && (
@@ -143,7 +149,7 @@ const FIELD_LABELS: Record<string, string> = {
   account: "Account",
   needs_review: "Needs review",
   review_note: "Review note",
-  recurring_id: "Recurring bill",
+  recurring_id: "Recurring transaction",
 };
 
 /** What a waiting entry does, in a few words. */
@@ -172,7 +178,7 @@ export function OutboxList() {
   const show = (k: string, v: unknown) => {
     if (k === "amount") return money(Number(v));
     if (k === "category_id") return overview.categories.find((c) => c.id === v)?.name ?? String(v);
-    if (k === "recurring_id") return v == null ? "none" : "a recurring bill";
+    if (k === "recurring_id") return v == null ? "none" : "a recurring transaction";
     if (k === "property_id") return overview.properties.find((p) => p.id === v)?.name ?? String(v);
     if (k === "date") return fmtDate(asText(v));
     if (typeof v === "boolean") return v ? "Yes" : "No";
@@ -199,7 +205,7 @@ export function OutboxList() {
                   {" "}
                   {fmtDate(e.date)}
                   {e.files.length > 0 && ` · ${plural(e.files.length, "receipt")}`}
-                  {e.op === "create" && e.tx_id != null && " · entry sent, receipts waiting"}
+                  {e.op === "create" && e.tx_id != null && " · transaction sent, receipts waiting"}
                   {e.op === "update" && fields.length > 0 && ` · ${fields.map((k) => FIELD_LABELS[k]).join(", ")}`}
                 </small>
                 {e.error && <div className="alert error small">{e.error}</div>}
@@ -271,8 +277,8 @@ export function OutboxList() {
                       e.op === "create" && e.tx_id == null
                         ? "It hasn't been saved to the server."
                         : e.op === "create"
-                          ? "The entry is saved; its receipts aren't."
-                          : "The entry on the server stays as it is.";
+                          ? "The transaction is saved; its receipts aren't."
+                          : "The transaction on the server stays as it is.";
                     void confirm({
                       title: "Discard this change?",
                       message: `"${describe(e)}" will be removed from this device. ${lost}`,
@@ -294,7 +300,7 @@ export function OutboxList() {
         {syncing ? "Syncing…" : "Sync now"}
       </button>
       {editing && (
-        <Modal title="Edit waiting entry" onClose={close}>
+        <Modal title="Edit waiting transaction" onClose={close}>
           <TxForm
             queued={editing}
             onSaved={close}

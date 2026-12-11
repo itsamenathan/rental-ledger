@@ -24,9 +24,9 @@ export function DuplicateNotice({
   return (
     <div className="alert warn dup-notice" role="status">
       <p>
-        <strong>Possible duplicate.</strong> {found.total === 1 ? "An entry has" : `${found.total} entries have`} this
-        exact amount within {found.days} days of this date. Open {found.total === 1 ? "it" : "one"} to check before you{" "}
-        {action}.
+        <strong>Possible duplicate.</strong>{" "}
+        {found.total === 1 ? "A transaction has" : `${found.total} transactions have`} this exact amount within{" "}
+        {found.days} days of this date. Open {found.total === 1 ? "it" : "one"} to check before you {action}.
       </p>
       <ul className="tx-mini">
         {shown.map((t) => (

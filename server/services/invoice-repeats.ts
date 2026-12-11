@@ -174,7 +174,7 @@ export interface RepeatWarning {
   /** What the warning is about, without its wording: the invoice, the phrase (and price) and where it was billed
    * before. "Explained" marks follow it. */
   id: string;
-  /** Normalized phrase; "This recurs" remembers it. */
+  /** Normalized phrase; "Repeat charge" remembers it. */
   phrase: string;
 }
 
@@ -284,7 +284,7 @@ export function findInvoiceRepeats(opts: {
   return { warnings, suppressed: [...suppressed] };
 }
 
-// ======================= "This recurs" =======================
+// ======================= "Repeat charge" =======================
 
 export interface RepeatDismissal {
   id: number;
@@ -336,7 +336,7 @@ export const repeatDismissInput = z.object({
   note: z.string().trim().max(500).default(""),
 });
 
-/** "This recurs": stop flagging this phrase as a repeat on this property's invoices. */
+/** "Repeat charge": stop flagging this phrase as a repeat on this property's invoices. */
 export function dismissRepeat(db: DB, actor: Actor, raw: unknown) {
   requireWrite(actor);
   const i = repeatDismissInput.parse(raw);

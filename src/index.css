@@ -3154,7 +3154,7 @@ a.todo-main {
 .todo-list .todo-sub li.todo-sub-links {
   grid-template-columns: 1fr;
 }
-/* "Keep mine" on a guest-nights row: an optional reason, then confirm */
+/* "Mark as explained" on a guest-nights row: an optional reason, then confirm */
 .guest-keep {
   display: flex;
   flex-wrap: wrap;

@@ -39,7 +39,7 @@ function useMsProperty() {
 const STATUS: Record<MonthRow["status"], { badge: string; text: (m: MonthRow) => string }> = {
   empty: { badge: "muted", text: () => "Nothing saved" },
   done: { badge: "ok", text: () => "All recorded" },
-  todo: { badge: "warn", text: (m) => `${plural(m.to_add, "entry", "entries")} to add` },
+  todo: { badge: "warn", text: (m) => `${plural(m.to_add, "transaction", "transactions")} to add` },
   check: { badge: "warn", text: (m) => `${plural(m.to_check, "thing")} to check` },
   error: { badge: "err", text: () => "Can't read" },
 };
@@ -265,7 +265,7 @@ function MonthView({ month }: { month: string }) {
       toast({ text: (e as Error).message, kind: "error" });
     }
   };
-  /** "This recurs" (phrase) or flag it again (id). */
+  /** "Repeat charge" (phrase) or flag it again (id). */
   const recurs = async (target: { phrase: string } | { id: number }) => {
     try {
       if ("id" in target) await api(`manager/repeat-dismissals/${target.id}`, { method: "DELETE" });
@@ -283,7 +283,7 @@ function MonthView({ month }: { month: string }) {
         type="button"
         className={`badge ${tone} ms-link`}
         onClick={() => setOpenTx(id)}
-        title="Open entry"
+        title="Open transaction"
       >
         {text}
       </button>
@@ -334,7 +334,7 @@ function MonthView({ month }: { month: string }) {
       });
       setDone(res);
       const added = res.created_expenses.length + res.created_income.length;
-      toast({ text: added ? `Added ${plural(added, "entry", "entries")}` : "Saved", kind: "ok" });
+      toast({ text: added ? `Added ${plural(added, "transaction", "transactions")}` : "Saved", kind: "ok" });
       reload();
     } catch (e) {
       toast({ text: (e as Error).message, kind: "error" });
@@ -347,7 +347,7 @@ function MonthView({ month }: { month: string }) {
     if (
       !(await confirm({
         title: "Remove this document?",
-        message: `${d.filename} will be removed. Entries already added stay in the ledger.`,
+        message: `${d.filename} will be removed. Transactions already added stay in the ledger.`,
         confirm: "Remove",
         danger: true,
       }))
@@ -474,12 +474,12 @@ function MonthView({ month }: { month: string }) {
           {done && (
             <div className="alert ok">
               <p>
-                Added {plural(done.created_income.length + done.created_expenses.length, "entry", "entries")}, noted the
-                reservation on {plural(done.tagged.length, "deposit")}
+                Added {plural(done.created_income.length + done.created_expenses.length, "transaction", "transactions")}
+                , noted the reservation on {plural(done.tagged.length, "deposit")}
                 {done.flagged.length
                   ? `, flagged ${plural(done.flagged.length, "deposit")} that ${done.flagged.length === 1 ? "differs" : "differ"} from the statement`
                   : ""}
-                {attach ? `, and linked the files to ${plural(done.attachments, "entry", "entries")}` : ""}.
+                {attach ? `, and linked the files to ${plural(done.attachments, "transaction", "transactions")}` : ""}.
               </p>
             </div>
           )}
@@ -512,7 +512,7 @@ function MonthView({ month }: { month: string }) {
                         title={`Never flag “${c.phrase}” as billed again on this property's invoices`}
                         onClick={() => void recurs({ phrase: c.phrase! })}
                       >
-                        This recurs
+                        Repeat charge
                       </button>
                     )}
                   </TodoRow>
@@ -530,7 +530,9 @@ function MonthView({ month }: { month: string }) {
                     key={`recurs-${r.id}`}
                     note={
                       <>
-                        <span className="muted">“{r.phrase}” was billed again, and you marked it as recurring.</span>{" "}
+                        <span className="muted">
+                          “{r.phrase}” was billed again, and you marked it as a repeat charge.
+                        </span>{" "}
                         Not flagged on this property's invoices.
                       </>
                     }
@@ -745,11 +747,15 @@ function MonthView({ month }: { month: string }) {
                 ) : missingCount ? (
                   <span className="muted">Nothing ticked to add.</span>
                 ) : (
-                  <span className="muted">{attach ? "Link the files to their entries." : "Nothing to add."}</span>
+                  <span className="muted">{attach ? "Link the files to their transactions." : "Nothing to add."}</span>
                 )}
               </span>
               <button className="btn primary" disabled={busy} onClick={() => void apply()}>
-                {toAdd ? `Add ${plural(toAdd, "entry", "entries")}` : attach ? "Attach files to entries" : "Save"}
+                {toAdd
+                  ? `Add ${plural(toAdd, "transaction", "transactions")}`
+                  : attach
+                    ? "Attach files to transactions"
+                    : "Save"}
               </button>
             </div>
           )}
@@ -786,7 +792,7 @@ function MonthView({ month }: { month: string }) {
                 </div>
                 <label className="check">
                   <input type="checkbox" checked={attach} onChange={(e) => setAttach(e.target.checked)} /> Attach the
-                  invoice to each of its entries and the statement to the management-fee entry
+                  invoice to each of its transactions and the statement to the management-fee transaction
                 </label>
                 <label className="check">
                   <input type="checkbox" checked={tagIncome} onChange={(e) => setTagIncome(e.target.checked)} /> Note

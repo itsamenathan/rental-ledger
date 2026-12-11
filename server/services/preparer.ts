@@ -119,7 +119,7 @@ function summaryText(r: ReturnType<typeof taxReport>, receipts: number, stateTax
   file(worksheetFile(r.year), "the rental worksheet, filled in");
   file("Summary.txt", "this page");
   file(`Tax summary ${r.year}.csv`, "the numbers above, for a spreadsheet");
-  file(`Transactions ${r.year}.csv`, "every income and expense entry for the year");
+  file(`Transactions ${r.year}.csv`, "every income and expense transaction for the year");
   if (receipts) file("Receipts/", `${receipts} receipt file(s), named date - category - amount`);
   else L.push(`  (no receipts attached for ${r.year})`);
   L.push("", r.disclaimer, "");

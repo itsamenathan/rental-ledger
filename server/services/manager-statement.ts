@@ -153,7 +153,7 @@ interface Analysis {
   /** The checks as matching found them, before wording and "explained" marks. */
   findings: Finding[];
   incomeCategory: Category | null;
-  /** "This recurs" phrases that hid a repeat warning this month. */
+  /** "Repeat charge" phrases that hid a repeat warning this month. */
   repeatDismissals: { id: number; phrase: string }[];
 }
 
@@ -431,7 +431,7 @@ function view(db: DB, a: Analysis) {
     unlisted_income: a.unlisted,
     lines: a.lines,
     checks: a.checks,
-    /** "This recurs" phrases that kept a repeat from being flagged this month (DELETE to flag it again). */
+    /** "Repeat charge" phrases that kept a repeat from being flagged this month (DELETE to flag it again). */
     repeat_dismissals: a.repeatDismissals,
     categories: listCategories(db, false)
       .filter((c) => c.kind === "expense")

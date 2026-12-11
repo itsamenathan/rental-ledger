@@ -106,8 +106,8 @@ function useLongPress(onPress: (() => void) | undefined) {
 }
 
 const PENDING_TEXT: Record<string, string> = {
-  delete: "Delete waiting to sync",
-  attach: "Receipt waiting to sync",
+  delete: "Delete waiting to send",
+  attach: "Receipt waiting to send",
 };
 
 function TxLabel({ t, withCategory, nested }: { t: Tx; withCategory?: boolean; nested?: boolean }) {
@@ -225,7 +225,7 @@ export function TxRow({
           {note && <small className="tx-where"> · {note}</small>}
           {pending && (
             <small className="tx-pending" title="Saved on this device; syncs when you're back online">
-              {PENDING_TEXT[pending] ?? "Changes waiting to sync"}
+              {PENDING_TEXT[pending] ?? "Changes waiting to send"}
             </small>
           )}
           {/* a narrow screen has no date or category column: both go on one line under the name */}
@@ -446,7 +446,7 @@ function ReceiptPop({ t, ctx, onDone }: { t: Tx; ctx: RowCtx; onDone: () => void
           {files.data?.length ? "Add another…" : "Choose file…"}
         </button>
         <button className="link small" onClick={() => ctx.onOpen(t.id)}>
-          Open entry
+          Open transaction
         </button>
       </div>
       <input
@@ -584,7 +584,7 @@ export function BulkBar({ sel, rows, onChanged }: { sel: TxSelection; rows: Tx[]
   const ids = rows.map((t) => t.id);
   const total = chosen.reduce((sum, t) => sum + Math.round(t.amount * 100), 0) / 100;
   const flagged = chosen.filter((t) => t.needs_review);
-  const n = (k: number) => `${k} ${k === 1 ? "entry" : "entries"}`;
+  const n = (k: number) => `${k} ${k === 1 ? "transaction" : "transactions"}`;
 
   const markReviewed = async () => {
     setBusy(true);
@@ -629,7 +629,7 @@ export function BulkBar({ sel, rows, onChanged }: { sel: TxSelection; rows: Tx[]
   };
   return (
     <>
-      <div className="bulk-bar tx-bulk" role="region" aria-label="Selected entries">
+      <div className="bulk-bar tx-bulk" role="region" aria-label="Selected transactions">
         <SelectAll
           sel={sel}
           ids={ids}

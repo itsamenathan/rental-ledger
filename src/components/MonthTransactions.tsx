@@ -86,7 +86,7 @@ export default function MonthTransactions({
         <h2>Transactions</h2>
         {rows.length > 0 && (
           <span className="muted small">
-            {rows.length} {rows.length === 1 ? "entry" : "entries"} · <Amount value={net} />
+            {rows.length} {rows.length === 1 ? "transaction" : "transactions"} · <Amount value={net} />
           </span>
         )}
       </div>

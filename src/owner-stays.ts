@@ -73,7 +73,7 @@ export interface MonthCompare {
   stored: { nights_booked: number; check_ins: number } | null;
   calendar_lower: boolean;
   incomplete: string[];
-  /** "Keep mine" while both sides still have these numbers */
+  /** "Mark as explained" while both sides still have these numbers */
   kept: { id: number; note: string; created_at: string } | null;
   /** the reservations the calendar counted (months that differ) */
   stays: CountedStay[];

@@ -353,7 +353,7 @@ function ApiKeys() {
         </h2>
         <p className="muted">
           Keys act as you. Use a <strong>read</strong> key for agents that only analyze, and <strong>write</strong> for
-          agents that add or fix entries. Every change is logged with the key's name. A key works only in{" "}
+          agents that add or fix transactions. Every change is logged with the key's name. A key works only in{" "}
           <strong>{portfolio.name}</strong>.
         </p>
         <form className="inline-form" onSubmit={create}>
@@ -456,8 +456,8 @@ function Properties() {
       </div>
       {!overview.properties.length && <p className="empty">Add your first rental property to get started.</p>}
       <p className="muted small">
-        Each property keeps its own books: entries, occupancy, booking calendars, tax-year inputs and manager paperwork.
-        Users, categories and receipt rules are shared.
+        Each property keeps its own books: transactions, occupancy, booking calendars, tax-year inputs and manager
+        paperwork. Users, categories and receipt rules are shared.
       </p>
       <table className="data-table">
         <thead>
@@ -834,9 +834,9 @@ const VERB: Record<string, string> = {
 };
 const NOUN: Record<string, string> = {
   transaction: "transaction",
-  recurring_dismissal: "recurring-bill mark",
+  recurring_dismissal: "recurring transaction mark",
   possible_duplicate_dismissal: "“not a duplicate” mark",
-  invoice_repeat_dismissal: "“this recurs” invoice phrase",
+  invoice_repeat_dismissal: "“repeat charge” invoice phrase",
   preparer_package: "preparer package",
   api_key: "API key",
   tax_year: "tax-year inputs",

@@ -32,8 +32,8 @@ export function RoleGuide({ server = false }: { server?: boolean }) {
         </dd>
         <dt>Member</dt>
         <dd>
-          Keeps the books: adds, edits and deletes entries and receipts, imports, occupancy, properties, categories and
-          their own API keys.
+          Keeps the books: adds, edits and deletes transactions and receipts, imports, occupancy, properties, categories
+          and their own API keys.
         </dd>
         <dt>Viewer</dt>
         <dd>Sees everything in the portfolio and changes nothing. Good for an accountant or tax preparer.</dd>
@@ -502,7 +502,8 @@ export function People() {
           Who has access <HelpLink topic="sharing" />
         </h2>
         <p className="muted card-pad-x">
-          Members add and fix entries, viewers only look (good for an accountant), admins also manage who has access.
+          Members add and fix transactions, viewers only look (good for an accountant), admins also manage who has
+          access.
           {` Roles apply to ${portfolio.name} only; someone's password and sign-in belong to their login, which can be in other portfolios too.`}
         </p>
         <div className="card-pad-x">
@@ -867,7 +868,7 @@ export function ServerLogins() {
         title: `Delete ${u.email}?`,
         message:
           `They can't sign in any more${where ? ` and lose access to ${where}` : ""}; their API keys stop working. ` +
-          "Entries they made and the change history keep their name. The email can be used for a new login later. " +
+          "Transactions they made and the change history keep their name. The email can be used for a new login later. " +
           "This can't be undone.",
         confirm: "Delete login",
         danger: true,

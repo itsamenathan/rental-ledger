@@ -198,7 +198,8 @@ export async function editQueued(
   next: { payload: Record<string, unknown>; files: OutboxFile[]; label: string; date: string },
 ) {
   const e = await get(id);
-  if (!e || e.op !== "create" || e.tx_id != null) throw new Error("This entry was already sent; edit it from the list");
+  if (!e || e.op !== "create" || e.tx_id != null)
+    throw new Error("This transaction was already sent; edit it from the list");
   await put({ ...e, ...next, payload: { ...next.payload, client_id: e.id }, error: null, attempts: 0 });
   changed();
 }

@@ -290,7 +290,7 @@ function zipName(f: LibraryFile, folders: boolean) {
     base = `${f.manager.month} - ${kind}${f.manager.reference ? ` ${safe(f.manager.reference)}` : ""}`;
   } else {
     const l = f.links[0]!;
-    const who = safe(l.vendor || l.subcategory || l.description || l.category) || "entry";
+    const who = safe(l.vendor || l.subcategory || l.description || l.category) || "transaction";
     const more = f.links.length > 1 ? ` (+${f.links.length - 1})` : "";
     base = `${l.date} - ${who} - ${Math.abs(l.amount).toFixed(2)}${more}`;
   }

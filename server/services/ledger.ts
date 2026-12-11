@@ -113,7 +113,7 @@ export const transactionPatch = z.object({
 /** Refuse a change made against an older copy of the entry (409 with the current entry as `details.current`). */
 function assertUnchanged(current: Transaction, expected: string | null | undefined) {
   if (expected && current.updated_at !== expected) {
-    throw new AppError(409, "This entry was changed since it was opened", { current });
+    throw new AppError(409, "This transaction was changed since it was opened", { current });
   }
 }
 
@@ -944,9 +944,13 @@ export function bulkUpdate(db: DB, actor: Actor, raw: unknown) {
     }
     if (failures.length) {
       const n = failures.length;
-      throw new AppError(400, `${n} ${n === 1 ? "entry" : "entries"} can't take this change: ${failures[0]!.error}`, {
-        failures,
-      });
+      throw new AppError(
+        400,
+        `${n} ${n === 1 ? "transaction" : "transactions"} can't take this change: ${failures[0]!.error}`,
+        {
+          failures,
+        },
+      );
     }
     for (const b of before) b.expected_updated_at = getTransaction(db, b.id).updated_at;
     return { updated: changes.map((c) => c.id), before };

@@ -209,7 +209,7 @@ export default function ReceiptPicker({
                   name={f.name}
                   onOpen={() => view(queuedKey(f, i))}
                   thumb={null}
-                  status={<span className="tile-status">Waiting to sync</span>}
+                  status={<span className="tile-status">Waiting to send</span>}
                   onRemove={onRemoveQueued && (() => onRemoveQueued(i))}
                 />
               ))}
@@ -224,7 +224,7 @@ export default function ReceiptPicker({
                     r.status === "uploading" ? (
                       <span className="tile-status">Uploading…</span>
                     ) : r.status === "local" ? (
-                      <span className="tile-status" title="No connection: it's sent with the entry">
+                      <span className="tile-status" title="No connection: it's sent with the transaction">
                         Sends on save
                       </span>
                     ) : r.status === "error" ? (

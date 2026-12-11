@@ -388,7 +388,7 @@ function loadSeriesRow(db: DB, id: number) {
     .from(recurringSeries)
     .where(ownedId(db, recurringSeries, id))
     .get();
-  if (!row) throw notFound("Recurring bill");
+  if (!row) throw notFound("Recurring transaction");
   return row;
 }
 
@@ -665,7 +665,7 @@ export function autoLinkEntry(db: DB, id: number): number | null {
 /** An entry can only belong to a bill of its own property in its own portfolio. */
 export function assertSeriesFits(db: DB, seriesId: number, propertyId: number) {
   const s = loadSeriesRow(db, seriesId);
-  if (s.propertyId !== propertyId) throw badRequest("That recurring bill belongs to another property");
+  if (s.propertyId !== propertyId) throw badRequest("That recurring transaction belongs to another property");
 }
 
 // ---------- confirming and editing ----------
@@ -692,7 +692,7 @@ export function trackSeries(db: DB, actor: Actor, raw: unknown) {
   const pid = currentPortfolioId(db);
   const [entry] = loadRows(db, ownedId(db, t, d.transaction_id));
   if (!entry) throw notFound(`Transaction ${d.transaction_id}`);
-  if (entry.recurringId != null) throw badRequest("That entry is already a payment of a recurring bill");
+  if (entry.recurringId != null) throw badRequest("That transaction is already part of a recurring transaction");
   const group = loadRows(
     db,
     and(
@@ -940,7 +940,7 @@ export const recurringAudits = {
   "recurring_series:create": ({ entityId: id }) =>
     id
       ? {
-          describe: "Stop tracking it as a recurring bill (the entries stay)",
+          describe: "Stop tracking it as a recurring transaction (its payments stay)",
           run: (db, a) => {
             if (
               db
@@ -955,7 +955,7 @@ export const recurringAudits = {
       : null,
   "recurring_series:update": ({ entityId: id, changes }) =>
     id
-      ? putBack(changes, RESTORABLE_SERIES_FIELDS, "on the recurring bill", (db, a, patch) =>
+      ? putBack(changes, RESTORABLE_SERIES_FIELDS, "on the recurring transaction", (db, a, patch) =>
           updateSeries(db, a, id, patch),
         )
       : null,

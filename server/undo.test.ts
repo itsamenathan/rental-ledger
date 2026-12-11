@@ -158,7 +158,7 @@ const CASES: Record<string, (w: World) => Case> = {
         };
       },
       state: () => entries(w),
-      describe: () => `Put back amount, vendor, possible_depreciation, depreciation_note on transaction #${t.id}`,
+      describe: () => `Put back amount, payee, possible_depreciation, depreciation_note on transaction #${t.id}`,
     };
   },
   "transaction:create": (w) => {
@@ -369,7 +369,7 @@ const CASES: Record<string, (w: World) => Case> = {
         };
       },
       state: () => bills(w),
-      describe: () => "Stop tracking it as a recurring bill (the entries stay)",
+      describe: () => "Stop tracking it as a recurring transaction (its payments stay)",
     };
   },
   "recurring_series:update": (w) => {
@@ -383,7 +383,7 @@ const CASES: Record<string, (w: World) => Case> = {
         };
       },
       state: () => bills(w),
-      describe: () => "Put back name, cadence, tracked on the recurring bill",
+      describe: () => "Put back name, cadence, tracked on the recurring transaction",
     };
   },
 

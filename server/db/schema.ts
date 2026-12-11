@@ -555,7 +555,7 @@ export const ownerStayDismissals = sqliteTable(
 );
 
 /**
- * "Keep mine" on a month whose calendar guest nights differ from the saved occupancy. Remembers both sides' numbers:
+ * "Mark as explained" on a month whose calendar guest nights differ from the saved occupancy. Remembers both sides' numbers:
  * the month is asked about again as soon as the calendar or the saved row changes.
  */
 export const occupancyCalendarKeeps = sqliteTable(

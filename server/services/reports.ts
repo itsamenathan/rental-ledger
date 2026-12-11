@@ -700,7 +700,7 @@ export function taxReport(db: DB, year: number, propertyId: number) {
     });
   // Before you file: the calendar's guest nights disagree with the saved ones (informational, not on the To do
   // list). Months where a connected calendar doesn't reach back are left out: their stays may just be missing; so
-  // are months the user kept ("Keep mine").
+  // are months the user kept ("Mark as explained").
   const vsCalendar = compareOccupancyCalendar(db, { property_id: propertyId, year });
   const differ = vsCalendar.months.filter((m) => m.status === "differs" && !m.incomplete.length && !m.kept);
   if (differ.length) {

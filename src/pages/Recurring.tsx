@@ -62,7 +62,7 @@ export default function RecurringPage() {
   const tracked = data?.series.filter((s) => s.status !== "ignored" && s.status !== "stopped") ?? [];
   const inactive = data?.series.filter((s) => s.status === "ignored" || s.status === "stopped") ?? [];
   const suggestions = data?.suggestions ?? [];
-  const label = (id: number | null) => data?.series.find((s) => s.id === id)?.label ?? "A recurring bill";
+  const label = (id: number | null) => data?.series.find((s) => s.id === id)?.label ?? "A recurring transaction";
   const monthDismissals = data?.dismissals.filter((d) => d.month) ?? [];
   const propName = (id: number) => (scope === "all" ? overview.properties.find((p) => p.id === id)?.name : undefined);
 
@@ -99,7 +99,7 @@ export default function RecurringPage() {
       async () => {
         id = (await trackRecurring(s.transaction_ids[0]!, { cadence: s.cadence, tracked: asBill })).id;
       },
-      asBill ? `Tracking ${s.label}` : `OK, ${s.label} isn't a recurring bill`,
+      asBill ? `Tracking ${s.label}` : `OK, ${s.label} isn't recurring`,
       () => deleteRecurring(id),
     );
   };
@@ -117,24 +117,26 @@ export default function RecurringPage() {
         {canWrite && (
           <div className="head-actions">
             <button className="btn primary" onClick={() => setCreating(true)}>
-              New recurring bill
+              New recurring transaction
             </button>
           </div>
         )}
       </header>
       <p className="page-intro">
-        Bills and income you've confirmed, expected on a steady schedule (monthly, quarterly, yearly…). If an expected
+        Transactions you've confirmed, expected on a steady schedule (monthly, quarterly, yearly…). If an expected
         payment doesn't show up, it's flagged here and on To do.
       </p>
       {error && <div className="alert error">{error}</div>}
 
       {data && data.alerts.length > 0 && (
-        <TodoBanner items={[todoCount(data.alerts.length, "recurring bill to check", "recurring bills to check")]} />
+        <TodoBanner
+          items={[todoCount(data.alerts.length, "recurring transaction to check", "recurring transactions to check")]}
+        />
       )}
 
       {data && canWrite && suggestions.length > 0 && (
         <section className="card">
-          <h2>Look like recurring bills</h2>
+          <h2>Might be recurring</h2>
           <p className="muted small">These payments follow a steady schedule but aren't confirmed yet.</p>
           <ul className="todo-list">
             {suggestions.map((s) => (
@@ -154,7 +156,7 @@ export default function RecurringPage() {
           <table className="data-table recurring-table">
             <thead>
               <tr>
-                <th>Bill / income</th>
+                <th>Recurring transaction</th>
                 <th>Schedule</th>
                 <th className="num">Usually</th>
                 <th className="hide-sm">Last</th>
@@ -201,7 +203,7 @@ export default function RecurringPage() {
               {tracked.length === 0 && (
                 <tr>
                   <td colSpan={8} className="empty">
-                    No recurring bills yet. Payments on a steady schedule show up above for you to confirm.
+                    No recurring transactions yet. Payments on a steady schedule show up above for you to confirm.
                   </td>
                 </tr>
               )}
@@ -336,7 +338,7 @@ function EditBill({
       !(await confirm({
         title: `Delete ${bill.label}?`,
         message:
-          'Its payments stay in the ledger; they just stop belonging to a bill, and its "nothing was due" notes go. If they still follow a schedule, they\'re suggested as a bill again. To stop being reminded, use Stop tracking instead.',
+          'Its payments stay in the ledger; they just stop belonging to it, and its "nothing was due" notes go. If they still follow a schedule, they\'re suggested again. To stop being reminded, use Stop tracking instead.',
         confirm: "Delete",
         danger: true,
       }))
@@ -352,7 +354,7 @@ function EditBill({
   };
 
   return (
-    <Modal title="Recurring bill" onClose={onClose}>
+    <Modal title="Recurring transaction" onClose={onClose}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -448,18 +450,18 @@ function NewBill({ pq, onClose, onDone }: { pq: string; onClose: () => void; onD
   };
 
   return (
-    <Modal title="New recurring bill" onClose={onClose} wide>
+    <Modal title="New recurring transaction" onClose={onClose} wide>
       {!picked ? (
         <>
           <p className="muted small">
-            Pick one of its payments. Other payments with the same category, vendor and subcategory join it too.
+            Pick one of its payments. Other payments with the same category, payee and subcategory join it too.
           </p>
           <input
             autoFocus
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search name, category, note or amount"
-            aria-label="Search entries"
+            aria-label="Search transactions"
           />
           <ul className="pick-entries">
             {list.data?.items.map((t) => (
@@ -468,13 +470,15 @@ function NewBill({ pq, onClose, onDone }: { pq: string; onClose: () => void; onD
                   <span className="muted small nowrap">{fmtDate(t.date)}</span>
                   <span className="pick-name">
                     {entryLabel(t)}
-                    {t.recurring_id != null && <small className="muted"> · already a recurring bill's payment</small>}
+                    {t.recurring_id != null && (
+                      <small className="muted"> · already a recurring transaction's payment</small>
+                    )}
                   </span>
                   <span className="nowrap">{money(t.amount)}</span>
                 </button>
               </li>
             ))}
-            {list.data && list.data.items.length === 0 && <li className="muted small">No entries match.</li>}
+            {list.data && list.data.items.length === 0 && <li className="muted small">No transactions match.</li>}
           </ul>
         </>
       ) : (

@@ -143,7 +143,7 @@ export default function Overview() {
           <YearSelect value={year} onChange={setYear} />
           {canWrite && (
             <Link className="btn primary" to={scoped("/add")}>
-              + Add entry
+              + Add transaction
             </Link>
           )}
         </div>
@@ -153,9 +153,9 @@ export default function Overview() {
       {todo.data && todo.data.total > 0 && (
         <TodoBanner
           items={[
-            todoCount(todo.data.flagged, "flagged entry", "flagged entries"),
+            todoCount(todo.data.flagged, "flagged transaction", "flagged transactions"),
             todoCount(todo.data.unallocated, "expense needs direct/indirect", "expenses need direct/indirect"),
-            todoCount(todo.data.recurring, "recurring bill to check", "recurring bills to check"),
+            todoCount(todo.data.recurring, "recurring transaction to check", "recurring transactions to check"),
             todoCount(todo.data.possible_duplicates, "possible duplicate", "possible duplicates"),
           ]}
         />
@@ -284,7 +284,7 @@ export default function Overview() {
               <p className="muted small">
                 {atIdx >= 0
                   ? `${money0(thisRun[atIdx])} through ${monthLabel(months[atIdx]!, "long")}`
-                  : "No entries yet this year"}
+                  : "No transactions yet this year"}
                 {hasLastYear && atIdx >= 0 && ` · ${money0(lastRun[atIdx])} at the same point in ${year - 1}`}
               </p>
               <CumulativeChart
@@ -346,7 +346,7 @@ export default function Overview() {
                   }
                 />
               ) : (
-                <p className="muted">Add vendors to expenses to see who you pay most.</p>
+                <p className="muted">Add payees to expenses to see who you pay most.</p>
               )}
             </section>
           </div>

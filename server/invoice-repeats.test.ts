@@ -314,7 +314,7 @@ describe("explained, 'this recurs' and the To do count", () => {
     ]);
     expect(flagged.every((c) => c.level === "warn" && c.key)).toBe(true);
 
-    // "This recurs" for light bulbs
+    // "Repeat charge" for light bulbs
     const d = rep.dismissRepeat(db, actor, { property_id: HOME, phrase: "Light bulbs" });
     expect(d.phrase).toBe("light bulbs");
     expect(sepTodo()).toBe(before - 1);

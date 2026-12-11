@@ -134,7 +134,7 @@ function DuplicateEntries({ alert: a, series: s, act }: { alert: RecurringAlert;
               onClick={() =>
                 void act(
                   () => api(`transactions/${t.id}`, { method: "DELETE" }),
-                  `Deleted the ${fmtDate(t.date)} entry`,
+                  `Deleted the ${fmtDate(t.date)} transaction`,
                   () => api(`transactions/${t.id}/restore`, { method: "POST" }),
                 )
               }
