@@ -11,7 +11,7 @@
 import type { DB } from "../db.ts";
 import { badRequest, type Actor } from "../context.ts";
 import { parseCsv } from "./csv.ts";
-import { readDate, readMoney } from "./provider-values.ts";
+import { rowReader } from "./provider-values.ts";
 import { AIRBNB_HEADERS as HEADERS, isAirbnbExport } from "./fee-export-headers.ts";
 export { isAirbnbExport } from "./fee-export-headers.ts";
 import * as props from "./properties.ts";
@@ -89,63 +89,46 @@ export function parseAirbnbCsv(text: string) {
       skipped++;
       continue;
     }
-    // A date or amount that can't be read leaves the line out (and says so) rather than guessing. Empty money is 0.
-    const bad: string[] = [];
-    const date = readDate(cell(r, at.date));
-    if (!date) bad.push(`date "${cell(r, at.date)}"`);
-    const optionalDate = (name: string, i: number) => {
-      if (!cell(r, i)) return "";
-      const d = readDate(cell(r, i));
-      if (!d) bad.push(`${name} "${cell(r, i)}"`);
-      return d ?? "";
-    };
-    const money = (name: string, i: number) => {
-      const n = readMoney(cell(r, i));
-      if (n == null) return 0;
-      if (Number.isNaN(n)) bad.push(`${name} "${cell(r, i)}"`);
-      return n;
-    };
-    const what = () =>
-      /^payout$/i.test(type)
-        ? `Payout ${cell(r, at.reference) || cell(r, at.date)}`
-        : `${type} ${cell(r, at.code) || ""} (${cell(r, at.date)})`.replace(/\s+\(/, " (");
+    // A date or amount that can't be read leaves the line out (and says so) rather than counting as 0.
+    const read = rowReader();
+    const date = read.date("date", cell(r, at.date), { required: true }) ?? "";
     if (/^payout$/i.test(type)) {
-      const payout: AirbnbPayoutRow = {
+      // Set even when it can't be read, so its reservations don't land under the payout before it.
+      current = {
         reference: cell(r, at.reference),
-        date: date ?? "",
-        arriving: optionalDate("arriving by", at.arriving),
-        paid_out: money("paid out", at.paidOut),
+        date,
+        arriving: read.date("arriving by", cell(r, at.arriving)) ?? "",
+        paid_out: read.money("paid out", cell(r, at.paidOut)),
         currency: (cell(r, at.currency) || "USD").toUpperCase(),
         lines: [],
       };
-      if (bad.length) {
-        unreadable.push(`${what()}: ${bad.join(", ")} can't be read; left out with its lines`);
-        // its lines must not land under the payout before it
-        current = payout;
-        continue;
-      }
-      current = payout;
-      payouts.push(current);
+      const problem = read.problem(
+        `The ${cell(r, at.date)} payout ${current.reference}`.trim(),
+        "it and its reservations were left out",
+      );
+      if (problem) unreadable.push(problem);
+      else payouts.push(current);
       continue;
     }
-    const amount = money("amount", at.amount);
-    const serviceFee = money("service fee", at.serviceFee);
+    const amount = read.money("amount", cell(r, at.amount));
+    const serviceFee = read.money("service fee", cell(r, at.serviceFee));
     const line: AirbnbLine = {
       type,
-      date: date ?? "",
+      date,
       confirmation_code: cell(r, at.code),
       guest: cell(r, at.guest),
-      start: optionalDate("start date", at.start),
-      end: optionalDate("end date", at.end),
+      start: read.date("start date", cell(r, at.start)) ?? "",
+      end: read.date("end date", cell(r, at.end)) ?? "",
       nights: Number(cell(r, at.nights)) || 0,
       listing: cell(r, at.listing),
       amount,
       service_fee: serviceFee,
-      fast_pay_fee: money("fast pay fee", at.fastPay),
-      gross: cell(r, at.gross) ? money("gross earnings", at.gross) : r2(amount + serviceFee),
+      fast_pay_fee: read.money("fast pay fee", cell(r, at.fastPay)),
+      gross: cell(r, at.gross) ? read.money("gross earnings", cell(r, at.gross)) : r2(amount + serviceFee),
     };
-    if (bad.length) {
-      unreadable.push(`${what()}: ${bad.join(", ")} can't be read; left out`);
+    const problem = read.problem(`${type} ${cell(r, at.code)} (${cell(r, at.date)})`.replace(/\s+\(/, " ("));
+    if (problem) {
+      unreadable.push(problem);
       continue;
     }
     (current ? current.lines : unpaid).push(line);

@@ -394,7 +394,7 @@ export interface HistoryImport {
   skipped_upcoming: number;
   skipped_other_listings: number;
   /** Rows whose dates aren't on the calendar (their confirmation code, or "row n"): left out. */
-  skipped_unreadable: string[];
+  unreadable_rows: string[];
   dry_run: boolean;
 }
 
@@ -463,7 +463,7 @@ export function parseReservationsCsv(text: string): { rows: HistoryRow[]; unread
   if (!out.length)
     throw badRequest(
       unreadable.length
-        ? `No stays with dates that could be read (${unreadable.slice(0, 3).join(", ")}${unreadable.length > 3 ? "…" : ""})`
+        ? `None of the stays' dates can be read (${unreadable.slice(0, 3).join(", ")}${unreadable.length > 3 ? "…" : ""}). Check the file's start and end date columns.`
         : "No stays with a start and end date found in the file",
     );
   return { rows: out, unreadable };
@@ -503,7 +503,7 @@ export function importReservationHistory(db: DB, actor: Actor | null, raw: unkno
     skipped_cancelled: 0,
     skipped_upcoming: 0,
     skipped_other_listings: 0,
-    skipped_unreadable: unreadable,
+    unreadable_rows: unreadable,
     dry_run: i.dry_run,
   };
   const stays = new Map<string, HistoryRow>();

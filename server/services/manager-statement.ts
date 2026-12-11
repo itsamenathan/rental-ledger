@@ -20,7 +20,7 @@ import { createTransaction, possibleDuplicateRows, updateTransaction } from "./l
 import { listCategories, type Category } from "./categories.ts";
 import type { Audits } from "./reversal.ts";
 import { withSpan } from "../telemetry.ts";
-import { readCents, readDate, unreadable } from "./provider-values.ts";
+import { readCents, readDate, rowReader, unreadable } from "./provider-values.ts";
 import { ownedId } from "../ownership.ts";
 
 // ======================= small helpers =======================
@@ -169,52 +169,42 @@ export function parseStatementCsv(text: string): ParsedStatement {
   const warnings: string[] = [];
   const reservations: Reservation[] = [];
   let totalsPayout: number | null = null;
-  /** what each money column is called in a warning */
-  const label = new Map<number, string>([
-    [col.cleaning, "cleaning fee"],
-    [col.management, "management fee"],
-    [col.rent, "rent"],
-    [col.channelFee, "channel fee"],
-    [col.waiver, "insurance waiver"],
-    [col.commission, "commission"],
-    [col.taxes, "taxes"],
-    [col.processing, "processing fee"],
-    [cancellationCol, "cancellation payout"],
-  ]);
-
   for (const r of rows.slice(1)) {
     const first = (r[0] ?? "").trim();
     if (/^totals?$/i.test(first)) {
       const total = readCents(r[col.payout]);
-      if (!unreadable(total)) totalsPayout ??= total;
+      if (unreadable(total))
+        warnings.push(`The TOTALS row's payout "${(r[col.payout] ?? "").trim()}" can't be read, so it wasn't checked.`);
+      else totalsPayout ??= total;
       continue;
     }
     const id = (r[col.id] ?? "").trim();
     if (!id) continue; // spacer / portfolio total rows
-    const checkIn = readDate(r[col.checkIn]);
-    const checkOut = readDate(r[col.checkOut]);
-    if (!checkIn || !checkOut) {
-      if ((r[col.checkIn] ?? "").trim() || (r[col.checkOut] ?? "").trim())
-        warnings.push(
-          `Reservation ${id}: check-in "${(r[col.checkIn] ?? "").trim()}" or check-out "${(r[col.checkOut] ?? "").trim()}" isn't a date; skipped`,
-        );
-      continue;
-    }
-    const payout = readCents(r[col.payout]);
-    if (payout == null || unreadable(payout)) {
-      warnings.push(`Reservation ${id}: payout "${r[col.payout]}" isn't an amount; skipped`);
-      continue;
-    }
-    /** a fee column in dollars: empty is 0; unreadable is 0 with a warning */
-    const num = (i: number) => {
-      if (i < 0) return 0;
-      const c = readCents(r[i]);
-      if (!unreadable(c)) return (c ?? 0) / 100;
-      warnings.push(
-        `Reservation ${id}: ${label.get(i) ?? header[i]} "${(r[i] ?? "").trim()}" isn't an amount; counted as $0.00`,
-      );
-      return 0;
+    const cell = (i: number) => (i >= 0 ? r[i] : undefined);
+    // A date or amount that can't be read leaves the reservation out (and says so) rather than counting it as 0.
+    const read = rowReader();
+    const checkIn = read.date("check-in", cell(col.checkIn), { required: true });
+    const checkOut = read.date("check-out", cell(col.checkOut), { required: true });
+    const payoutRaw = (cell(col.payout) ?? "").trim();
+    const payoutDollars = read.money("payout", payoutRaw);
+    if (!payoutRaw) read.bad.push('payout ""');
+    const fees = {
+      cleaning_fee: read.money("cleaning fee", cell(col.cleaning)),
+      management_fee: read.money("management fee", cell(col.management)),
+      channel_fee: read.money("channel fee", cell(col.channelFee)),
+      insurance_waiver: read.money("insurance waiver", cell(col.waiver)),
+      commission: read.money("commission", cell(col.commission)),
+      taxes: read.money("taxes", cell(col.taxes)),
+      processing_fee: read.money("processing fee", cell(col.processing)),
     };
+    const rent = read.money("rent", cell(col.rent));
+    const cancellation = read.money("cancellation payout", cell(cancellationCol));
+    const booked = read.date("reservation date", cell(col.booked));
+    const problem = read.problem(`Reservation ${id}`);
+    if (problem || !checkIn || !checkOut) {
+      warnings.push(problem!);
+      continue;
+    }
     // Anything money-like in a column we don't model (pet fees, discounts, cancellations...) needs a human look.
     const extra: string[] = [];
     header.forEach((h, i) => {
@@ -224,7 +214,6 @@ export function parseStatementCsv(text: string): ParsedStatement {
       else if (c) extra.push(`"${h}" ${usd(c)}`);
     });
     if (extra.length) warnings.push(`Reservation ${id}: amounts in columns that aren't modeled: ${extra.join(", ")}`);
-    const cancellationAmount = num(cancellationCol);
     reservations.push({
       reservation_id: id,
       channel: (r[col.channel] ?? "").trim(),
@@ -232,18 +221,12 @@ export function parseStatementCsv(text: string): ParsedStatement {
       check_in: checkIn,
       check_out: checkOut,
       nights: col.nights >= 0 ? Number(r[col.nights] ?? 0) || 0 : Math.max(0, dayNumber(checkOut) - dayNumber(checkIn)),
-      payout: payout / 100,
-      cleaning_fee: num(col.cleaning),
-      management_fee: num(col.management),
-      channel_fee: num(col.channelFee),
-      insurance_waiver: num(col.waiver),
-      commission: num(col.commission),
-      taxes: num(col.taxes),
-      processing_fee: num(col.processing),
-      booked: col.booked >= 0 ? readDate(r[col.booked]) : null,
+      payout: cents(payoutDollars) / 100,
+      ...fees,
+      booked,
       cancelled:
         (col.nights >= 0 && (r[col.nights] ?? "").trim() !== "" && Number(r[col.nights]) === 0) ||
-        (cancellationAmount !== 0 && (col.rent < 0 || num(col.rent) === 0)),
+        (cancellation !== 0 && (col.rent < 0 || rent === 0)),
     });
   }
   if (!reservations.length) throw badRequest("No reservations found in the statement CSV");
@@ -289,11 +272,8 @@ export const invoiceSchema = z.object({
 });
 export type Invoice = z.infer<typeof invoiceSchema> & { warnings?: string[] };
 
-function longDate(raw: string | undefined): string | null {
-  const m = raw?.match(/([A-Za-z]+)\.?\s+(\d{1,2}),\s*(\d{4})/);
-  const mi = m ? MONTHS.indexOf(m[1]!.toLowerCase()) : -1;
-  return m && mi >= 0 ? `${m[3]}-${String(mi + 1).padStart(2, "0")}-${m[2]!.padStart(2, "0")}` : null;
-}
+/** "November 6, 2026" in an invoice's text → 2026-11-06; null when there's none or it isn't on the calendar. */
+const longDate = (raw: string | undefined) => readDate(raw?.match(/[A-Za-z]+\.?\s+\d{1,2},\s*\d{4}/)?.[0]);
 
 /**
  * Parses the text of an invoice laid out as "Item  Qty  $Price  $Total" rows, each optionally followed by detail lines.

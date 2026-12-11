@@ -58,12 +58,13 @@ describe("reading provider files", () => {
         head,
         '"Cabin","Ann",vrbo,2026-02-30,2026-03-02,"$500.00",$100.00,$30.00,3,R1',
         '"Cabin","Bo",vrbo,2026-03-05,2026-03-08,"$400.00",$1OO.00,$30.00,3,R2',
+        '"Cabin","Cy",vrbo,2026-03-10,2026-03-12,"$300.00",$100.00,$30.00,2,R3',
       ].join("\n"),
     );
-    expect(s.reservations.map((r) => r.reservation_id)).toEqual(["R2"]);
+    expect(s.reservations.map((r) => r.reservation_id)).toEqual(["R3"]);
     expect(s.warnings).toEqual([
-      'Reservation R1: check-in "2026-02-30" or check-out "2026-03-02" isn\'t a date; skipped',
-      'Reservation R2: cleaning fee "$1OO.00" isn\'t an amount; counted as $0.00',
+      'Reservation R1: check-in "2026-02-30" can\'t be read, so it was left out. Check that row of the file.',
+      'Reservation R2: cleaning fee "$1OO.00" can\'t be read, so it was left out. Check that row of the file.',
     ]);
   });
 
@@ -80,8 +81,8 @@ describe("reading provider files", () => {
     );
     expect(p.charges.map((c) => c.id)).toEqual(["ch_1"]);
     expect(p.unreadable).toEqual([
-      'Charge ch_2: amount "1OO.00" can\'t be read; left out',
-      'Charge ch_3: created "2026-02-30 10:00:00" can\'t be read; left out',
+      'Charge ch_2: amount "1OO.00" can\'t be read, so it was left out. Check that row of the file.',
+      'Charge ch_3: created "2026-02-30 10:00:00" can\'t be read, so it was left out. Check that row of the file.',
     ]);
   });
 
@@ -96,7 +97,9 @@ describe("reading provider files", () => {
       ].join("\n"),
     );
     expect(p.payouts[0]!.lines).toEqual([]);
-    expect(p.unreadable).toEqual(['Reservation HMA1 (07/01/2026): service fee "21O.00" can\'t be read; left out']);
+    expect(p.unreadable).toEqual([
+      'Reservation HMA1 (07/01/2026): service fee "21O.00" can\'t be read, so it was left out. Check that row of the file.',
+    ]);
   });
 
   it("leaves out a calendar event whose start isn't on the calendar", () => {
@@ -111,6 +114,7 @@ describe("reading provider files", () => {
     expect(readMoney("12.00 USD")).toBe(12);
     expect(readMoney("1.234,56 €", "eu")).toBe(1234.56);
     expect(readMoney("−5.00")).toBe(-5);
+    expect(readMoney("US$12.00")).toBe(12);
     expect(unreadable(readMoney("$1OO.00"))).toBe(true);
   });
 });

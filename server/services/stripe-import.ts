@@ -9,7 +9,7 @@
 import type { DB } from "../db.ts";
 import { badRequest, type Actor } from "../context.ts";
 import { parseCsv } from "./csv.ts";
-import { readDate, readMoney } from "./provider-values.ts";
+import { rowReader } from "./provider-values.ts";
 import { isStripeExport, STRIPE_HEADERS as HEADERS } from "./fee-export-headers.ts";
 export { isStripeExport } from "./fee-export-headers.ts";
 import * as props from "./properties.ts";
@@ -90,31 +90,20 @@ export function parseStripeCsv(text: string): ParsedStripe {
       skipped++;
       continue;
     }
-    const date = readDate(cell(r, at.created));
-    if (!date) {
-      unreadable.push(`Charge ${id}: created "${cell(r, at.created)}" can't be read; left out`);
-      continue;
-    }
-    // An amount that can't be read leaves the charge out (and says so) rather than counting as 0. Empty is 0.
-    const bad: string[] = [];
-    const money = (name: string, i: number) => {
-      const n = readMoney(cell(r, i));
-      if (n == null) return 0;
-      if (Number.isNaN(n)) bad.push(`${name} "${cell(r, i)}"`);
-      return n;
-    };
+    // A date or amount that can't be read leaves the charge out (and says so) rather than counting as 0.
+    const read = rowReader();
+    const date = read.date("created", cell(r, at.created), { required: true });
     const amounts = {
-      amount: money("amount", at.amount),
-      fee: money("fee", at.fee),
-      application_fee: money("application fee", at.appFee),
-      refunded: money("amount refunded", at.refunded),
-      disputed: money("disputed amount", at.disputed),
+      amount: read.money("amount", cell(r, at.amount)),
+      fee: read.money("fee", cell(r, at.fee)),
+      application_fee: read.money("application fee", cell(r, at.appFee)),
+      refunded: read.money("amount refunded", cell(r, at.refunded)),
+      disputed: read.money("disputed amount", cell(r, at.disputed)),
     };
-    const refundedRaw = cell(r, at.refundedDate);
-    const refundedDate = refundedRaw ? readDate(refundedRaw) : null;
-    if (refundedRaw && !refundedDate) bad.push(`refunded date "${refundedRaw}"`);
-    if (bad.length) {
-      unreadable.push(`Charge ${id}: ${bad.join(", ")} can't be read; left out`);
+    const refundedDate = read.date("refunded date", cell(r, at.refundedDate));
+    const problem = read.problem(`Charge ${id}`);
+    if (problem || !date) {
+      unreadable.push(problem!);
       continue;
     }
     // Hostaway-style descriptions: "Channel: homeaway - Guest: "Ann" - Stay 2026.09.01 -> 2026.09.04 - ..."

@@ -387,11 +387,11 @@ function HistoryForm({ propertyId, onClose, onDone }: { propertyId: number; onCl
             </span>
           </p>
         )}
-        {preview && preview.skipped_unreadable.length > 0 && (
-          <p className="small neg">
-            {plural(preview.skipped_unreadable.length, "row")} left out: the dates can't be read (
-            {preview.skipped_unreadable.slice(0, 5).join(", ")}
-            {preview.skipped_unreadable.length > 5 ? "…" : ""}). Check the file's date columns.
+        {preview && preview.unreadable_rows.length > 0 && (
+          <p className="alert warn">
+            {plural(preview.unreadable_rows.length, "row")} left out because the dates can't be read (
+            {preview.unreadable_rows.slice(0, 5).join(", ")}
+            {preview.unreadable_rows.length > 5 ? "…" : ""}). Check the file's date columns.
           </p>
         )}
         <div className="form-actions">

@@ -1,6 +1,6 @@
 /**
- * Reading dates and money from provider files: bank and card CSVs, the manager's owner statements, reservation
- * exports, Stripe and Airbnb. Each reader answers "unreadable" rather than guessing, so an import can skip and report
+ * Reading dates and money from provider files: bank and card CSVs, the manager's owner statements and invoices,
+ * reservation exports, calendar feeds, Stripe and Airbnb. Each reader answers "unreadable" rather than guessing, so an import can skip and report
  * the row instead of storing a date that isn't on the calendar or counting an amount as 0. Imports nothing.
  */
 
@@ -83,7 +83,7 @@ export function readMoney(raw: string | null | undefined, format: NumberFormat =
   // Currency symbols and a currency code before or after are dropped; any other letter makes it unreadable
   // ("1OO.00" typed with the letter O is not $1.00).
   s = s
-    .replace(/^[A-Z]{3}(?=[\s\d$€£¥(+\-−])|(?<=[\d\s])[A-Z]{3}$/i, "")
+    .replace(/^[A-Z]{1,3}(?=[$€£¥])|^[A-Z]{3}(?=[\s\d(+\-−])|(?<=[\d\s])[A-Z]{3}$/i, "")
     .replace(/[$€£¥'\s]/g, "")
     .replace(/[−–]/g, "-");
   if (/^\(.*\)$/.test(s)) {
@@ -112,3 +112,31 @@ export function readCents(raw: string | null | undefined, format: NumberFormat =
 
 /** Whether a reader said the value can't be read (as opposed to an empty cell). */
 export const unreadable = (n: number | null): n is number => n != null && Number.isNaN(n);
+
+/**
+ * Reads one row's cells and collects the ones that can't be read, so the import can leave the row out and say which
+ * cells: `bad` names each (`amount "1OO.00"`), and `problem()` is the sentence to report, or null when all were read.
+ */
+export function rowReader() {
+  const bad: string[] = [];
+  return {
+    bad,
+    /** Money in dollars; an empty cell is 0. */
+    money(name: string, raw: string | undefined, format: NumberFormat = "us") {
+      const n = readMoney(raw, format);
+      if (unreadable(n)) bad.push(`${name} "${(raw ?? "").trim()}"`);
+      return n == null || unreadable(n) ? 0 : n;
+    },
+    /** A date; an empty cell is null unless `required`. */
+    date(name: string, raw: string | undefined, opts: { required?: boolean; format?: DateFormat } = {}) {
+      if (!(raw ?? "").trim() && !opts.required) return null;
+      const d = readDate(raw, opts.format);
+      if (!d) bad.push(`${name} "${(raw ?? "").trim()}"`);
+      return d;
+    },
+    /** "Charge ch_1: amount "1OO.00" can't be read, so it was left out. Check that row of the file." */
+    problem(what: string, left = "it was left out") {
+      return bad.length ? `${what}: ${bad.join(" and ")} can't be read, so ${left}. Check that row of the file.` : null;
+    },
+  };
+}
