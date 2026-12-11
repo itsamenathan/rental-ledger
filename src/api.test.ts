@@ -26,6 +26,7 @@ describe("api() and saved data", () => {
     answer(200);
     await api("todo");
     await api("todo", { method: "HEAD" });
+    await api("auth/logout", { method: "POST" });
     answer(400);
     await expect(api("transactions", { method: "POST", json: {} })).rejects.toThrow("no");
     expect(saved).toBe(0);
