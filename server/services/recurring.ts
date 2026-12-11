@@ -692,7 +692,7 @@ export function trackSeries(db: DB, actor: Actor, raw: unknown) {
   const pid = currentPortfolioId(db);
   const [entry] = loadRows(db, ownedId(db, t, d.transaction_id));
   if (!entry) throw notFound(`Transaction ${d.transaction_id}`);
-  if (entry.recurringId != null) throw badRequest("That transaction is already a payment of a recurring transaction");
+  if (entry.recurringId != null) throw badRequest("That transaction is already part of a recurring transaction");
   const group = loadRows(
     db,
     and(
@@ -940,7 +940,7 @@ export const recurringAudits = {
   "recurring_series:create": ({ entityId: id }) =>
     id
       ? {
-          describe: "Stop tracking it as a recurring bill (the entries stay)",
+          describe: "Stop tracking it as a recurring transaction (its payments stay)",
           run: (db, a) => {
             if (
               db

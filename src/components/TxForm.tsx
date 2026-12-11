@@ -245,7 +245,7 @@ export default function TxForm({
         const kept = [...queuedFiles, ...(await toOutboxFiles(picked.allFiles))];
         await editQueued(queued.id, { payload, files: kept, label, date });
         receipts.clear({ saved: true });
-        onQueued?.(`Updated ${label} (still waiting to sync)`);
+        onQueued?.(`Updated ${label} (still waiting to send)`);
         return;
       }
       // Kept for the outbox if the save can't reach the server (staged uploads are then dropped on the server).
@@ -591,7 +591,7 @@ export default function TxForm({
                   <optgroup label="Start a new recurring transaction">
                     {NEW_BILL_CADENCES.map(([c, name]) => (
                       <option key={c} value={`new:${c}`}>
-                        New {name} bill
+                        New {name}
                       </option>
                     ))}
                   </optgroup>

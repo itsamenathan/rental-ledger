@@ -209,7 +209,7 @@ export default function ReceiptPicker({
                   name={f.name}
                   onOpen={() => view(queuedKey(f, i))}
                   thumb={null}
-                  status={<span className="tile-status">Waiting to sync</span>}
+                  status={<span className="tile-status">Waiting to send</span>}
                   onRemove={onRemoveQueued && (() => onRemoveQueued(i))}
                 />
               ))}

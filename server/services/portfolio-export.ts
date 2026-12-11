@@ -81,7 +81,7 @@ export function portfolioExport(db: DB, actor: Actor | null) {
     .all()
     .map((r) =>
       file(
-        `Receipts/${propName.get(r.propertyId)}/${r.date} - ${safe(r.vendor || "entry")} - ${(Math.abs(r.amount) / 100).toFixed(2)} (#${r.txId})`,
+        `Receipts/${propName.get(r.propertyId)}/${r.date} - ${safe(r.vendor || "transaction")} - ${(Math.abs(r.amount) / 100).toFixed(2)} (#${r.txId})`,
         extname(r.filename) || extname(r.key),
         r.key,
       ),

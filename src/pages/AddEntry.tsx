@@ -64,7 +64,7 @@ export default function AddEntry() {
         </h1>
         <div className="head-actions">
           <Link to={scoped(`/months/${thisMonth()}?record=1`)} className="btn">
-            Record this month's bills
+            Record this month's payments
           </Link>
           <Link to={scoped("/import")} className="btn">
             Import CSV

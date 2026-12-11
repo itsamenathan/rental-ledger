@@ -81,8 +81,8 @@ export default function RecordBills({
       ) : (
         <>
           <p className="muted small">
-            Bills that are the same every time are ticked. Ones that vary show the usual amount; tick them and type the
-            real amount from the bill.
+            Payments that are the same every time are ticked. Ones that vary show the usual amount; tick them and type
+            the real amount from the bill.
           </p>
           <ul className="record-list">
             {rows.map((r, i) => (

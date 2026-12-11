@@ -3,7 +3,7 @@ import { fmtDate, money } from "../format.ts";
 import TodoRow from "./TodoRow.tsx";
 
 /**
- * Payments on a steady schedule that aren't a bill yet ("Look like recurring bills"). The To do page and the Recurring
+ * Payments on a steady schedule that aren't tracked yet ("Might be recurring"). The To do page and the Recurring
  * page show the same row, so it lives here once. Put it in a `<ul className="todo-list">`.
  */
 export default function RecurringSuggestionRow({

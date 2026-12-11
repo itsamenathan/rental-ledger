@@ -30,6 +30,9 @@ export type Audits = Record<`${string}:${string}`, Reverse | null>;
  * The reversal of a field edit (`context.diff`): write back the earlier value of each field we can, or null if the row
  * changed none of them. `where` finishes "Put back amount, vendor …".
  */
+/** Field names as the screen says them, for "Put back …". */
+const FIELD_WORDS: Record<string, string> = { vendor: "payee" };
+
 export function putBack(
   changes: Record<string, unknown>,
   fields: readonly string[],
@@ -41,7 +44,7 @@ export function putBack(
       .filter(([k]) => fields.includes(k))
       .map(([k, [before]]) => [k, before]),
   );
-  const names = Object.keys(patch);
+  const names = Object.keys(patch).map((k) => FIELD_WORDS[k] ?? k);
   return names.length
     ? { describe: `Put back ${names.join(", ")} ${where}`, run: (db, actor) => write(db, actor, patch) }
     : null;

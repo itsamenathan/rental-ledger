@@ -106,8 +106,8 @@ function useLongPress(onPress: (() => void) | undefined) {
 }
 
 const PENDING_TEXT: Record<string, string> = {
-  delete: "Delete waiting to sync",
-  attach: "Receipt waiting to sync",
+  delete: "Delete waiting to send",
+  attach: "Receipt waiting to send",
 };
 
 function TxLabel({ t, withCategory, nested }: { t: Tx; withCategory?: boolean; nested?: boolean }) {
@@ -225,7 +225,7 @@ export function TxRow({
           {note && <small className="tx-where"> · {note}</small>}
           {pending && (
             <small className="tx-pending" title="Saved on this device; syncs when you're back online">
-              {PENDING_TEXT[pending] ?? "Changes waiting to sync"}
+              {PENDING_TEXT[pending] ?? "Changes waiting to send"}
             </small>
           )}
           {/* a narrow screen has no date or category column: both go on one line under the name */}

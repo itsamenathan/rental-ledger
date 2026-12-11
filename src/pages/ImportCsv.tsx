@@ -352,7 +352,7 @@ function UploadStep({ busy, onFile }: { busy: boolean; onFile: (f: File | undefi
           up for you.
         </li>
         <li>
-          <strong>No double transactions.</strong> Every row is checked against your ledger before anything is added.
+          <strong>No duplicates.</strong> Every row is checked against your ledger before anything is added.
         </li>
         <li>
           <strong>Stripe and Airbnb fees.</strong> Drop Stripe's payments export (Payments → Export, all columns) or

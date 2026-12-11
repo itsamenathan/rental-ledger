@@ -114,7 +114,7 @@ export function SyncBanner() {
   if (online && !entries.length) return null;
   const parts = [
     !online && "You're offline",
-    waiting && `${plural(waiting, "transaction", "transactions")} waiting to sync`,
+    waiting && `${plural(waiting, "transaction", "transactions")} waiting to send`,
     failed && `${plural(failed, "transaction", "transactions")} couldn't be saved`,
   ].filter(Boolean);
   return (
