@@ -2,6 +2,7 @@
  * Full backup as a .zip: a consistent snapshot of the SQLite database (VACUUM INTO, safe while the app is running)
  * plus every uploaded receipt. `restoreBackup` loads such a zip back into the running app.
  */
+import { drizzle } from "drizzle-orm/better-sqlite3";
 import Database from "better-sqlite3";
 import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -11,7 +12,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { eq, inArray } from "drizzle-orm";
 import { config } from "../config.ts";
-import { closeDb, getDb, migrationsFolder, openDb, setDb, tx, type DB } from "../db.ts";
+import { closeDb, getDb, migrationsFolder, openDb, schema, setDb, tx, type DB } from "../db.ts";
 import { enter, exclusive } from "../maintenance.ts";
 import { apiKeys, memberships, portfolios, sessions, users } from "../db/schema.ts";
 import {
@@ -104,15 +105,7 @@ export function createBackup(db: DB, actor: Actor | null, opts: { gated?: boolea
 function snapshotStorageKeys(path: string): string[] {
   const snap = new Database(path, { readonly: true, fileMustExist: true });
   try {
-    return (
-      snap
-        .prepare(
-          `SELECT storage_key AS key FROM attachments
-           UNION SELECT storage_key FROM manager_documents
-           UNION SELECT storage_key FROM pending_uploads`,
-        )
-        .all() as { key: string }[]
-    ).map((r) => r.key);
+    return allStorageKeys(drizzle(snap, { schema }));
   } finally {
     snap.close();
   }
