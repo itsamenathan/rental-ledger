@@ -6737,3 +6737,134 @@ table.conflict thead th {
   background: var(--accent);
   color: var(--on-accent);
 }
+
+/* The add page uses the phone navigation space for the form's own actions. */
+.add-mobile,
+.duplicate-jump {
+  display: none;
+}
+@media (max-width: 900px) {
+  .content:has(.add-page) + .bottom-nav,
+  .add-desktop {
+    display: none;
+  }
+  .add-page .help-link span {
+    display: none;
+  }
+  .add-form > .tx-form > .ef-foot .alert {
+    max-height: 20dvh;
+    overflow: auto;
+    overflow-wrap: anywhere;
+  }
+  .add-page .page-head {
+    gap: 0.5rem;
+  }
+  .add-page h1 {
+    order: -1;
+  }
+  .add-mobile {
+    display: block;
+  }
+  details.add-mobile {
+    width: 100%;
+    font-size: var(--text-sm);
+  }
+  .add-mobile .head-actions {
+    margin-top: 0.5rem;
+  }
+  .add-form > .tx-form > .ef-foot {
+    position: fixed;
+    inset: auto 0 var(--keyboard-inset, 0px);
+    z-index: 20;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    padding: 0.65rem 1rem calc(0.65rem + env(safe-area-inset-bottom));
+    justify-content: center;
+  }
+  .add-form > .tx-form > .ef-foot .spacer {
+    display: none;
+  }
+  .add-form > .tx-form > .ef-foot .btn {
+    min-height: 44px;
+    flex: 1 1 auto;
+    max-width: 20rem;
+  }
+  .add-form .duplicate-jump {
+    display: block;
+    flex-basis: 100%;
+    color: var(--text);
+  }
+  .add-page:has(.duplicate-jump, .ef-foot .alert) {
+    padding-bottom: 5rem;
+  }
+  .add-form > .tx-form .ef-rows :is(input, select, textarea) {
+    font-size: max(16px, 1rem);
+  }
+  .add-form > .tx-form :is(input, select, textarea) {
+    scroll-margin-bottom: 9rem;
+  }
+}
+
+@media (min-width: 901px) {
+  .occupancy-grid.table-card {
+    overflow: visible;
+  }
+  .occ-table thead th {
+    position: sticky;
+    top: 0;
+    background: var(--surface);
+    z-index: 2;
+    box-shadow: 0 1px var(--border);
+  }
+  .occ-table input {
+    scroll-margin-top: 3rem;
+  }
+}
+.duplicate-rows {
+  max-width: 42rem;
+}
+.duplicate-rows .link {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.duplicate-rows li:hover,
+.duplicate-rows li:focus-within {
+  background: var(--grid);
+}
+@media (max-width: 640px) {
+  .todo-list .duplicate-rows li {
+    grid-template-columns: 1fr auto;
+  }
+  .duplicate-rows .link {
+    grid-column: 1/-1;
+  }
+}
+.transaction-head {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--surface);
+}
+.transaction-head .tx-head {
+  position: static;
+}
+.filter-summary {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.4rem 0;
+  font-size: var(--text-sm);
+}
+.filter-summary span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filter-summary button {
+  flex: none;
+}
+@media (max-width: 640px) {
+  .transaction-head {
+    display: none;
+  }
+}

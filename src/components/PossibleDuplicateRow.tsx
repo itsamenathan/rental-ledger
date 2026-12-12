@@ -41,6 +41,8 @@ export default function PossibleDuplicateRow({
     g.first_date === g.last_date
       ? fmtDate(g.first_date)
       : `${sameYear ? fmtDate(g.first_date).replace(/, \d{4}$/, "") : fmtDate(g.first_date)} – ${fmtDate(g.last_date)}`;
+  const dates = g.entries.map((t) => t.date);
+  const distinctDates = new Set(dates).size === dates.length;
   const body = { method: "POST", json: { ids: g.ids } } as const;
   return (
     <TodoRow
@@ -49,7 +51,7 @@ export default function PossibleDuplicateRow({
       property={property}
       note="Same amount within 3 days. Delete the repeat, or say they're separate."
       below={
-        <ul className="todo-sub">
+        <ul className="todo-sub duplicate-rows">
           {g.entries.map((t) => (
             <li key={t.id}>
               <button className="link" onClick={() => onOpen(t.id)}>
@@ -60,6 +62,7 @@ export default function PossibleDuplicateRow({
               {canWrite ? (
                 <button
                   className="btn small danger-outline"
+                  aria-label={`Delete ${fmtDate(t.date)}, ${txParts(t).main}`}
                   onClick={() =>
                     void act(
                       () => api(`transactions/${t.id}`, { method: "DELETE" }),
@@ -69,6 +72,7 @@ export default function PossibleDuplicateRow({
                   }
                 >
                   Delete
+                  {distinctDates ? " " + fmtDate(t.date).replace(/, \d{4}$/, "") : ""}
                 </button>
               ) : (
                 <span />

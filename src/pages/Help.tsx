@@ -67,6 +67,11 @@ const HELP_SECTIONS: Section[] = [
           <strong>direct</strong> (only for the rental) or <strong>indirect</strong> (shared with personal use); the
           category's default fills it in and you can change it per transaction.
         </p>
+        <p>
+          On a phone, Add transaction keeps Save at the bottom. Open <strong>Other ways to add</strong> to import a CSV
+          or record this month's payments. On a computer, choose <strong>Edit filters</strong> above a filtered list to
+          return to the search controls.
+        </p>
         <ul>
           <li>
             <strong>Needs review</strong>: tick it when you're not sure about a category or amount. It shows on To do

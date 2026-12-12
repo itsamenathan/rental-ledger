@@ -642,6 +642,19 @@ export default function TxForm({
       {lookalikes && onOpenEntry && <DuplicateNotice found={lookalikes} onOpen={onOpenEntry} />}
       {extra}
       <div className="form-actions ef-foot">
+        {lookalikes && onOpenEntry && (
+          <button
+            type="button"
+            className="link duplicate-jump"
+            onClick={(e) => {
+              const notice = e.currentTarget.form?.querySelector(".dup-notice");
+              notice?.scrollIntoView({ block: "center" });
+              notice?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+            }}
+          >
+            Possible duplicate · Check before saving
+          </button>
+        )}
         {error && <div className="alert error">{error}</div>}
         {onDelete && (
           <button type="button" className="btn danger-outline" onClick={onDelete}>

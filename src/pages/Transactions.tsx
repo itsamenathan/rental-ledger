@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { apiUrl } from "../portfolio.ts";
 import { Link, useSearchParams } from "react-router";
 import { qs, type Transaction, type TxCounts, type TxList } from "../api.ts";
@@ -56,6 +56,7 @@ export default function Transactions() {
   const { path: scoped, key: propertyKey } = useProperty();
   const { overview, canWrite } = useSession();
   const [params, setParams] = useSearchParams();
+  const searchInput = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState(params.get("q") ?? "");
   const [amount, setAmount] = useState(params.get("amount") ?? "");
   const [editing, setEditing] = useState<number | null>(null);
@@ -96,20 +97,17 @@ export default function Transactions() {
   }
   const set = (key: string, value: string) => update({ [key]: value });
 
-  // debounce the text boxes into the URL
+  // Apply delayed input to the latest URL so a chip picked while typing survives.
+  const commitText = useEffectEvent((key: "q" | "amount", value: string) => {
+    if ((params.get(key) ?? "") !== value) set(key, value);
+  });
   useEffect(() => {
-    const t = setTimeout(() => {
-      if ((params.get("q") ?? "") !== search) set("q", search);
-    }, 300);
+    const t = setTimeout(() => commitText("q", search), 300);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
   useEffect(() => {
-    const t = setTimeout(() => {
-      if ((params.get("amount") ?? "") !== amount) set("amount", amount.trim());
-    }, 400);
+    const t = setTimeout(() => commitText("amount", amount.trim()), 400);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [amount]);
 
   // Each chip lights up from its own filter, so a link that combines them (expenses that need a receipt) shows both;
@@ -131,6 +129,22 @@ export default function Transactions() {
 
   const yearSel = allYears ? "all" : filters.year || (filters.month ?? "").slice(0, 4);
   const narrowed = FILTER_KEYS.some((k) => k !== "year" && params.get(k));
+  const filterSummary = [
+    filters.month ? monthTitle(filters.month) : allYears ? "All years" : yearSel,
+    ...CHIPS.filter((c) => c.key !== "all" && chipOn[c.key]).map((c) => c.label),
+    filters.needs_review === "false" && "Not flagged",
+    filters.q && `“${filters.q}”`,
+    filters.category && (overview.categories.find((c) => String(c.id) === filters.category)?.name ?? filters.category),
+    filters.allocation && (filters.allocation === "none" ? "Tax treatment not set" : filters.allocation),
+    filters.has_attachment && (filters.has_attachment === "true" ? "Has a receipt" : "No receipt"),
+    filters.amount && `Amount ${filters.amount}`,
+    filters.min_amount && `At least ${money(Number(filters.min_amount))}`,
+    filters.max_amount && `At most ${money(Number(filters.max_amount))}`,
+    filters.vendor,
+    filters.import_audit_id && "Imported transactions",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const years = [...new Set([THIS_YEAR, ...overview.years])].sort((a, b) => b - a);
   const clear = () => {
     setSearch("");
@@ -233,6 +247,7 @@ export default function Transactions() {
           <input
             type="search"
             className="tx-search"
+            ref={searchInput}
             placeholder="Search name, category, subcategory, note, ref or amount"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -364,7 +379,25 @@ export default function Transactions() {
           ) : (
             <>
               {groups.length > 0 && (
-                <TxHeader ctx={ctx} sort={headerSort} sel={sel} ids={data?.items.map((t) => t.id) ?? []} />
+                <div className="transaction-head">
+                  {narrowed && (
+                    <div className="filter-summary">
+                      <span title={filterSummary}>{filterSummary}</span>
+                      <button
+                        className="link"
+                        onClick={() => {
+                          setMoreOpen(true);
+                          const search = searchInput.current;
+                          search?.focus({ preventScroll: true });
+                          search?.closest(".tx-card")?.scrollIntoView();
+                        }}
+                      >
+                        Edit filters
+                      </button>
+                    </div>
+                  )}
+                  <TxHeader ctx={ctx} sort={headerSort} sel={sel} ids={data?.items.map((t) => t.id) ?? []} />
+                </div>
               )}
               {groups.map((g, i) => (
                 <div key={`${g.ym}-${i}`} className="tx-group">
