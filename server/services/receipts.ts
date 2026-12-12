@@ -101,7 +101,7 @@ export function listReceiptExclusions(db: DB): ReceiptExclusion[] {
 }
 
 export const receiptExclusionInput = z.object({
-  name: z.string().trim().min(1, "Name is required").max(100).describe("Vendor name, e.g. Stripe"),
+  name: z.string().trim().min(1, "Name is required").max(100).describe("Payee name, e.g. Stripe"),
   note: z.string().trim().max(500).default(""),
 });
 

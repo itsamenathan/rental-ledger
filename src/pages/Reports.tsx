@@ -142,7 +142,7 @@ export default function Reports() {
               <>
                 <h3>By payer</h3>
                 <p className="muted small">
-                  Compare with each platform's Form 1099-K. Deposits are usually net of payout fees.
+                  Compare with each channel's Form 1099-K. Deposits are usually net of payout fees.
                 </p>
                 <table className="data-table">
                   <tbody>

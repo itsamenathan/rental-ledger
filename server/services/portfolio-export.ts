@@ -29,13 +29,13 @@ const safe = (s: string) =>
 
 const README = (name: string, when: string) => `${name}: exported from Rental Ledger on ${when}.
 
-Transactions.csv       every entry (signed amounts: income positive, expenses negative)
+Transactions.csv       every transaction (signed amounts: income positive, expenses negative)
 Properties.csv         the properties, with their address and type
 Categories.csv         categories and their subcategories, with receipt rules
 Occupancy.csv          nights booked, owner nights and check-ins per property and month
 Owner stays.csv        personal-use stays by date (checkout day not counted)
 Tax years.csv          per-year inputs such as Form 1098 mortgage interest and escrow amounts
-Receipts/              every receipt, named by property, date, vendor and amount (#entry id)
+Receipts/              every receipt, named by property, date, payee and amount (#transaction id)
 Manager paperwork/     saved owner statements and invoices, by property and month
 `;
 

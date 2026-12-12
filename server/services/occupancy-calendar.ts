@@ -343,7 +343,7 @@ export function rankBlock(c: {
   if (notBlocking.length)
     return {
       signal: "weak",
-      reason: `Blocked only on ${listFormat(c.blocked_on)}; ${listFormat(notBlocking)} shows it open, so it may be a guest from another platform or a hold`,
+      reason: `Blocked only on ${listFormat(c.blocked_on)}; ${listFormat(notBlocking)} shows it open, so it may be a guest from another channel or a block`,
     };
   return {
     signal: "unclear",

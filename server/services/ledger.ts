@@ -55,7 +55,9 @@ export const txFields = {
     .int()
     .nullable()
     .optional()
-    .describe("The recurring bill this is a payment of (get_recurring); left out, it joins the one it matches, if any"),
+    .describe(
+      "The recurring transaction this is a payment of (get_recurring); left out, it joins the one it matches, if any",
+    ),
   client_id: z
     .string()
     .trim()
@@ -98,7 +100,7 @@ export const transactionPatch = z.object({
   needs_review: z.boolean().optional(),
   review_note: z.string().max(2000).optional(),
   recurring_id: txFields.recurring_id.describe(
-    "The recurring bill this is a payment of; null takes it out of its bill",
+    "The recurring transaction this is a payment of; null takes it out of it",
   ),
   refund: z
     .boolean()
@@ -197,7 +199,7 @@ export const transactionQuery = z.object({
   kind: z.enum(["income", "expense"]).optional(),
   allocation: z.enum(["direct", "indirect", "none"]).optional(),
   vendor: z.string().optional(),
-  q: z.string().optional().describe("Search description, vendor, subcategory, reference"),
+  q: z.string().optional().describe("Search description, payee, subcategory, reference"),
   needs_review: z.preprocess((v) => (v === "true" ? true : v === "false" ? false : v), z.boolean()).optional(),
   possible_depreciation: z
     .preprocess((v) => (v === "true" ? true : v === "false" ? false : v), z.boolean())
