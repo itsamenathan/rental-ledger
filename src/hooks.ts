@@ -289,15 +289,20 @@ export function useAct(onChanged: () => void): Act {
   };
 }
 
+export const CacheFailureCtx = createContext<() => void>(() => {});
+
 export function useSignOut(userId: number | undefined, onLogout: () => void) {
   const confirm = useConfirm();
   const toast = useToast();
+  const cleanupFailed = useContext(CacheFailureCtx);
   const busy = useRef(false);
   return async () => {
     if (userId == null || busy.current) return;
     busy.current = true;
     try {
-      if (await signOut(userId, confirm)) onLogout();
+      const result = await signOut(userId, confirm);
+      if (result === "cleanup-failed") cleanupFailed();
+      else if (result === "signed-out") onLogout();
     } catch {
       toast({ kind: "error", text: "Couldn’t sign out. Check your connection and try again." });
     } finally {

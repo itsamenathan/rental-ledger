@@ -15,8 +15,17 @@ export async function signOut(userId: number, confirm: (options: ConfirmOptions)
       confirm: "Sign out",
     }))
   )
-    return false;
+    return "cancelled";
   await api("auth/logout", { method: "POST" });
-  await globalThis.caches?.delete("api-v1").catch(() => false);
-  return true;
+  return (await clearApiCache()) ? "signed-out" : "cleanup-failed";
+}
+
+/** CacheStorage.delete resolves false when the cache was already absent. */
+export async function clearApiCache() {
+  try {
+    await globalThis.caches?.delete("api-v1");
+    return true;
+  } catch {
+    return false;
+  }
 }

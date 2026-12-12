@@ -11,7 +11,8 @@ import {
 } from "./portfolio.ts";
 import { setOutboxPortfolios } from "./outbox.ts";
 import { InvitePage, NoPortfolio, ViewingBanner } from "./pages/Portfolios.tsx";
-import { useApi, useProperty, useSession } from "./hooks.ts";
+import { clearApiCache } from "./sign-out.ts";
+import { CacheFailureCtx, useApi, useProperty, useSession } from "./hooks.ts";
 import { ConfirmProvider, Modal, SessionProvider, ToastProvider } from "./lib.tsx";
 import { OutboxProvider, SyncBanner } from "./components/Outbox.tsx";
 import Overview from "./pages/Overview.tsx";
@@ -48,6 +49,44 @@ const enter = (slug: string) =>
   location.replace(`/${slug}${location.pathname === "/" ? "" : location.pathname}${location.search}${location.hash}`);
 
 export default function App() {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <RetryCleanup onDone={() => setFailed(false)} />;
+  return (
+    <CacheFailureCtx.Provider value={() => setFailed(true)}>
+      <Start />
+    </CacheFailureCtx.Provider>
+  );
+}
+
+function RetryCleanup({ onDone }: { onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [retried, setRetried] = useState(false);
+  const retry = async () => {
+    setBusy(true);
+    if (await clearApiCache()) return onDone();
+    setBusy(false);
+    setRetried(true);
+  };
+  return (
+    <div className="login">
+      <div className="card login-card">
+        <h1>Signed out</h1>
+        <div className="alert warn" role="alert">
+          {retried
+            ? "Still couldn’t remove saved copies of your data."
+            : "This browser couldn’t remove saved copies of your data."}{" "}
+          Try again before sharing this device.
+        </div>
+        <p className="muted small">Unsynced changes will stay on this device.</p>
+        <button className="btn primary block" disabled={busy} onClick={() => void retry()}>
+          {busy ? "Trying…" : "Try again"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Start() {
   // Invite links work signed in or out, outside any portfolio.
   if (location.pathname.startsWith("/invite/"))
     return (
