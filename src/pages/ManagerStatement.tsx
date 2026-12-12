@@ -13,7 +13,7 @@ import TodoRow from "../components/TodoRow.tsx";
 import type { managerYear, previewManagerMonth } from "../../server/services/manager-statement.ts";
 import type { SavedDoc } from "../../server/services/saved-paperwork.ts";
 import type { applySavedMonth, SaveResult } from "../../server/services/manager-documents.ts";
-import { needsLook, NOTHING_SAVED } from "../../server/services/manager-check.ts";
+import { checkPlace, needsLook, NOTHING_SAVED, type Check } from "../../server/services/manager-check.ts";
 import { channelKind } from "../../server/services/provider-words.ts";
 import { keepPicks, nextTicks } from "../review-ticks.ts";
 
@@ -52,6 +52,20 @@ function doneText(done: Applied) {
     ].filter(Boolean),
   );
   return capitalize(text);
+}
+
+/** The checks that need no action, as a short list under the list they are about. */
+function Notes({ checks }: { checks: Check[] }) {
+  return checks.length ? (
+    <ul className="ms-checks">
+      {checks.map((c, i) => (
+        <li key={i}>
+          <span className={`badge ${c.level}`}>{c.level === "ok" ? "OK" : c.level === "info" ? "Note" : "Check"}</span>{" "}
+          {c.text}
+        </li>
+      ))}
+    </ul>
+  ) : null;
 }
 
 /** The property in the URL; manager paperwork is always per property. */
@@ -270,7 +284,6 @@ function MonthView({ month }: { month: string }) {
   const [incomeSel, setIncomeSel] = useState<Set<string>>(new Set());
   const [lineSel, setLineSel] = useState<Set<string>>(new Set());
   const [lineCat, setLineCat] = useState<Record<string, number>>({});
-  const [tagIncome, setTagIncome] = useState(true);
   const [attach, setAttach] = useState(true);
   const [busy, setBusy] = useState<AddKind | null>(null);
   const [done, setDone] = useState<Applied | null>(null);
@@ -360,7 +373,6 @@ function MonthView({ month }: { month: string }) {
         json: {
           property_id: property.id,
           subcategory: p.subcategory,
-          tag_income: tagIncome,
           attach: kind === "link" || attach,
           create_income: kind === "income" ? [...incomeSel] : [],
           create_lines: lineKeys,
@@ -424,7 +436,10 @@ function MonthView({ month }: { month: string }) {
   const toLook = (p?.checks ?? []).filter(needsLook);
   const explained = (p?.checks ?? []).filter((c) => c.explained);
   const recurring = p?.repeat_dismissals ?? [];
-  const otherChecks = (p?.checks ?? []).filter((c) => !needsLook(c) && !c.explained);
+  // Checks that need no action sit under the list they are about (manager-check.ts says which, or none).
+  const quiet = (p?.checks ?? []).filter((c) => !needsLook(c) && !c.explained);
+  const payoutChecks = quiet.filter((c) => checkPlace(c.kind) === "payouts");
+  const invoiceChecks = quiet.filter((c) => checkPlace(c.kind) === "invoice");
   const multiInvoice = (p?.invoices.length ?? 0) > 1;
 
   return (
@@ -596,78 +611,84 @@ function MonthView({ month }: { month: string }) {
           )}
 
           {income.length > 0 && (
-            <details className="card table-card ms-block" open={income.length > recorded.length}>
-              <summary>
-                <span className="ms-title">Owner payouts</span>
-                <span className="ms-sum">
-                  {recorded.length} of {plural(income.length, "deposit")} recorded ·{" "}
-                  {money(income.reduce((s, i) => s + i.payout, 0))}
-                </span>
-              </summary>
-              <table className="data-table">
-                <tbody>
-                  {income.map((r) => (
-                    <Fragment key={r.reservation_id}>
-                      <tr>
-                        <td className="ms-pick">
-                          {r.status === "missing" && canWrite && (
-                            <input
-                              type="checkbox"
-                              aria-label={`Add the deposit for the reservation starting ${r.check_in}`}
-                              checked={incomeSel.has(r.reservation_id)}
-                              onChange={(e) => setIncomeSel(toggle(incomeSel, r.reservation_id, e.target.checked))}
-                            />
-                          )}
-                        </td>
-                        <td>
-                          {fmtDate(r.check_in)} – {fmtDate(r.check_out)}
-                          <div className="muted small">
-                            {plural(r.nights, "night")} · {channelName(r.channel)} · #{r.reservation_id}
-                          </div>
-                        </td>
-                        <td className="num">{money(r.payout)}</td>
-                        <td className="ms-status">
-                          {r.status === "matched" &&
-                            r.transactions?.map((t, i) =>
+            <section className="card table-card">
+              <details className="ms-block" open={income.length > recorded.length}>
+                <summary>
+                  <span className="ms-title">Owner payouts</span>
+                  <span className="ms-sum">
+                    {recorded.length} of {plural(income.length, "deposit")} recorded ·{" "}
+                    {money(income.reduce((s, i) => s + i.payout, 0))}
+                  </span>
+                </summary>
+                <table className="data-table">
+                  <tbody>
+                    {income.map((r) => (
+                      <Fragment key={r.reservation_id}>
+                        <tr>
+                          <td className="ms-pick">
+                            {r.status === "missing" && canWrite && (
+                              <input
+                                type="checkbox"
+                                aria-label={`Add the deposit for the reservation starting ${r.check_in}`}
+                                checked={incomeSel.has(r.reservation_id)}
+                                onChange={(e) => setIncomeSel(toggle(incomeSel, r.reservation_id, e.target.checked))}
+                              />
+                            )}
+                          </td>
+                          <td>
+                            {fmtDate(r.check_in)} – {fmtDate(r.check_out)}
+                            <div className="muted small">
+                              {plural(r.nights, "night")} · {channelName(r.channel)} · #{r.reservation_id}
+                            </div>
+                          </td>
+                          <td className="num">{money(r.payout)}</td>
+                          <td className="ms-status">
+                            {r.status === "matched" &&
+                              r.transactions?.map((t, i) =>
+                                txLink(
+                                  t.id,
+                                  "ok",
+                                  r.transactions!.length > 1
+                                    ? `${i === 0 ? "Deposit" : "Balance"} ${fmtDate(t.date)}`
+                                    : `Recorded ${fmtDate(t.date)}`,
+                                  t.id,
+                                ),
+                              )}
+                            {r.status === "differs" &&
                               txLink(
-                                t.id,
-                                "ok",
-                                r.transactions!.length > 1
-                                  ? `${i === 0 ? "Deposit" : "Balance"} ${fmtDate(t.date)}`
-                                  : `Recorded ${fmtDate(t.date)}`,
-                                t.id,
-                              ),
+                                r.transactions?.[0]?.id,
+                                "warn",
+                                `${money(r.transactions?.[0]?.amount)} deposited ${fmtDate(r.transaction_date ?? "")} (${r.difference! > 0 ? "+" : ""}${money(r.difference)})`,
+                              )}
+                            {r.status === "missing" && (
+                              <span className={`badge ${incomeSel.has(r.reservation_id) ? "warn" : "err"}`}>
+                                {incomeSel.has(r.reservation_id) ? "Will add" : "Not found"}
+                              </span>
                             )}
-                          {r.status === "differs" &&
-                            txLink(
-                              r.transactions?.[0]?.id,
-                              "warn",
-                              `${money(r.transactions?.[0]?.amount)} deposited ${fmtDate(r.transaction_date ?? "")} (${r.difference! > 0 ? "+" : ""}${money(r.difference)})`,
+                            {r.status === "batched" && (
+                              <span
+                                className="badge muted"
+                                title="Paid through Stripe, combined with other reservations"
+                              >
+                                Paid via Stripe
+                              </span>
                             )}
-                          {r.status === "missing" && (
-                            <span className={`badge ${incomeSel.has(r.reservation_id) ? "warn" : "err"}`}>
-                              {incomeSel.has(r.reservation_id) ? "Will add" : "Not found"}
-                            </span>
-                          )}
-                          {r.status === "batched" && (
-                            <span className="badge muted" title="Paid through Stripe, combined with other reservations">
-                              Paid via Stripe
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                      {r.possible_duplicates && (
-                        <tr className="ms-dup">
-                          <td />
-                          <td colSpan={3}>
-                            <DuplicateNotice found={r.possible_duplicates} onOpen={setOpenTx} action="add it" />
                           </td>
                         </tr>
-                      )}
-                    </Fragment>
-                  ))}
-                </tbody>
-              </table>
+                        {r.possible_duplicates && (
+                          <tr className="ms-dup">
+                            <td />
+                            <td colSpan={3}>
+                              <DuplicateNotice found={r.possible_duplicates} onOpen={setOpenTx} action="add it" />
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    ))}
+                  </tbody>
+                </table>
+              </details>
+              <Notes checks={payoutChecks} />
               {income.some((i) => i.status === "missing") && (
                 <p className="muted small ms-foot">
                   New deposits are dated two days after check-in and flagged for review, because the statement doesn't
@@ -691,90 +712,113 @@ function MonthView({ month }: { month: string }) {
                   </button>
                 </div>
               )}
-            </details>
+            </section>
           )}
 
           {lines.length > 0 && (
-            <details className="card table-card ms-block" open={lines.length > linesDone.length}>
-              <summary>
-                <span className="ms-title">
-                  {multiInvoice ? "Invoices" : `Invoice${p.invoices[0]?.number ? ` #${p.invoices[0].number}` : ""}`}
-                </span>
-                <span className="ms-sum">
-                  {linesDone.length} of {lines.length} recorded · {money(lines.reduce((s, l) => s + l.amount, 0))}
-                  {!multiInvoice && p.invoices[0]?.paid ? ` · paid ${fmtDate(p.invoices[0].paid)}` : ""}
-                </span>
-              </summary>
-              <table className="data-table">
-                <tbody>
-                  {lines.map((l) => (
-                    <Fragment key={l.key}>
-                      <tr className={l.status === "exists" ? "excluded" : ""}>
-                        <td className="ms-pick">
-                          {l.status !== "exists" && canWrite && (
-                            <input
-                              type="checkbox"
-                              aria-label={`Add ${l.item}`}
-                              checked={lineSel.has(l.key)}
-                              onChange={(e) => setLineSel(toggle(lineSel, l.key, e.target.checked))}
-                            />
-                          )}
-                        </td>
-                        <td>
-                          {l.item}
-                          {multiInvoice && <span className="muted small"> · #{l.invoice}</span>}
-                          {l.description && <div className="muted small">{l.description}</div>}
-                        </td>
-                        <td className="num">{money(l.amount)}</td>
-                        <td className="ms-status">
-                          {l.status === "exists" ? (
-                            txLink(l.transaction_id, "ok", `Recorded · ${l.ledger_category ?? l.category}`)
-                          ) : (
-                            <select
-                              value={lineCat[l.key] ?? l.category_id ?? ""}
-                              onChange={(e) => setLineCat({ ...lineCat, [l.key]: Number(e.target.value) })}
-                              aria-label={`Category for ${l.item}`}
-                            >
-                              <option value="">Choose a category…</option>
-                              {p.categories.map((c) => (
-                                <option key={c.id} value={c.id}>
-                                  {c.name}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </td>
-                      </tr>
-                      {l.possible_duplicates && (
-                        <tr className="ms-dup">
-                          <td />
-                          <td colSpan={3}>
-                            <DuplicateNotice found={l.possible_duplicates} onOpen={setOpenTx} action="add it" />
+            <section className="card table-card">
+              <details className="ms-block" open={lines.length > linesDone.length}>
+                <summary>
+                  <span className="ms-title">
+                    {multiInvoice ? "Invoices" : `Invoice${p.invoices[0]?.number ? ` #${p.invoices[0].number}` : ""}`}
+                  </span>
+                  <span className="ms-sum">
+                    {linesDone.length} of {lines.length} recorded · {money(lines.reduce((s, l) => s + l.amount, 0))}
+                    {!multiInvoice && p.invoices[0]?.paid ? ` · paid ${fmtDate(p.invoices[0].paid)}` : ""}
+                  </span>
+                </summary>
+                <table className="data-table">
+                  <tbody>
+                    {lines.map((l) => (
+                      <Fragment key={l.key}>
+                        <tr className={l.status === "exists" ? "excluded" : ""}>
+                          <td className="ms-pick">
+                            {l.status !== "exists" && canWrite && (
+                              <input
+                                type="checkbox"
+                                aria-label={`Add ${l.item}`}
+                                checked={lineSel.has(l.key)}
+                                onChange={(e) => setLineSel(toggle(lineSel, l.key, e.target.checked))}
+                              />
+                            )}
+                          </td>
+                          <td>
+                            {l.item}
+                            {multiInvoice && <span className="muted small"> · #{l.invoice}</span>}
+                            {l.description && <div className="muted small">{l.description}</div>}
+                          </td>
+                          <td className="num">{money(l.amount)}</td>
+                          <td className="ms-status">
+                            {l.status === "exists" ? (
+                              txLink(l.transaction_id, "ok", `Recorded · ${l.ledger_category ?? l.category}`)
+                            ) : (
+                              <select
+                                value={lineCat[l.key] ?? l.category_id ?? ""}
+                                onChange={(e) => setLineCat({ ...lineCat, [l.key]: Number(e.target.value) })}
+                                aria-label={`Category for ${l.item}`}
+                              >
+                                <option value="">Choose a category…</option>
+                                {p.categories.map((c) => (
+                                  <option key={c.id} value={c.id}>
+                                    {c.name}
+                                  </option>
+                                ))}
+                              </select>
+                            )}
                           </td>
                         </tr>
-                      )}
-                    </Fragment>
-                  ))}
-                </tbody>
-              </table>
+                        {l.possible_duplicates && (
+                          <tr className="ms-dup">
+                            <td />
+                            <td colSpan={3}>
+                              <DuplicateNotice found={l.possible_duplicates} onOpen={setOpenTx} action="add it" />
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    ))}
+                  </tbody>
+                </table>
+              </details>
+              <Notes checks={invoiceChecks} />
               {lineSel.size > 0 && (
                 <p className="muted small ms-foot">
-                  New lines are dated {fmtDate(lines[0]?.date ?? "")}, the end of the month
-                  {p.subcategory ? `, under ${p.subcategory}` : ""}.
+                  New lines are dated {fmtDate(lines[0]?.date ?? "")}, the end of the month.
                 </p>
               )}
-              {canWrite && lines.some((l) => l.status !== "exists") && (
+              {canWrite && (
                 <div className="ms-add">
-                  <button
-                    className="btn small primary"
-                    disabled={busy !== null || lineSel.size === 0}
-                    onClick={() => void apply("lines")}
-                  >
-                    {busy === "lines" ? "Adding…" : `Add ${plural(lineSel.size, "transaction")}`}
-                  </button>
+                  <div className="ms-settings">
+                    <label>
+                      Filed under
+                      <input
+                        value={subcategory}
+                        placeholder="The manager's name"
+                        onChange={(e) => setSubcategory(e.target.value)}
+                      />
+                    </label>
+                    {subcategory !== p.subcategory && (
+                      <button className="btn small" onClick={() => setApplied(subcategory)}>
+                        Check again
+                      </button>
+                    )}
+                    <label className="check">
+                      <input type="checkbox" checked={attach} onChange={(e) => setAttach(e.target.checked)} /> Attach
+                      the invoice and statement to their transactions
+                    </label>
+                  </div>
+                  {lines.some((l) => l.status !== "exists") && (
+                    <button
+                      className="btn small primary"
+                      disabled={busy !== null || lineSel.size === 0}
+                      onClick={() => void apply("lines")}
+                    >
+                      {busy === "lines" ? "Adding…" : `Add ${plural(lineSel.size, "transaction")}`}
+                    </button>
+                  )}
                 </div>
               )}
-            </details>
+            </section>
           )}
 
           {canWrite && toLink > 0 && (
@@ -790,48 +834,6 @@ function MonthView({ month }: { month: string }) {
               </button>
             </section>
           )}
-
-          <details className="card ms-block ms-more">
-            <summary>
-              <span className="ms-title">Checks and options</span>
-              <span className="ms-sum">{plural(otherChecks.length, "check")} passed or noted</span>
-            </summary>
-            <ul className="ms-checks">
-              {otherChecks.map((c, i) => (
-                <li key={i}>
-                  <span className={`badge ${c.level}`}>
-                    {c.level === "ok" ? "OK" : c.level === "info" ? "Note" : "Check"}
-                  </span>{" "}
-                  {c.text}
-                </li>
-              ))}
-            </ul>
-            {canWrite && (
-              <>
-                <div className="ms-options">
-                  <label>
-                    Manager (subcategory)
-                    <input value={subcategory} onChange={(e) => setSubcategory(e.target.value)} />
-                  </label>
-                  <button
-                    className="btn"
-                    disabled={subcategory === p.subcategory}
-                    onClick={() => setApplied(subcategory)}
-                  >
-                    Check again
-                  </button>
-                </div>
-                <label className="check">
-                  <input type="checkbox" checked={attach} onChange={(e) => setAttach(e.target.checked)} /> Attach the
-                  invoice to each of its transactions and the statement to the management-fee transaction
-                </label>
-                <label className="check">
-                  <input type="checkbox" checked={tagIncome} onChange={(e) => setTagIncome(e.target.checked)} /> Note
-                  the reservation number on recorded deposits (only where the description is empty)
-                </label>
-              </>
-            )}
-          </details>
         </>
       )}
       {openTx && <TxEditModal id={openTx} onClose={() => setOpenTx(null)} onChanged={reload} />}

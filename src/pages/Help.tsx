@@ -255,18 +255,23 @@ const HELP_SECTIONS: Section[] = [
             Airbnb deposit can be added.
           </li>
           <li>
-            <strong>Invoice lines</strong> that aren't recorded yet can be added with the subcategory your earlier
-            transactions used. Tick what to add in the Owner payouts and Invoice lists; each list has its own "Add"
-            button at the bottom, and it adds only that list's ticks. If a line or deposit you're about to add looks
-            like a transaction you already have (same amount within 3 days, and not already matched to something on the
-            statement or invoice), a yellow <strong>Possible duplicate</strong> note under it names that transaction so
-            you can check first.
+            <strong>Invoice lines</strong> that aren't recorded yet can be added under the manager's name your earlier
+            transactions used (change it under the invoice, "Filed under", then "Check again"). Tick what to add in the
+            Owner payouts and Invoice lists; each list has its own "Add" button at the bottom, and it adds only that
+            list's ticks. If a line or deposit you're about to add looks like a transaction you already have (same
+            amount within 3 days, and not already matched to something on the statement or invoice), a yellow{" "}
+            <strong>Possible duplicate</strong> note under it names that transaction so you can check first.
           </li>
           <li>
             <strong>Linking the paperwork</strong>: adding transactions also attaches the invoice to each of its
-            transactions and the statement to the management fee (switch that off under "Checks and options"). If
-            transactions were recorded some other way and don't have their paperwork yet, a "Link manager paperwork"
-            button at the bottom of the page attaches it.
+            transactions and the statement to the management fee (untick "Attach" under the invoice to skip that), and
+            puts the reservation number in the description of a recorded deposit that has none. If transactions were
+            recorded some other way and don't have their paperwork yet, a "Link manager paperwork" button at the bottom
+            of the page attaches it.
+          </li>
+          <li>
+            <strong>Checks</strong> that find nothing wrong sit under the list they are about: whether the invoice adds
+            up and matches your transactions, whether the fees match the statement, the sales tax in the payouts.
           </li>
           <li>
             <strong>Warnings</strong> point out differences (a deposit that doesn't match its owner payout, a charge

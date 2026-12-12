@@ -66,10 +66,14 @@ export function checkText(f: Finding): string {
         : `All ${f.total} invoice lines (${usd(f.invoiceCents)}) are recorded`;
     case "invoice_total":
       return `${f.invoice ? `Invoice ${f.invoice}` : "Invoice"} lines add up to its total (${usd(f.cents)})`;
-    case "manager_total":
-      return f.level === "ok"
-        ? `${f.subcategory} charges in ${f.month} ${f.pending ? "will total" : "total"} ${usd(f.invoiceCents)}, the invoice amount`
-        : `${f.subcategory} charges in ${f.month} ${f.pending ? "would total" : "total"} ${usd(f.cents)} but the invoice${f.invoices > 1 ? "s total" : " is"} ${usd(f.invoiceCents)}; transactions for this manager aren't on the invoice (or the reverse)`;
+    case "manager_total": {
+      const charges = f.pending ? "would total" : "total";
+      if (f.level !== "ok")
+        return `${f.subcategory} charges in ${f.month} ${charges} ${usd(f.cents)} but the invoice${f.invoices > 1 ? "s total" : " is"} ${usd(f.invoiceCents)}; transactions for this manager aren't on the invoice (or the reverse)`;
+      if (!f.linesAddUp)
+        return `${f.subcategory} charges in ${f.month} ${f.pending ? "will total" : "total"} ${usd(f.invoiceCents)}, the invoice amount`;
+      return `${f.invoices > 1 ? "Each invoice's lines add up to its total" : "Invoice lines add up to its total"}, and your ${f.subcategory} transactions ${f.pending ? "will match" : "match"} it (${usd(f.invoiceCents)})`;
+    }
     case "repeat":
     case "file":
       return f.text;

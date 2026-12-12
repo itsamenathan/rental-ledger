@@ -31,6 +31,12 @@
   anchor), counted by `missingPaperwork` (which also names the documents, `unlinked_documents`) with the same checksum test `attachStored` uses, from the same
   `paperworkTargets` that apply attaches. Never write the pairs twice. After an Add the review reloads, and
   `src/review-ticks.ts` keeps what you unticked and the categories you picked in the other list.
+- Checks that need no action show under the list they are about, never in a box of their own: `checkPlace`
+  (`manager-check.ts`) says "payouts", "invoice" or none for each kind (none = the page already says it: the headline's
+  counts, the payouts list's unexplained-deposits note, the invoice heading's "paid" date). The invoice adding up and
+  the manager's transactions matching it is one check (`manager_total` with `linesAddUp`; `invoice_total` is then not
+  emitted). "Filed under" (the manager's name) and "Attach" sit in the invoice card's foot; noting the reservation on
+  deposits is always on (`tag_income` still defaults to true for API callers).
 - Manager warnings can be "marked as explained" (`manager_acknowledgements`, keyed by a hash of the check's `id`).
   The id carries the amounts where a changed amount should ask again (a payout that differs: the reservation, payout,
   difference and deposit date), never the wording, so rewording a check in manager-wording.ts keeps its marks. A new

@@ -40,3 +40,29 @@ export const needsLook = (c: Check) => c.level === "warn" && !c.code;
 
 /** The error `details.code` when a month has no saved statement or invoice to review. */
 export const NOTHING_SAVED = "nothing_saved";
+
+/**
+ * Where a check that needs no action is shown on the month page: under the Owner payouts list, under the invoice, or
+ * nowhere because the page already says it (the headline's counts, each list's own notes, the invoice's heading).
+ */
+export function checkPlace(kind: CheckKind): "payouts" | "invoice" | null {
+  switch (kind) {
+    case "payout_differs":
+    case "batched":
+    case "lodging_tax":
+      return "payouts";
+    case "invoice_total":
+    case "manager_total":
+    case "fee":
+    case "repeat":
+      return "invoice";
+    case "payouts":
+    case "lines":
+    case "unlisted":
+    case "invoice_paid":
+    case "file":
+    case "no_statement":
+    case "no_invoice":
+      return null;
+  }
+}
