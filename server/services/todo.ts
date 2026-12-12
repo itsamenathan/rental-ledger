@@ -1,6 +1,6 @@
 /** Everything that needs the user's attention, in one place (the To do page, nav badge and agents). */
 import type { DB } from "../db.ts";
-import { listTransactions } from "./ledger.ts";
+import { countTransactions, listTransactions } from "./ledger.ts";
 import { possibleDuplicateGroups, withEntries } from "./duplicate-scan.ts";
 import { recurring } from "./recurring.ts";
 import { managerAttention } from "./manager-statement.ts";
@@ -26,8 +26,7 @@ type TodoOptions = { propertyId?: number; today?: string };
  * recurring bills are worked out once and the duplicate scan reuses them.
  */
 function assemble(db: DB, opts: TodoOptions) {
-  const count = (q: Record<string, unknown>) =>
-    listTransactions(db, { ...q, property_id: opts.propertyId, limit: 1 }).total;
+  const count = (q: Record<string, unknown>) => countTransactions(db, { ...q, property_id: opts.propertyId });
   const rec = check("recurring", () => recurring(db, opts));
   const { flagged, unallocated, unallocatedNotFlagged } = check("entries", () => ({
     flagged: count({ needs_review: "true" }),

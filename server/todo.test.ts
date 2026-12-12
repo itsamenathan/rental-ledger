@@ -85,6 +85,30 @@ describe("To do list", () => {
     expect(list.summary.total).toBeGreaterThanOrEqual(521);
   });
 
+  it("counts and exports the same filtered transactions without list enrichment", async () => {
+    const { db, add } = setup();
+    const first = add("2026-03-01", -125, { needs_review: true });
+    add("2026-03-01", -130, { needs_review: true });
+    add("2026-03-01", -135);
+    const q = { property_id: first.property_id, needs_review: true, needs_receipt: true, sort: "date_asc" };
+    const list = ledger.listTransactions(db, q);
+    expect(list.total).toBe(2);
+    exporter.reset();
+    withSpan("test", {}, () => {
+      expect(ledger.countTransactions(db, q)).toBe(list.total);
+      expect(ledger.listAllTransactions(db, { ...q, limit: 1, offset: 1 }).map((r) => r.id)).toEqual(
+        list.items.map((r) => r.id),
+      );
+    });
+    await flushTelemetry();
+    const queries = exporter
+      .getFinishedSpans()
+      .map((s) => s.attributes["db.query.text"])
+      .filter((s): s is string => typeof s === "string" && /from "transactions"/i.test(s));
+    expect(queries).toHaveLength(2);
+    expect(queries.join(" ")).not.toMatch(/sum\s*\(/i);
+  });
+
   it("works out the recurring bills once", async () => {
     const { db, add } = setup();
     add("2026-03-01", -12.5, { needs_review: true });
