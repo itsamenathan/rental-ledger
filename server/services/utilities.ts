@@ -49,12 +49,18 @@ const id = z.number().int().positive();
 export const meterInput = z.object({
   id: id.optional(),
   name: z.string().trim().min(1).max(100).optional(),
+  covers: z.array(id).optional().describe("Meter ids included in a single combined bill. Leave the unit blank."),
   unit: z.string().trim().max(40).optional(),
   archived: z.boolean().optional(),
   remove: z.boolean().optional(),
 });
 
-export function saveMeter(db: DB, actor: Actor, propertyId: number, raw: unknown) {
+export function saveMeter(
+  db: DB,
+  actor: Actor,
+  propertyId: number,
+  raw: unknown,
+): { meter: ReturnType<typeof publicMeter> | null; audit_id: number } {
   requireWrite(actor);
   const input = meterInput.parse(raw);
   return tx(db, () => {
@@ -67,9 +73,26 @@ export function saveMeter(db: DB, actor: Actor, propertyId: number, raw: unknown
       throw badRequest("A meter already has that name");
     const values = {
       name,
+      covers: input.covers ?? before?.covers ?? [],
       unit: input.unit ?? before?.unit ?? "",
       archived: input.archived ?? before?.archived ?? false,
     };
+    const coveredBy = all.find(
+      (x) =>
+        before && x.covers.includes(before.id) && (input.remove || !values.unit || (!x.archived && values.archived)),
+    );
+    if (coveredBy) throw badRequest("Remove this meter from " + coveredBy.name + " first.");
+    if (!input.remove && values.covers.length) {
+      if (values.unit || new Set(values.covers).size !== values.covers.length || values.covers.length < 2)
+        throw badRequest("Choose at least two different meters for a combined bill and leave its unit blank.");
+      for (const member of values.covers) {
+        const meter = all.find((x) => x.id === member && x.id !== before?.id && x.unit);
+        if (!meter || (!values.archived && meter.archived))
+          throw badRequest("Choose active meters from this property.");
+        const other = all.find((x) => x.id !== before?.id && !x.archived && x.covers.includes(member));
+        if (!values.archived && other) throw badRequest(meter.name + " is already on " + other.name + ".");
+      }
+    }
     if (
       before &&
       values.unit !== before.unit &&
@@ -107,6 +130,7 @@ export function saveMeter(db: DB, actor: Actor, propertyId: number, raw: unknown
             .values({ ...values, propertyId, position: (all.at(-1)?.position ?? -1) + 1 })
             .returning()
             .get();
+    if (meter?.covers.length && !meter.archived) checkBills(db, propertyId);
     return {
       meter: meter ? publicMeter(meter) : null,
       audit_id: audit(db, actor, "save", "meter", meter?.id ?? before!.id, { before: before ?? null, after: meter }),
@@ -124,6 +148,25 @@ export const readingInput = z.object({
 
 export const rowsInput = z.array(readingInput).min(1).max(5000);
 type Change = { before: Reading | null; after: Reading | null };
+
+// An older month can have separate bills. Never add a combined amount on top of them.
+export function billConflict(all: ReturnType<typeof meters>, billed: Set<number>) {
+  return all.some((b) => !b.archived && billed.has(b.id) && b.covers.some((id) => billed.has(id)));
+}
+function checkBills(db: DB, propertyId: number) {
+  const all = meters(db, propertyId);
+  if (!all.some((meter) => meter.covers.length && !meter.archived)) return;
+  const months = new Map<string, Set<number>>();
+  for (const row of propertyReadings(db, propertyId)) {
+    if (row.billCents === null && row.transactionId === null) continue;
+    const billed = months.get(row.month) ?? new Set<number>();
+    billed.add(row.meterId);
+    months.set(row.month, billed);
+  }
+  for (const [month, billed] of months)
+    if (billConflict(all, billed))
+      throw badRequest("Use either the combined bill or separate bills for " + month + ".");
+}
 
 export function saveReadings(db: DB, actor: Actor, propertyId: number, raw: unknown) {
   requireWrite(actor);
@@ -167,6 +210,7 @@ export function saveReadings(db: DB, actor: Actor, propertyId: number, raw: unkn
           : db.insert(r).values(values).returning().get();
       changes.push({ before, after });
     }
+    checkBills(db, propertyId);
     return { audit_id: audit(db, actor, "save", "reading", propertyId, { changes }) };
   });
 }
@@ -195,6 +239,16 @@ export function yearGrid(db: DB, propertyId: number, year: number) {
   const months = Array.from({ length: 12 }, (_, i) => {
     const suffix = "-" + String(i + 1).padStart(2, "0");
     const month = year + suffix;
+    const hiddenBills = new Set<number>();
+    for (const bill of active) {
+      if (!bill.covers.length) continue;
+      const separate = bill.covers.some((id) => {
+        const x = data.get(month + "/" + id);
+        return x?.billCents != null || x?.transactionId != null;
+      });
+      if (separate) hiddenBills.add(bill.id);
+      else for (const id of bill.covers) hiddenBills.add(id);
+    }
     const cells = active.map((meter) => {
       const row = data.get(month + "/" + meter.id);
       const previous = data.get(year - 1 + suffix + "/" + meter.id)?.usage ?? null;
@@ -205,6 +259,7 @@ export function yearGrid(db: DB, propertyId: number, year: number) {
       return {
         month,
         meter_id: meter.id,
+        show_bill: !hiddenBills.has(meter.id),
         usage,
         bill_cents,
         previous,
@@ -227,7 +282,7 @@ export function yearGrid(db: DB, propertyId: number, year: number) {
   };
 }
 
-function reverseReadings(changes: Change[]) {
+function reverseReadings(changes: Change[], propertyId: number) {
   return {
     describe: "Undo utility readings",
     run(db: DB, actor: Actor) {
@@ -266,6 +321,7 @@ function reverseReadings(changes: Change[]) {
           .values({ ...before, transactionId: payment?.id ?? null })
           .run();
       }
+      checkBills(db, propertyId);
     },
   };
 }
@@ -277,11 +333,16 @@ export const utilityAudits = {
       const before = changes.before as Meter | null;
       const meter = (before ?? changes.after) as Meter;
       ownPropertyId(db, meter.propertyId);
-      if (!changes.after) db.insert(m).values(meter).run();
-      else saveMeter(db, actor, meter.propertyId, before ?? { id: entityId, remove: true });
+      if (!changes.after) {
+        // Revalidate membership in case a meter joined another bill since removal.
+        db.insert(m)
+          .values({ ...meter, covers: [] })
+          .run();
+        if (meter.covers?.length) saveMeter(db, actor, meter.propertyId, meter);
+      } else saveMeter(db, actor, meter.propertyId, before ?? { id: entityId, remove: true });
     },
   }),
-  "reading:save": ({ changes }) => reverseReadings(changes.changes as Change[]),
+  "reading:save": ({ changes, entityId }) => reverseReadings(changes.changes as Change[], entityId!),
 } satisfies Audits;
 
 export const candidateInput = readingInput.pick({ month: true, meter_id: true, bill_cents: true });

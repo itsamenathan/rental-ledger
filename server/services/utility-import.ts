@@ -4,7 +4,7 @@ import { badRequest, requireWrite, type Actor } from "../context.ts";
 import { parseCsv } from "./csv.ts";
 import { detectDelimiter } from "./csv-import.ts";
 import { readDate, guessDateFormat, readMoney, readCents } from "./provider-values.ts";
-import { meters, propertyReadings, saveMeter, saveReadings, type readingInput } from "./utilities.ts";
+import { billConflict, meters, propertyReadings, saveMeter, saveReadings, type readingInput } from "./utilities.ts";
 
 export const fileInput = z.object({ text: z.string().min(1).max(3000000) });
 export const importInput = fileInput.extend({ mapping: z.array(z.string()).max(250) });
@@ -64,7 +64,8 @@ export function preview(db: DB, propertyId: number, input: Input) {
     return { id: meter.id, field } as const;
   });
   if (!fields.size) throw badRequest("Choose a usage or bill column.");
-  const existing = new Set(propertyReadings(db, propertyId).map((x) => x.month + "/" + x.meterId));
+  const history = propertyReadings(db, propertyId);
+  const existing = new Set(history.map((x) => x.month + "/" + x.meterId));
   const seen = new Set<string>();
   const records = parse(text).slice(1);
   const format = guessDateFormat(records.map((x) => x[date] ?? ""));
@@ -93,6 +94,10 @@ export function preview(db: DB, propertyId: number, input: Input) {
       values.set(target.id, row);
     }
     const items = [...values.values()].filter((x) => !existing.has(month + "/" + x.meter_id));
+    const billed = new Set(items.filter((x) => x.bill_cents != null).map((x) => x.meter_id));
+    for (const x of history)
+      if (x.month === month && (x.billCents !== null || x.transactionId !== null)) billed.add(x.meterId);
+    if (billConflict(all, billed)) return result("Error", "Choose either the combined bill or separate bills.");
     const skipped = values.size - items.length;
     return result(
       items.length ? "New" : skipped ? "Existing" : "Empty",

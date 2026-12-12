@@ -1,4 +1,3 @@
-import * as utilities from "./services/utilities.ts";
 /**
  * Undo from the change history, swept over every audited `entity:action` (`services/audit-registry.ts`). Each reversible
  * pair makes the write through its service, undoes it and reads the earlier state back; then does the same with the
@@ -11,6 +10,7 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "rental-test-"));
+const utilities = await import("./services/utilities.ts");
 
 const { openDb } = await import("./db.ts");
 const { seedDefaults } = await import("./seed.ts");

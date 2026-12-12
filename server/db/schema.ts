@@ -807,6 +807,7 @@ export const meters = sqliteTable(
       .references(() => properties.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     unit: text("unit").notNull().default(""),
+    covers: text("covers", { mode: "json" }).$type<number[]>().notNull().default([]),
     position: integer("position").notNull(),
     archived: integer("archived", { mode: "boolean" }).notNull().default(false),
   },

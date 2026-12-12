@@ -17,9 +17,10 @@ export const utilityOperations = [
     ...common,
     name: "save_meter",
     destructive: true,
-    description: "Add a utility meter or change its name, unit or archived status by id. Remove only unused meters.",
+    description:
+      "Add or update a meter. For a combined bill set covers to the meter ids and omit the unit. Remove only unused meters.",
     input: u.meterInput,
-    rest: { method: "POST", path: "/utilities/meters", doc: "{id?, name?, unit?, archived?, remove?}" },
+    rest: { method: "POST", path: "/utilities/meters", doc: "{id?, name?, unit?, covers?, archived?, remove?}" },
     run: ({ db, actor }, q) => u.saveMeter(db, actor, q.property_id, q),
   }),
   defineOp({

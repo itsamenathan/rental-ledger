@@ -508,6 +508,7 @@ export function generate(today: Date) {
 
   return {
     rows: rows.sort((a, b) => a.date.localeCompare(b.date)),
+    combinedBill: "City utilities",
     utilityMonths: months
       .slice(-25, -1)
       .map(([y, m]) => ymOf(y, m))
@@ -921,13 +922,18 @@ async function reset() {
     }
     for (const r of data.subcategoryRules) setSubcategoryReceiptRule(db, admin, r);
     const meters = utilities.meters(db, property.id);
+    const combined = utilities.saveMeter(db, admin, property.id, {
+      name: data.combinedBill,
+      covers: meters.slice(0, 2).map((m) => m.id),
+    }).meter!;
     utilities.saveReadings(
       db,
       admin,
       property.id,
       data.utilityMonths.flatMap((month, i) =>
-        meters.map((meter, j) => {
-          const transaction_id = payments.get(month + meter.name);
+        [...meters, combined].map((meter, j) => {
+          if (j === 3) return { meter_id: meter.id, month, bill_cents: 18450 + i * 61 };
+          const transaction_id = j === 2 ? payments.get(month + meter.name) : undefined;
           return {
             meter_id: meter.id,
             month,
@@ -937,7 +943,7 @@ async function reset() {
               40 + Math.round(25 * Math.cos((i * Math.PI) / 6)),
             ][j],
             transaction_id,
-            bill_cents: transaction_id ? undefined : [12000, 7200, 5500][j]! + i * 31,
+            bill_cents: j !== 2 || transaction_id ? undefined : 5500 + i * 31,
           };
         }),
       ),

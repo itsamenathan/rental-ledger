@@ -15,6 +15,9 @@ export function MeterEditor({ close, reload }: Props) {
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   const saved = useUtilityWrite(() => Promise.all([reload(), list.reload()]));
+  const [form, setForm] = useState<{ meter?: Meters[number]; combined: boolean } | null>(null);
+  const active = list.data?.filter((m) => !m.archived && m.unit) ?? [];
+  const groupFor = (id: number) => list.data?.find((b) => !b.archived && b.covers.includes(id));
   async function save(json: object) {
     setBusy(true);
 
@@ -29,33 +32,116 @@ export function MeterEditor({ close, reload }: Props) {
       setBusy(false);
     }
   }
-  function form(m?: Meters[number]) {
+  const current = form?.meter;
+  if (form)
     return (
-      <form
-        key={m ? JSON.stringify(m) : "new"}
-        className="utility-meter"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const el = e.currentTarget;
-          if ((await save({ id: m?.id, ...Object.fromEntries(new FormData(el)) })) && !m) el.reset();
-        }}
+      <Modal
+        title={(current ? "Edit " : "Add ") + (form.combined ? "combined bill" : "meter")}
+        onClose={() => setForm(null)}
       >
-        <label>
-          Name
-          <input required name="name" defaultValue={m?.name} maxLength={100} />
-        </label>
-        <label>
-          Unit
-          <input name="unit" defaultValue={m?.unit} maxLength={40} placeholder="Bill only" />
-        </label>
-        <div className="actions">
-          <button className={m ? "btn small" : "btn primary"} disabled={busy}>
-            {busy ? "Saving…" : m ? "Save" : "Add meter"}
-          </button>
-          {m && (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const data = new FormData(e.currentTarget);
+            const covers = data.getAll("covers").map(Number);
+            if (form.combined && covers.length < 2) {
+              toast({ kind: "error", text: "Choose at least two meters." });
+              return;
+            }
+            if (await save({ id: current?.id, name: data.get("name"), unit: data.get("unit") ?? "", covers }))
+              setForm(null);
+          }}
+        >
+          <label>
+            {form.combined ? "Bill name" : "Meter name"}
+            <input
+              required
+              name="name"
+              defaultValue={current?.name}
+              maxLength={100}
+              placeholder={form.combined ? "Electric + water" : "Propane"}
+            />
+          </label>
+          {form.combined ? (
+            <>
+              <p>
+                Choose the meters on this bill. You’ll enter usage separately and one total including taxes and fees.
+                Months with separate bills keep them.
+              </p>
+              {active.map((m) => {
+                const other = groupFor(m.id);
+                const unavailable = other && other.id !== current?.id;
+                return (
+                  <label key={m.id} className="check">
+                    <input
+                      name="covers"
+                      value={m.id}
+                      type="checkbox"
+                      defaultChecked={current?.covers.includes(m.id)}
+                      disabled={!!unavailable}
+                    />
+                    {m.name} ({m.unit}) {unavailable && "· " + other.name}
+                  </label>
+                );
+              })}
+            </>
+          ) : (
+            <label>
+              Unit
+              <input
+                name="unit"
+                defaultValue={current?.unit}
+                maxLength={40}
+                placeholder="Leave blank for a bill only"
+              />
+            </label>
+          )}
+          <div className="form-actions">
+            <span className="spacer" />
+            <button type="button" className="btn" onClick={() => setForm(null)}>
+              Cancel
+            </button>
+            <button className="btn primary" disabled={busy}>
+              {busy ? "Saving…" : "Save"}
+            </button>
+          </div>
+        </form>
+      </Modal>
+    );
+  return (
+    <Modal title="Meters & bills" onClose={close}>
+      <p>
+        Each meter has its own bill unless you combine it with others. “Use separate bills” keeps the old amounts in a
+        bill-only column.
+      </p>
+      {list.error && <div className="alert error">{list.error}</div>}
+      {list.loading && !list.data && <p className="muted">Loading meters…</p>}
+      {list.data?.map((m) => (
+        <div className="utility-meter" key={m.id}>
+          <div>
+            <strong>{m.name}</strong> {m.archived && <span className="badge muted">Archived</span>}
+            <div className="muted small">
+              {m.covers.length
+                ? list.data
+                    ?.filter((x) => m.covers.includes(x.id))
+                    .map((x) => x.name)
+                    .join(" + ")
+                : m.unit
+                  ? m.unit + " · " + (groupFor(m.id)?.name ?? "Separate bill")
+                  : "Bill only"}
+            </div>
+          </div>
+          <div className="actions">
+            <button className="btn small" onClick={() => setForm({ meter: m, combined: !!m.covers.length })}>
+              Edit
+            </button>
             <ActionsMenu label={"Manage " + m.name}>
+              {!!m.covers.length && (
+                <button className="menu-item" disabled={busy} onClick={() => void save({ id: m.id, covers: [] })}>
+                  Use separate bills
+                </button>
+              )}
               <button
-                type="button"
                 className="menu-item"
                 disabled={busy}
                 onClick={() => void save({ id: m.id, archived: !m.archived })}
@@ -63,7 +149,6 @@ export function MeterEditor({ close, reload }: Props) {
                 {m.archived ? "Restore" : "Archive"}
               </button>
               <button
-                type="button"
                 className="menu-item danger"
                 disabled={busy}
                 onClick={() => void save({ id: m.id, remove: true })}
@@ -71,24 +156,17 @@ export function MeterEditor({ close, reload }: Props) {
                 Remove
               </button>
             </ActionsMenu>
-          )}
+          </div>
         </div>
-      </form>
-    );
-  }
-  return (
-    <Modal title="Meters" onClose={close}>
-      <p>Leave the unit blank for bills without usage. Archive a meter to hide it and keep its history.</p>
-      {list.error && <div className="alert error">{list.error}</div>}
-      {list.loading && !list.data && <p className="muted">Loading meters…</p>}
-      {list.data?.map((m) => (
-        <Fragment key={m.id}>
-          {m.archived && <span className="badge muted">Archived</span>}
-          {form(m)}
-        </Fragment>
       ))}
-      <h3>New meter</h3>
-      {form()}
+      <div className="form-actions">
+        <button className="btn" onClick={() => setForm({ combined: false })}>
+          Add meter
+        </button>
+        <button className="btn primary" disabled={active.length < 2} onClick={() => setForm({ combined: true })}>
+          Combine bills
+        </button>
+      </div>
     </Modal>
   );
 }

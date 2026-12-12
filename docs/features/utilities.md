@@ -11,6 +11,14 @@ tracks bills alone. Each reading records that month's use and positive bill cent
 Blank is missing, zero is measured. The grid shows the difference in units from last year's same month
 and the rate in dollars per unit for positive usage. Rates, changes and totals are derived.
 
+The grid opens in view mode. Edit readings enables inputs and payment links until Save, Cancel or Discard.
+In Meters & bills, Combine bills creates a bill-only meter with `covers` set to two or more usage meter ids
+from that property. A meter can be on only one active combined bill. Its usage remains independent.
+Enter the full statement amount once, including taxes and fees. No rate is inferred from a shared amount.
+Earlier months with separate charges retain their bills, links and rates. The grid, CSV preview and writes
+prevent counting both types of bill in one month. Use separate bills clears the grouping and keeps the former
+combined bill as a bill-only column. Archive hides that column and its history from totals.
+
 The picker considers live Utilities expenses on this property in the adjacent months and the reading
 month, excluding payout fees. Exact amount takes priority over subcategory, then proximity to mid-month.
 Several readings can point to one payment. A new link fills a blank bill once. The amount stays independent

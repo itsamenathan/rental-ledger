@@ -1,4 +1,3 @@
-import * as utilities from "./services/utilities.ts";
 /**
  * Portfolio isolation (docs/plans/portfolios.md). Two portfolios get the same kinds of data; portfolio B's carry
  * "canary" text and an odd amount. Signed in to A, every REST route and MCP tool is called (with B's ids where a route
@@ -12,6 +11,7 @@ import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "rental-portfolios-"));
+const utilities = await import("./services/utilities.ts");
 
 const { openDb, setDb } = await import("./db.ts");
 const { seedDefaults } = await import("./seed.ts");

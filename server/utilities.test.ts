@@ -139,3 +139,48 @@ it("recognizes bill suffixes before units and creates bill-only meters", async (
   expect(u.meters(db, 1).at(-1)).toMatchObject({ name: "Trash", unit: "" });
   expect(u.yearGrid(db, 1, 2026).total).toBe(1600);
 });
+
+it("counts one electric and water bill with fees alongside gas, keeping earlier separate bills", async () => {
+  const { db, actor } = setup();
+  const save = (month: string, rows: object[]) =>
+    u.saveReadings(
+      db,
+      actor,
+      1,
+      rows.map((row) => ({ ...row, month })),
+    );
+  save("2026-01", [
+    { meter_id: 1, bill_cents: 5000 },
+    { meter_id: 2, bill_cents: 2100 },
+  ]);
+  const bill = u.saveMeter(db, actor, 1, { name: "City", covers: [1, 2] }).meter!;
+  const payment = ledger.createTransaction(db, actor, { date: "2026-02-10", amount: -92.18, category: "Utilities" });
+  save("2026-02", [
+    { meter_id: 1, usage: 300 },
+    { meter_id: 2, usage: 2 },
+    { meter_id: bill.id, transaction_id: payment.id },
+    { meter_id: 3, bill_cents: 1800 },
+  ]);
+  const grid = u.yearGrid(db, 1, 2026);
+  expect(grid.total).toBe(18118);
+  expect(grid.months[1]!.cells[0]).toMatchObject({ usage: 300, rate: null, show_bill: false });
+  expect(grid.months[0]!.cells[0]!.show_bill).toBe(true);
+  expect(grid.months[0]!.cells.at(-1)!.show_bill).toBe(false);
+  expect(() => save("2026-02", [{ meter_id: 1, bill_cents: 10 }])).toThrow(/separate/);
+  expect(() => u.saveMeter(db, actor, 1, { name: "Other", covers: [2, 3] })).toThrow();
+  expect(() => u.saveMeter(db, actor, 1, { name: "Other", covers: [1, 999] })).toThrow();
+  const csv = await import("./services/utility-import.ts");
+  const text = "Date,Electric (kWh),Water (TGAL),Bill City,Gas Bill\n2026-03-01,100,2,85,30";
+  csv.commit(db, actor, 1, { text, mapping: csv.inspect(db, 1, text).mapping });
+  expect(u.yearGrid(db, 1, 2026).months[2]!.total).toBe(11500);
+  const conflict = "Date,Electric Bill,Bill City\n2026-04-01,12,90";
+  expect(csv.preview(db, 1, { text: conflict, mapping: csv.inspect(db, 1, conflict).mapping }).rows[0]!.status).toBe(
+    "Error",
+  );
+  const split = u.saveMeter(db, actor, 1, { id: bill.id, covers: [] });
+  expect(u.yearGrid(db, 1, 2026).months[1]!.total).toBe(11018);
+  expect(u.yearGrid(db, 1, 2026).months[3]!.cells[0]!.show_bill).toBe(true);
+  const { undoAudit } = await import("./services/undo.ts");
+  undoAudit(db, actor, split.audit_id);
+  expect(u.yearGrid(db, 1, 2026).months[3]!.cells[0]!.show_bill).toBe(false);
+});

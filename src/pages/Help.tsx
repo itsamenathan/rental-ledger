@@ -300,9 +300,15 @@ const HELP_SECTIONS: Section[] = [
           it off keeps your readings.
         </p>
         <p>
-          Use Meters to add, rename or archive a meter. Leave the unit blank for a bill only. Enter the amount used
-          during the month, not the running number on a meter. Leave missing readings blank and enter 0 for no use. Save
-          all your changes together.
+          Choose Edit readings to change a month. Use Meters &amp; bills to add, rename or archive a meter. Leave the
+          unit blank for a bill only. Enter the amount used during the month, not the running number on a meter. Leave
+          missing readings blank and enter 0 for no use. Save all your changes together.
+        </p>
+        <p>
+          In Meters &amp; bills, choose Combine bills, name the bill and check the meters it covers. For example, record
+          electric and water use separately and enter the full city bill once, including taxes and fees. Gas can still
+          have its own bill. Months with separate bills keep them. Combined amounts have no individual rate. To switch
+          back, open the combined bill’s menu and choose Use separate bills. The old amounts stay in their own column.
         </p>
         <p>
           Link a bill to a Utilities payment from the same month or either adjacent month. Exact amounts come first. A

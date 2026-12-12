@@ -139,6 +139,10 @@ export function portfolioExport(db: DB, actor: Actor | null) {
               property: p.name,
               month: x.month,
               meter: meter.name,
+              covers: all
+                .filter((v) => meter.covers.includes(v.id))
+                .map((v) => v.name)
+                .join(", "),
               unit: meter.unit,
               archived: meter.archived,
               usage: x.usage,

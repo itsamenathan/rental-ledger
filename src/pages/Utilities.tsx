@@ -1,5 +1,5 @@
 import { useUtilityWrite } from "../utility-write.ts";
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import type { yearGrid, candidates, saveReadings } from "../../server/services/utilities.ts";
 import { sum, metrics, rankBills, linkedBill } from "../../server/services/utility-values.ts";
 import { api } from "../api.ts";
@@ -84,6 +84,7 @@ function YearPage({ year, setYear }: { year: number; setYear: (year: number) => 
     toast = useToast();
   const { data, error, reload } = useApi<Grid>(`utilities?${qs}&year=${year}`);
   const saved = useUtilityWrite(reload);
+  const [editing, setEditing] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [busy, setBusy] = useState(false);
   const [dialog, open] = useState<"meters" | "import" | Cell | null>(null);
@@ -100,6 +101,7 @@ function YearPage({ year, setYear }: { year: number; setYear: (year: number) => 
       const rows = changedReadings(months, drafts);
       const result = await api<ReturnType<typeof saveReadings>>("utilities?" + qs, { method: "PUT", json: { rows } });
       setDrafts({});
+      setEditing(false);
       saved(result.audit_id, "Utility readings saved");
     } catch (e) {
       toast({ kind: "error", text: (e as Error).message });
@@ -123,26 +125,44 @@ function YearPage({ year, setYear }: { year: number; setYear: (year: number) => 
             }}
             extraYears={data?.years}
           />
-          {canWrite && (
+          {canWrite && !editing && (
             <>
-              <button className="btn" disabled={dirty} onClick={() => open("meters")}>
-                Meters
+              <button className="btn" onClick={() => open("meters")}>
+                Meters &amp; bills
               </button>
-              <button className="btn primary" disabled={dirty} onClick={() => open("import")}>
+              <button className="btn" onClick={() => open("import")}>
                 Import CSV
+              </button>
+              <button className="btn primary" disabled={!meters.length} onClick={() => setEditing(true)}>
+                Edit readings
               </button>
             </>
           )}
         </div>
       </header>
       <p className="page-intro">
-        Enter monthly use and bills in dollars. The change below each reading compares it with the same month last year.
+        {editing
+          ? "Enter usage and the full amount of each bill, including taxes and fees. Save all months together."
+          : "Usage changes compare each month with the same month last year."}
       </p>
+      {meters
+        .filter((m) => m.covers.length)
+        .map((b) => (
+          <p key={b.id} className="utility-coverage">
+            <strong>{b.name}</strong> includes{" "}
+            {meters
+              .filter((m) => b.covers.includes(m.id))
+              .map((m) => m.name)
+              .join(" + ")}
+            . Enter the full bill once, including taxes and fees.
+          </p>
+        ))}
       {error && <div className="alert error">{error}</div>}
       {data &&
         (meters.length ? (
           <>
             <ReadingGrid
+              editing={editing}
               year={year}
               meters={meters}
               months={months}
@@ -156,13 +176,20 @@ function YearPage({ year, setYear }: { year: number; setYear: (year: number) => 
         ) : (
           <p className="muted">Add or restore a meter to see monthly readings.</p>
         ))}
-      {dirty && (
+      {editing && (
         <div className="sticky-actions">
-          <span>Save or discard before changing years.</span>
-          <button className="btn" disabled={busy} onClick={() => setDrafts({})}>
-            Discard
+          <span>{dirty ? "Unsaved changes" : "Editing " + year}</span>
+          <button
+            className="btn"
+            disabled={busy}
+            onClick={() => {
+              setDrafts({});
+              setEditing(false);
+            }}
+          >
+            {dirty ? "Discard" : "Cancel"}
           </button>
-          <button className="btn primary" disabled={busy} onClick={() => void save()}>
+          <button className="btn primary" disabled={busy || !dirty} onClick={() => void save()}>
             {busy ? "Saving…" : "Save"}
           </button>
         </div>
@@ -195,6 +222,7 @@ function ReadingGrid({
   edit,
   open,
   busy,
+  editing,
 }: {
   year: number;
   meters: Grid["meters"];
@@ -203,29 +231,27 @@ function ReadingGrid({
   edit: (c: Cell, d: Draft) => void;
   open: (c: Cell) => void;
   busy: boolean;
+  editing: boolean;
 }) {
-  const { canWrite } = useSession();
+  const usage = meters.flatMap((meter, i) => (meter.unit ? [{ meter, i }] : []));
+  const bills = meters.flatMap((meter, i) => (months.some((x) => x.cells[i]!.show_bill) ? [{ meter, i }] : []));
   return (
-    <section className="card table-card utility-grid">
+    <section className={"card table-card utility-grid" + (editing ? " editing" : "")}>
       <table className="data-table">
         <thead>
           <tr>
             <th>Month</th>
-            {meters.map((m) => (
-              <Fragment key={m.id}>
-                {m.unit && (
-                  <th className="num">
-                    {m.name}
-                    <br />
-                    {m.unit}
-                  </th>
-                )}
-                <th className="num">
-                  {m.name}
-                  <br />
-                  bill
-                </th>
-              </Fragment>
+            {usage.map(({ meter: m }) => (
+              <th key={m.id} className="num">
+                {m.name}
+                <small>{m.unit}</small>
+              </th>
+            ))}
+            {bills.map(({ meter: m }) => (
+              <th key={m.id} className="num">
+                {m.name}
+                <small>Bill</small>
+              </th>
             ))}
             <th className="num">Total</th>
           </tr>
@@ -236,61 +262,87 @@ function ReadingGrid({
               <th>
                 {monthLabel(month)} {cells.some((c) => drafts[key(c)]) && <span className="badge info">Edited</span>}
               </th>
-              {cells.map((c, i) => {
-                const m = meters[i]!,
-                  d = drafts[key(c)];
-                const label = m.name + " " + monthTitle(month);
+              {usage.map(({ meter: m, i }) => {
+                const c = cells[i]!;
                 return (
-                  <Fragment key={m.id}>
-                    {m.unit && (
-                      <td className="num" data-label={m.name + " · " + m.unit}>
-                        <input
-                          aria-label={label + " usage"}
-                          className="cell-input"
-                          inputMode="decimal"
-                          placeholder="—"
-                          disabled={!canWrite || busy}
-                          value={d?.usage ?? String(c.usage ?? "")}
-                          onChange={(e) => edit(c, { usage: e.target.value })}
-                        />
-                        {c.change !== null && (
+                  <td key={m.id} className="num" data-label={m.name + " · " + m.unit}>
+                    {editing ? (
+                      <input
+                        aria-label={m.name + " " + monthTitle(month) + " usage"}
+                        className="cell-input"
+                        inputMode="decimal"
+                        placeholder="—"
+                        disabled={busy}
+                        value={drafts[key(c)]?.usage ?? String(c.usage ?? "")}
+                        onChange={(e) => edit(c, { usage: e.target.value })}
+                      />
+                    ) : c.usage === null ? (
+                      "—"
+                    ) : (
+                      numberLabel(c.usage)
+                    )}
+                    {c.change !== null && (
+                      <small>
+                        {c.change > 0 ? "+" : ""}
+                        {numberLabel(c.change)} {m.unit}
+                      </small>
+                    )}
+                  </td>
+                );
+              })}
+              {bills.map(({ meter: m, i }) => {
+                const c = cells[i]!,
+                  label = m.name + " " + monthTitle(month);
+                return (
+                  <td key={m.id} className="num" data-label={m.name + " bill"}>
+                    {!c.show_bill ? (
+                      "—"
+                    ) : (
+                      <>
+                        {editing ? (
+                          <>
+                            <input
+                              aria-label={label + " bill"}
+                              className="cell-input"
+                              placeholder="—"
+                              inputMode="decimal"
+                              disabled={busy}
+                              value={drafts[key(c)]?.bill ?? amount(c.bill_cents)}
+                              onChange={(e) => edit(c, { bill: e.target.value })}
+                            />
+                            <button
+                              className="link small"
+                              disabled={busy}
+                              aria-label={"Link " + label + " bill"}
+                              onClick={() => open(c)}
+                            >
+                              {c.transaction_id ? "Linked #" + c.transaction_id : "Link"}
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            {dollars(c.bill_cents)}
+                            {c.transaction_id && (
+                              <span
+                                title={"Linked to transaction #" + c.transaction_id}
+                                aria-label={"Linked to transaction #" + c.transaction_id}
+                                className="utility-linked"
+                              >
+                                {" "}
+                                ↗
+                              </span>
+                            )}
+                          </>
+                        )}
+                        {c.rate !== null && (
                           <small>
-                            {c.change > 0 ? "+" : ""}
-                            {numberLabel(c.change)} {m.unit}
+                            {rateLabel(c.rate)}/{m.unit}
                           </small>
                         )}
-                      </td>
+                        {c.mismatch && <small className="badge warn">Paid {dollars(c.linked)}</small>}
+                      </>
                     )}
-                    <td className="num" data-label={m.name + " bill"}>
-                      <input
-                        className="cell-input"
-                        aria-label={label + " bill"}
-                        placeholder="—"
-                        inputMode="decimal"
-                        disabled={!canWrite || busy}
-                        value={d?.bill ?? amount(c.bill_cents)}
-                        onChange={(e) => edit(c, { bill: e.target.value })}
-                      />
-                      {c.rate !== null && (
-                        <small>
-                          {rateLabel(c.rate)}/{m.unit}
-                        </small>
-                      )}
-                      {canWrite ? (
-                        <button
-                          className="link small"
-                          disabled={busy}
-                          aria-label={"Link " + label + " bill"}
-                          onClick={() => open(c)}
-                        >
-                          {c.transaction_id ? "Linked #" + c.transaction_id : "Link"}
-                        </button>
-                      ) : (
-                        c.transaction_id && <small>Linked #{c.transaction_id}</small>
-                      )}
-                      {c.mismatch && <small className="badge warn">Paid {dollars(c.linked)}</small>}
-                    </td>
-                  </Fragment>
+                  </td>
                 );
               })}
               <td className="num" data-label="Total">
@@ -302,21 +354,19 @@ function ReadingGrid({
         <tfoot>
           <tr>
             <th>{year}</th>
-            {meters.map((m, i) => {
-              const usage = sum(months.map((x) => x.cells[i]!.usage));
+            {usage.map(({ meter: m, i }) => {
+              const total = sum(months.map((x) => x.cells[i]!.usage));
               return (
-                <Fragment key={m.id}>
-                  {m.unit && (
-                    <td className="num" data-label={m.name + " · " + m.unit}>
-                      {usage === null ? "—" : numberLabel(usage)}
-                    </td>
-                  )}
-                  <td className="num" data-label={m.name + " bill"}>
-                    {dollars(sum(months.map((x) => x.cells[i]!.bill_cents)))}
-                  </td>
-                </Fragment>
+                <td key={m.id} className="num" data-label={m.name + " · " + m.unit}>
+                  {total === null ? "—" : numberLabel(total)}
+                </td>
               );
             })}
+            {bills.map(({ meter: m, i }) => (
+              <td key={m.id} className="num" data-label={m.name + " bill"}>
+                {dollars(sum(months.map((x) => x.cells[i]!.bill_cents)))}
+              </td>
+            ))}
             <td className="num" data-label="Total">
               {dollars(sum(months.map((x) => x.total)))}
             </td>
@@ -392,13 +442,15 @@ function Charts({ grid, year }: { grid: Grid; year: number }) {
         <h2>Bills by month</h2>
         <StackedMonthly
           months={months}
-          series={grid.meters.map((m, i) => ({
-            label: m.name,
-            values: grid.months.map((x) => {
-              const bill = x.cells[i]!.bill_cents;
-              return bill === null ? null : bill / 100;
-            }),
-          }))}
+          series={grid.meters
+            .map((m, i) => ({
+              label: m.name,
+              values: grid.months.map((x) => {
+                const bill = x.cells[i]!.bill_cents;
+                return bill === null ? null : bill / 100;
+              }),
+            }))
+            .filter((_, i) => grid.months.some((x) => x.cells[i]!.show_bill))}
         />
       </section>
       {meter && (
@@ -418,13 +470,17 @@ function Charts({ grid, year }: { grid: Grid; year: number }) {
             </select>
           </div>
           <CumulativeChart monthlyLabel="Monthly usage" format={numberLabel} series={series} months={months} />
-          <h2>Cost per {meter.unit}</h2>
-          <CumulativeChart
-            monthlyLabel="Cost per unit"
-            format={rateLabel}
-            series={[{ label: String(year), role: "current", values: cells.map((c) => c.rate) }]}
-            months={months}
-          />
+          {cells.some((c) => c.show_bill) && (
+            <>
+              <h2>Cost per {meter.unit}</h2>
+              <CumulativeChart
+                monthlyLabel="Cost per unit"
+                format={rateLabel}
+                series={[{ label: String(year), role: "current", values: cells.map((c) => c.rate) }]}
+                months={months}
+              />
+            </>
+          )}
         </section>
       )}
     </>
