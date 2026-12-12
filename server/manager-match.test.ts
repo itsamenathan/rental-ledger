@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { claimDeposits, matchMonth, type LedgerRow, type MonthInput } from "./services/manager-match.ts";
 import { checkText } from "./services/manager-wording.ts";
+import { checkPlace, type CheckKind } from "./services/manager-check.ts";
 import { totalsOf, type Reservation } from "./services/manager-parse.ts";
 
 // No database: the paperwork and candidate entries are built here. All names, ids and amounts are invented.
@@ -165,6 +166,31 @@ describe("check ids", () => {
     });
   });
 
+  it("says the invoice adds up and the charges match as one check, but keeps both when the charges don't match", () => {
+    const line = (item: string, amount: number) => ({ item, description: "", quantity: 1, amount });
+    const invoice = {
+      number: "77",
+      issued: "2026-11-06",
+      paid: null,
+      total: 70,
+      documentId: null,
+      lines: [line("Management", 30), line("Repairs", 40)],
+    };
+    const own = entry("2026-10-31", -30, { subcategory: "Acme" });
+    const matches = matchMonth(month([], [], { subcategory: "Acme", invoices: [invoice], monthExpenses: [own] }));
+    // the Repairs line is still to add, so the charges will total $70.00, the invoice amount
+    expect(matches.findings.filter((f) => f.kind === "invoice_total")).toEqual([]);
+    const one = matches.findings.find((f) => f.kind === "manager_total")!;
+    expect(one).toMatchObject({ level: "ok", linesAddUp: true });
+    expect(checkText(one)).toBe("Invoice lines add up to its total, and your Acme transactions will match it ($70.00)");
+
+    // $20.00 more on the manager's transactions than the invoice: the charges don't match, so both checks stay
+    const extra = entry("2026-10-20", -20, { subcategory: "Acme" });
+    const off = matchMonth(month([], [], { subcategory: "Acme", invoices: [invoice], monthExpenses: [own, extra] }));
+    expect(off.findings.find((f) => f.kind === "manager_total")).toMatchObject({ level: "warn", linesAddUp: true });
+    expect(off.findings.filter((f) => f.kind === "invoice_total")).toHaveLength(1);
+  });
+
   it("names an item billed again by the invoice, the item and where it was billed before", () => {
     const m = matchMonth(
       month([], [], {
@@ -180,5 +206,28 @@ describe("check ids", () => {
   it("names payouts that couldn't be tied and deposits no statement explains by kind only", () => {
     const m = matchMonth(month([stay("V1", "vrbo", "2026-10-10", "2026-10-12", 400)], [entry("2026-10-20", 250)]));
     expect(m.findings.filter((f) => f.level === "info").map((f) => f.id)).toEqual(["batched", "unlisted"]);
+  });
+});
+
+describe("where a check that needs no action is shown", () => {
+  it("puts payout notes under Owner payouts, invoice checks under the invoice, and leaves out what the page already says", () => {
+    const place: Record<CheckKind, "payouts" | "invoice" | null> = {
+      payouts: null, // "3 of 4 deposits recorded" is the headline and the list's own heading
+      lines: null,
+      unlisted: null, // the Owner payouts list already names those deposits
+      invoice_paid: null, // the invoice heading says when it was paid, and the list says how lines are dated
+      payout_differs: "payouts",
+      batched: "payouts",
+      lodging_tax: "payouts",
+      invoice_total: "invoice",
+      manager_total: "invoice",
+      fee: "invoice",
+      repeat: "invoice",
+      file: null,
+      no_statement: null,
+      no_invoice: null,
+    };
+    for (const [kind, where] of Object.entries(place))
+      expect([kind, checkPlace(kind as CheckKind)]).toEqual([kind, where]);
   });
 });

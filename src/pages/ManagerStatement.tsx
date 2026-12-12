@@ -13,7 +13,7 @@ import TodoRow from "../components/TodoRow.tsx";
 import type { managerYear, previewManagerMonth } from "../../server/services/manager-statement.ts";
 import type { SavedDoc } from "../../server/services/saved-paperwork.ts";
 import type { applySavedMonth, SaveResult } from "../../server/services/manager-documents.ts";
-import { needsLook, NOTHING_SAVED } from "../../server/services/manager-check.ts";
+import { checkPlace, needsLook, NOTHING_SAVED, type Check } from "../../server/services/manager-check.ts";
 import { channelKind } from "../../server/services/provider-words.ts";
 import { keepPicks, nextTicks } from "../review-ticks.ts";
 
@@ -52,6 +52,20 @@ function doneText(done: Applied) {
     ].filter(Boolean),
   );
   return capitalize(text);
+}
+
+/** The checks that need no action, as a short list under the list they are about. */
+function Notes({ checks }: { checks: Check[] }) {
+  return checks.length ? (
+    <ul className="ms-checks">
+      {checks.map((c, i) => (
+        <li key={i}>
+          <span className={`badge ${c.level}`}>{c.level === "ok" ? "OK" : c.level === "info" ? "Note" : "Check"}</span>{" "}
+          {c.text}
+        </li>
+      ))}
+    </ul>
+  ) : null;
 }
 
 /** The property in the URL; manager paperwork is always per property. */
@@ -270,7 +284,6 @@ function MonthView({ month }: { month: string }) {
   const [incomeSel, setIncomeSel] = useState<Set<string>>(new Set());
   const [lineSel, setLineSel] = useState<Set<string>>(new Set());
   const [lineCat, setLineCat] = useState<Record<string, number>>({});
-  const [tagIncome, setTagIncome] = useState(true);
   const [attach, setAttach] = useState(true);
   const [busy, setBusy] = useState<AddKind | null>(null);
   const [done, setDone] = useState<Applied | null>(null);
@@ -360,7 +373,6 @@ function MonthView({ month }: { month: string }) {
         json: {
           property_id: property.id,
           subcategory: p.subcategory,
-          tag_income: tagIncome,
           attach: kind === "link" || attach,
           create_income: kind === "income" ? [...incomeSel] : [],
           create_lines: lineKeys,
@@ -424,7 +436,10 @@ function MonthView({ month }: { month: string }) {
   const toLook = (p?.checks ?? []).filter(needsLook);
   const explained = (p?.checks ?? []).filter((c) => c.explained);
   const recurring = p?.repeat_dismissals ?? [];
-  const otherChecks = (p?.checks ?? []).filter((c) => !needsLook(c) && !c.explained);
+  // Checks that need no action sit under the list they are about (manager-check.ts says which, or none).
+  const noted = (p?.checks ?? []).filter((c) => !needsLook(c) && !c.explained);
+  const payoutChecks = noted.filter((c) => checkPlace(c.kind) === "payouts");
+  const invoiceChecks = noted.filter((c) => checkPlace(c.kind) === "invoice");
   const multiInvoice = (p?.invoices.length ?? 0) > 1;
 
   return (
@@ -668,6 +683,7 @@ function MonthView({ month }: { month: string }) {
                   ))}
                 </tbody>
               </table>
+              <Notes checks={payoutChecks} />
               {income.some((i) => i.status === "missing") && (
                 <p className="muted small ms-foot">
                   New deposits are dated two days after check-in and flagged for review, because the statement doesn't
@@ -757,21 +773,42 @@ function MonthView({ month }: { month: string }) {
                   ))}
                 </tbody>
               </table>
+              <Notes checks={invoiceChecks} />
               {lineSel.size > 0 && (
                 <p className="muted small ms-foot">
-                  New lines are dated {fmtDate(lines[0]?.date ?? "")}, the end of the month
-                  {p.subcategory ? `, under ${p.subcategory}` : ""}.
+                  New lines are dated {fmtDate(lines[0]?.date ?? "")}, the end of the month.
                 </p>
               )}
-              {canWrite && lines.some((l) => l.status !== "exists") && (
+              {canWrite && (
                 <div className="ms-add">
-                  <button
-                    className="btn small primary"
-                    disabled={busy !== null || lineSel.size === 0}
-                    onClick={() => void apply("lines")}
-                  >
-                    {busy === "lines" ? "Adding…" : `Add ${plural(lineSel.size, "transaction")}`}
-                  </button>
+                  <div className="ms-settings">
+                    <label>
+                      Filed under
+                      <input
+                        value={subcategory}
+                        placeholder="The manager's name"
+                        onChange={(e) => setSubcategory(e.target.value)}
+                      />
+                    </label>
+                    {subcategory !== p.subcategory && (
+                      <button className="btn small" onClick={() => setApplied(subcategory)}>
+                        Check again
+                      </button>
+                    )}
+                    <label className="check">
+                      <input type="checkbox" checked={attach} onChange={(e) => setAttach(e.target.checked)} /> Attach
+                      the invoice and statement to their transactions
+                    </label>
+                  </div>
+                  {lines.some((l) => l.status !== "exists") && (
+                    <button
+                      className="btn small primary"
+                      disabled={busy !== null || lineSel.size === 0}
+                      onClick={() => void apply("lines")}
+                    >
+                      {busy === "lines" ? "Adding…" : `Add ${plural(lineSel.size, "transaction")}`}
+                    </button>
+                  )}
                 </div>
               )}
             </details>
@@ -790,48 +827,6 @@ function MonthView({ month }: { month: string }) {
               </button>
             </section>
           )}
-
-          <details className="card ms-block ms-more">
-            <summary>
-              <span className="ms-title">Checks and options</span>
-              <span className="ms-sum">{plural(otherChecks.length, "check")} passed or noted</span>
-            </summary>
-            <ul className="ms-checks">
-              {otherChecks.map((c, i) => (
-                <li key={i}>
-                  <span className={`badge ${c.level}`}>
-                    {c.level === "ok" ? "OK" : c.level === "info" ? "Note" : "Check"}
-                  </span>{" "}
-                  {c.text}
-                </li>
-              ))}
-            </ul>
-            {canWrite && (
-              <>
-                <div className="ms-options">
-                  <label>
-                    Manager (subcategory)
-                    <input value={subcategory} onChange={(e) => setSubcategory(e.target.value)} />
-                  </label>
-                  <button
-                    className="btn"
-                    disabled={subcategory === p.subcategory}
-                    onClick={() => setApplied(subcategory)}
-                  >
-                    Check again
-                  </button>
-                </div>
-                <label className="check">
-                  <input type="checkbox" checked={attach} onChange={(e) => setAttach(e.target.checked)} /> Attach the
-                  invoice to each of its transactions and the statement to the management-fee transaction
-                </label>
-                <label className="check">
-                  <input type="checkbox" checked={tagIncome} onChange={(e) => setTagIncome(e.target.checked)} /> Note
-                  the reservation number on recorded deposits (only where the description is empty)
-                </label>
-              </>
-            )}
-          </details>
         </>
       )}
       {openTx && <TxEditModal id={openTx} onClose={() => setOpenTx(null)} onChanged={reload} />}

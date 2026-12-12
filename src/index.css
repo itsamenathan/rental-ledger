@@ -3972,8 +3972,31 @@ dialog.viewer[open] {
 /* a section's own Add button, at the foot of its card: it sits under the rows it adds and never floats */
 .ms-add {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  flex-wrap: wrap;
   padding: 0.6rem 1.2rem 0.9rem;
+}
+.ms-add > .btn {
+  margin-left: auto;
+}
+/* what to file the new lines under and whether to attach the paperwork: beside the button they affect */
+.ms-settings {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  flex-wrap: wrap;
+  font-size: var(--text-sm);
+}
+.ms-settings label:not(.check) {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+}
+.ms-settings input:not([type="checkbox"]) {
+  width: 12rem;
 }
 .ms-link-card {
   display: flex;
@@ -3983,31 +4006,15 @@ dialog.viewer[open] {
   flex-wrap: wrap;
   padding: 0.75rem 1.2rem;
 }
-.ms-more:not([open]) > summary {
-  color: var(--text-2);
-}
-.ms-more > :not(summary) {
-  margin-left: 1.2rem;
-  margin-right: 1.2rem;
-}
-.ms-more > :last-child {
-  margin-bottom: 1rem;
-}
+/* the checks under a list: its own notes, inside its card */
 .ms-checks {
   list-style: none;
-  padding: 0;
-  margin-top: 0;
-  margin-bottom: 0.9rem;
+  margin: 0;
+  padding: 0.6rem 1.2rem;
+  border-top: 1px solid var(--border);
 }
 .ms-checks li + li {
   margin-top: 0.4rem;
-}
-.ms-options {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 0.8rem;
-  align-items: end;
-  margin-bottom: 0.9rem;
 }
 .ms-drop {
   display: grid;

@@ -67,9 +67,11 @@ export function checkText(f: Finding): string {
     case "invoice_total":
       return `${f.invoice ? `Invoice ${f.invoice}` : "Invoice"} lines add up to its total (${usd(f.cents)})`;
     case "manager_total":
-      return f.level === "ok"
-        ? `${f.subcategory} charges in ${f.month} ${f.pending ? "will total" : "total"} ${usd(f.invoiceCents)}, the invoice amount`
-        : `${f.subcategory} charges in ${f.month} ${f.pending ? "would total" : "total"} ${usd(f.cents)} but the invoice${f.invoices > 1 ? "s total" : " is"} ${usd(f.invoiceCents)}; transactions for this manager aren't on the invoice (or the reverse)`;
+      return f.level === "ok" && f.linesAddUp
+        ? `${f.invoices > 1 ? "Each invoice's lines add up to its total" : "Invoice lines add up to its total"}, and your ${f.subcategory} transactions ${f.pending ? "will match" : "match"} it (${usd(f.invoiceCents)})`
+        : f.level === "ok"
+          ? `${f.subcategory} charges in ${f.month} ${f.pending ? "will total" : "total"} ${usd(f.invoiceCents)}, the invoice amount`
+          : `${f.subcategory} charges in ${f.month} ${f.pending ? "would total" : "total"} ${usd(f.cents)} but the invoice${f.invoices > 1 ? "s total" : " is"} ${usd(f.invoiceCents)}; transactions for this manager aren't on the invoice (or the reverse)`;
     case "repeat":
     case "file":
       return f.text;
@@ -83,7 +85,7 @@ export function checkText(f: Finding): string {
       return `${label} differs: invoice ${usd(f.invoiceCents)} vs statement ${usd(f.statementCents)}${f.invoiceCents || f.fee === "management_fee" ? "" : " (not billed on this invoice; it may come on a later one)"}`;
     }
     case "lodging_tax":
-      return `Owner payouts include ${usd(f.cents)} of sales tax collected from guests on VRBO and booked-direct reservations`;
+      return `Includes ${usd(f.cents)} of sales tax collected from guests on VRBO and booked-direct reservations`;
     case "no_statement":
       return `No owner statement saved for ${f.month} yet`;
     case "no_invoice":

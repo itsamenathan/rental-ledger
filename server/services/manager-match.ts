@@ -95,6 +95,8 @@ export type Finding = { id: string; level: Level } & (
       cents: number;
       invoiceCents: number;
       invoices: number;
+      /** Every invoice's lines add up to its own total: a match is then one check, not this and `invoice_total`. */
+      linesAddUp: boolean;
     }
   | { kind: "repeat"; text: string; phrase: string }
   | { kind: "invoice_paid"; invoice: string; paid: string; dated: string }
@@ -456,34 +458,38 @@ export function matchMonth(input: MonthInput): MonthMatch {
       missingCents: sumCents(todo),
       invoiceCents,
     });
-    for (const inv of invoices) {
-      const sum = sumCents(inv.lines);
-      if (inv.total != null && cents(inv.total) === sum)
+    const addsUp = (inv: InvoiceInput) => inv.total != null && cents(inv.total) === sumCents(inv.lines);
+    // a mismatch is already a parse warning
+    const linesAddUp = invoices.length > 0 && invoices.every(addsUp);
+    const managerTotal = (() => {
+      if (!subcategory) return null;
+      const ledgerTotal = -pool.filter((p) => p.subcategory === subcategory).reduce((s, p) => s + p.amountCents, 0);
+      return ledgerTotal + sumCents(todo);
+    })();
+    // The invoice adding up and the manager's transactions matching it are one fact when both hold: one check says it.
+    if (!(linesAddUp && managerTotal === invoiceCents))
+      for (const inv of invoices.filter(addsUp))
         findings.push({
           kind: "invoice_total",
           id: `invoice_total:${inv.number || inv.documentId}`,
           level: "ok",
           invoice: invoices.length > 1 ? inv.number : null,
-          cents: sum,
+          cents: sumCents(inv.lines),
         });
-      // a mismatch is already a parse warning
-    }
-    if (subcategory) {
-      const ledgerTotal = -pool.filter((p) => p.subcategory === subcategory).reduce((s, p) => s + p.amountCents, 0);
-      const after = ledgerTotal + sumCents(todo);
+    if (subcategory && managerTotal != null)
       findings.push({
         kind: "manager_total",
         // "would total" while lines are still to add: adding them asks again
-        id: `manager_total:${after}:${invoiceCents}:${todo.length > 0 ? "pending" : "done"}`,
-        level: after === invoiceCents ? "ok" : "warn",
+        id: `manager_total:${managerTotal}:${invoiceCents}:${todo.length > 0 ? "pending" : "done"}`,
+        level: managerTotal === invoiceCents ? "ok" : "warn",
         subcategory,
         month,
         pending: todo.length > 0,
-        cents: after,
+        cents: managerTotal,
         invoiceCents,
         invoices: invoices.length,
+        linesAddUp,
       });
-    }
     // Items billed again: compared with the property's earlier invoices (never later ones).
     const repeats = findInvoiceRepeats({
       month,
