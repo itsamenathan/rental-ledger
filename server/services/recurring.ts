@@ -679,7 +679,7 @@ export const trackInput = z.object({
   tracked: z
     .boolean()
     .default(true)
-    .describe("false = record that these entries are not a recurring bill, so they stop being suggested"),
+    .describe("false = record that these transactions are not a recurring transaction, so they stop being suggested"),
 });
 
 /**

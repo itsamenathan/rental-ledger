@@ -31,7 +31,7 @@ import type { Audits } from "./reversal.ts";
 const README = `Rental Ledger backup
 
 Contents
-  rental.db   the whole database (transactions, categories, users, settings, audit log)
+  rental.db   the whole database (transactions, categories, users, settings, change history)
   uploads/    receipt files referenced by the database
 
 Restore

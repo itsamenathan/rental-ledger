@@ -348,7 +348,7 @@ const HELP_SECTIONS: Section[] = [
           for the next guest; click a bar for its details.
         </p>
         <p>
-          A <strong>hatched bar</strong> means the dates are blocked on a platform. The calendar can't tell whether
+          A <strong>hatched bar</strong> means the dates are blocked on a channel. The calendar can't tell whether
           that's an owner stay or another channel's reservation: click it and choose <strong>Mark as owner stay</strong>{" "}
           if you stayed.
         </p>
