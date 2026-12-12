@@ -319,6 +319,40 @@ describe("restore", () => {
     expect(uploads.some((f) => f.data.toString() === "late receipt bytes")).toBe(true);
   });
 
+  it("backs up shared bytes once and restores a pending-only upload", async () => {
+    const id = await addTx(-15);
+    const statement =
+      'Channel,"Check-in date","Check-out date",XOwnerPayout,"Reservation ID"\nairbnb,2026-04-01,2026-04-03,$15.00,Shared';
+    const send = async (url: string, data: string) => {
+      const form = new FormData();
+      form.append("file", new File([data], "statement.csv", { type: "text/csv" }));
+      const res = await call("POST", url, form);
+      expect(res.status).toBe(url === "/api/manager/documents" ? 200 : 201);
+      return res.json;
+    };
+    expect((await send("/api/manager/documents", statement))[0].document.month).toBe("2026-04");
+    await send(`/api/transactions/${id}/attachments`, statement);
+    await send("/api/uploads", statement);
+    const pending = await send("/api/uploads", "pending only");
+    const backup = await call("GET", "/api/backup");
+    const files = await unzip(backup.buf);
+    expect(files.filter((f) => f.data.toString() === statement)).toHaveLength(1);
+    await call("DELETE", `/api/uploads/${pending.id}`);
+    const restored = await call("POST", "/api/backup/restore", new Uint8Array(backup.buf), {
+      "content-type": "application/zip",
+    });
+    expect(restored.status).toBe(200);
+    const saved = await call("PATCH", `/api/transactions/${id}`, { upload_ids: [pending.id] });
+    expect(saved.status).toBe(200);
+    const detail = await call("GET", `/api/transactions/${id}`);
+    const bodies = await Promise.all(
+      detail.json.attachments.map(async (a: { id: number }) =>
+        (await call("GET", `/api/attachments/${a.id}`)).buf.toString(),
+      ),
+    );
+    expect(bodies).toContain("pending only");
+  });
+
   it("lets the server's administrator restore while only looking into someone's portfolio", async () => {
     const { restoreBackup } = await import("./services/backup.ts");
     const viewing = {

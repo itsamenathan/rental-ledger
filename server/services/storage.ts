@@ -51,36 +51,31 @@ export function pathFor(key: string) {
 
 export const sha256 = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
 
+// Bytes and previews are shared across portfolios. Count references in every portfolio, even for a snapshot.
+const fileReferences = [attachments, managerDocuments, pendingUploads] as const;
+
 /** Every storage key referenced by any table (for backups). */
 export function allStorageKeys(db: DB): string[] {
   const keys = new Set<string>();
-  for (const r of db.selectDistinct({ key: attachments.storageKey }).from(attachments).all()) keys.add(r.key);
-  for (const r of db.selectDistinct({ key: managerDocuments.storageKey }).from(managerDocuments).all()) keys.add(r.key);
-  for (const r of db.selectDistinct({ key: pendingUploads.storageKey }).from(pendingUploads).all()) keys.add(r.key);
+  for (const table of fileReferences) {
+    for (const row of db.selectDistinct({ key: table.storageKey }).from(table).all()) keys.add(row.key);
+  }
   return [...keys];
 }
 
 /** An existing stored file with these bytes, from any table. */
 function existingKey(db: DB, sha: string): string | undefined {
-  const rows = [
-    ...db.select({ key: attachments.storageKey }).from(attachments).where(eq(attachments.sha256, sha)).all(),
-    ...db
-      .select({ key: managerDocuments.storageKey })
-      .from(managerDocuments)
-      .where(eq(managerDocuments.sha256, sha))
-      .all(),
-    ...db.select({ key: pendingUploads.storageKey }).from(pendingUploads).where(eq(pendingUploads.sha256, sha)).all(),
-  ];
-  return rows.find((r) => existsSync(pathFor(r.key)))?.key;
+  for (const table of fileReferences) {
+    const rows = db.select({ key: table.storageKey }).from(table).where(eq(table.sha256, sha)).all();
+    const found = rows.find((r) => existsSync(pathFor(r.key)));
+    if (found) return found.key;
+  }
+  return undefined;
 }
 
 /** True while any row in any table points at `key`. */
 function referenced(db: DB, key: string) {
-  return !!(
-    db.select({ id: attachments.id }).from(attachments).where(eq(attachments.storageKey, key)).get() ??
-    db.select({ id: managerDocuments.id }).from(managerDocuments).where(eq(managerDocuments.storageKey, key)).get() ??
-    db.select({ id: pendingUploads.id }).from(pendingUploads).where(eq(pendingUploads.storageKey, key)).get()
-  );
+  return fileReferences.some((table) => db.select({ id: table.id }).from(table).where(eq(table.storageKey, key)).get());
 }
 
 /**
@@ -147,11 +142,11 @@ export function readPreview(db: DB, sha: string): Buffer | undefined {
 
 /** Remove pictures of files that no row references any more (database only, so it's safe next to releaseFile). */
 export function dropOrphanPreviews(db: DB) {
+  const hashes = sql.join(
+    fileReferences.map((table) => sql`SELECT ${table.sha256} FROM ${table}`),
+    sql` UNION `,
+  );
   db.delete(filePreviews)
-    .where(
-      sql`${filePreviews.sha256} NOT IN (SELECT ${attachments.sha256} FROM ${attachments}
-        UNION SELECT ${managerDocuments.sha256} FROM ${managerDocuments}
-        UNION SELECT ${pendingUploads.sha256} FROM ${pendingUploads})`,
-    )
+    .where(sql`${filePreviews.sha256} NOT IN (${hashes})`)
     .run();
 }
