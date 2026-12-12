@@ -536,8 +536,9 @@ const HELP_SECTIONS: Section[] = [
     title: "Your data",
     body: (
       <p>
-        <Link to="/settings/download">Download everything</Link> gives a zip of this portfolio's transactions and files.
-        Whole-server backups and restores are for the server's admin (Settings → Server).
+        <Link to="/settings/download">Download everything</Link> gives a zip of this portfolio's transactions, files and
+        utility readings (UtilityUsage.csv). Whole-server backups and restores are for the server's admin (Settings →
+        Server).
       </p>
     ),
   },

@@ -10,7 +10,7 @@ its classes and tokens rather than adding new ones for something a class already
 - Months are changed only with `MonthNav` (‹ `MonthPicker` ›, then a calendar icon back to this month; links, so the
   month is in the URL and Back steps through them; the title has a fixed width so the arrows never move) on Month,
   Files, Calendar (`?month=`, else the last one viewed) and the Manager month page; years only with `YearSelect`.
-  Overview, Categories, Occupancy, Transactions (no `?year`) and the Manager list share one remembered year
+  Overview, Categories, Occupancy, Utilities, Transactions (no `?year`) and the Manager list share one remembered year
   (`useWorkingYear`, key `dash-year`); the tax report keeps its own on purpose. Anything that can be undone acts at once
   and offers Undo in the toast (transaction delete, bulk edit and delete, owner stays, unlink, removing a member, revoking an
   invite: `restoreMember`/`restoreInvite`); anything else asks with `useConfirm()` (the app's dialog, `ConfirmProvider`

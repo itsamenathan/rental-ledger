@@ -3,7 +3,7 @@ import { Fragment, useState } from "react";
 import type { meters, saveMeter } from "../../server/services/utilities.ts";
 import type { inspect, preview, commit } from "../../server/services/utility-import.ts";
 import { api } from "../api.ts";
-import { useApi, useProperty } from "../hooks.ts";
+import { useApi, useProperty, useToast } from "../hooks.ts";
 import { Modal } from "../lib.tsx";
 import ActionsMenu from "../components/ActionsMenu.tsx";
 type Props = { close: () => void; reload: () => Promise<unknown> };
@@ -13,17 +13,17 @@ export function MeterEditor({ close, reload }: Props) {
   const path = "utilities/meters?" + qs;
   const list = useApi<Meters>(path);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const toast = useToast();
   const saved = useUtilityWrite(() => Promise.all([reload(), list.reload()]));
   async function save(json: object) {
     setBusy(true);
-    setError("");
+
     try {
       const result = await api<ReturnType<typeof saveMeter>>(path, { method: "POST", json });
       saved(result.audit_id, result.meter ? "Meter saved" : "Meter removed");
       return true;
     } catch (e) {
-      setError((e as Error).message);
+      toast({ kind: "error", text: (e as Error).message });
       return false;
     } finally {
       setBusy(false);
@@ -49,8 +49,8 @@ export function MeterEditor({ close, reload }: Props) {
           <input name="unit" defaultValue={m?.unit} maxLength={40} placeholder="Bill only" />
         </label>
         <div className="actions">
-          <button className={m ? "btn" : "btn primary"} disabled={busy}>
-            {m ? "Save" : "Add meter"}
+          <button className={m ? "btn small" : "btn primary"} disabled={busy}>
+            {busy ? "Saving…" : m ? "Save" : "Add meter"}
           </button>
           {m && (
             <ActionsMenu label={"Manage " + m.name}>
@@ -79,7 +79,8 @@ export function MeterEditor({ close, reload }: Props) {
   return (
     <Modal title="Meters" onClose={close}>
       <p>Leave the unit blank for bills without usage. Archive a meter to hide it and keep its history.</p>
-      {(error || list.error) && <div className="alert error">{error || list.error}</div>}
+      {list.error && <div className="alert error">{list.error}</div>}
+      {list.loading && !list.data && <p className="muted">Loading meters…</p>}
       {list.data?.map((m) => (
         <Fragment key={m.id}>
           {m.archived && <span className="badge muted">Archived</span>}
@@ -97,16 +98,16 @@ export function UtilityImport({ close, reload, meters }: Props & { meters: Meter
   const [file, setFile] = useState<ReturnType<typeof inspect>>();
   const [mapping, setMapping] = useState<string[]>([]);
   const [check, setCheck] = useState<ReturnType<typeof preview>>();
-  const [error, setError] = useState("");
+  const toast = useToast();
   const [busy, setBusy] = useState(false);
   const saved = useUtilityWrite(reload);
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
-    setError("");
+
     try {
       await fn();
     } catch (e) {
-      setError((e as Error).message);
+      toast({ kind: "error", text: (e as Error).message });
     } finally {
       setBusy(false);
     }
@@ -162,7 +163,7 @@ export function UtilityImport({ close, reload, meters }: Props & { meters: Meter
           </select>
         </label>
       ))}
-      {error && <div className="alert error">{error}</div>}
+      {busy && !file && <p className="muted">Reading columns…</p>}
       {check && (
         <table className="data-table">
           <thead>
@@ -187,6 +188,10 @@ export function UtilityImport({ close, reload, meters }: Props & { meters: Meter
       )}
       {file && (
         <div className="form-actions">
+          <span className="spacer" />
+          <button className="btn" disabled={busy} onClick={close}>
+            Cancel
+          </button>
           {check ? (
             <button
               className="btn primary"

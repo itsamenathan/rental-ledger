@@ -218,7 +218,7 @@ export interface CumulativeSeries {
   role: "current" | "compare";
 }
 
-/** Running total by month for this year vs last year: two lines, end labels, crosshair tooltip, table view. */
+/** Monthly series with gaps, end labels, tooltip and table. Defaults to running profit. */
 export function CumulativeChart({
   series,
   monthlyLabel,
@@ -459,11 +459,13 @@ export function StackedMonthly({
               <tr key={mo}>
                 <td>{monthLabel(mo, "long")}</td>
                 {series.map((s) => (
-                  <td key={s.label} className="num">
+                  <td key={s.label} data-label={s.label} className="num">
                     {money0(s.values[i])}
                   </td>
                 ))}
-                <td className="num">{money0(totals[i])}</td>
+                <td data-label="Total" className="num">
+                  {money0(totals[i])}
+                </td>
               </tr>
             ))}
           </tbody>

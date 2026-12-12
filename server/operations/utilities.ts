@@ -16,6 +16,7 @@ export const utilityOperations = [
   defineOp({
     ...common,
     name: "save_meter",
+    destructive: true,
     description: "Add a utility meter or change its name, unit or archived status by id. Remove only unused meters.",
     input: u.meterInput,
     rest: { method: "POST", path: "/utilities/meters", doc: "{id?, name?, unit?, archived?, remove?}" },
@@ -33,6 +34,7 @@ export const utilityOperations = [
   defineOp({
     ...common,
     name: "set_readings",
+    destructive: true,
     description:
       "Save one or more monthly meter readings. Omitted fields stay unchanged. Use null to clear a value or unlink a transaction.",
     input: z.object({ rows: u.rowsInput }),

@@ -2,8 +2,17 @@ import type { Property } from "./api.ts";
 
 /** URL helpers for the property scope (/<property slug>/… or /all/…, inside the portfolio's basename); see property.tsx. */
 
-/** First path segment after /<property>/ of the pages that also work on every property added up. */
-export const ALL_PAGES = new Set(["", "months", "categories", "recurring", "transactions", "todo", "files"]);
+/** Pages that accept /all/. Utilities prompts for one property instead of adding them up. */
+export const ALL_PAGES = new Set([
+  "",
+  "months",
+  "categories",
+  "recurring",
+  "transactions",
+  "todo",
+  "files",
+  "utilities",
+]);
 
 /** The property a URL segment names: its slug, or an old numeric id. */
 export const propertyFor = (properties: Property[], seg: string | null | undefined) =>

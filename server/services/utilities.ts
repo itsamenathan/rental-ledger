@@ -1,12 +1,12 @@
-import { and, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { tx, type DB } from "../db.ts";
 import { meters as m, readings as r, transactions as t, categories as c } from "../db/schema.ts";
-import { owned, ownedId } from "../ownership.ts";
+import { owned, ownedId, ownedIds } from "../ownership.ts";
 import { ownPropertyId } from "../portfolio.ts";
 import { z } from "zod";
 import { audit, badRequest, notFound, requireWrite, type Actor } from "../context.ts";
 import type { Audits } from "./reversal.ts";
-import { metrics, sum, rankBills } from "./utility-values.ts";
+import { metrics, sum, rankBills, linkedBill } from "./utility-values.ts";
 import { notFeeImport } from "./fee-sources.ts";
 
 function meterRows(db: DB, property_id: number) {
@@ -70,6 +70,16 @@ export function saveMeter(db: DB, actor: Actor, propertyId: number, raw: unknown
       unit: input.unit ?? before?.unit ?? "",
       archived: input.archived ?? before?.archived ?? false,
     };
+    if (
+      before &&
+      values.unit !== before.unit &&
+      db
+        .select({ id: r.id })
+        .from(r)
+        .where(and(owned(db, r), eq(r.meterId, before.id), isNotNull(r.usage)))
+        .get()
+    )
+      throw badRequest("This meter has usage. Add a new meter for a different unit.");
     let meter: Meter | null;
     if (before && input.remove) {
       if (
@@ -106,7 +116,7 @@ export function saveMeter(db: DB, actor: Actor, propertyId: number, raw: unknown
 
 export const readingInput = z.object({
   meter_id: id,
-  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+  month: z.string().regex(/^(?:20\d{2}|2100)-(0[1-9]|1[0-2])$/),
   transaction_id: id.nullable().optional(),
   usage: z.number().nonnegative().nullable().optional(),
   bill_cents: z.number().int().nonnegative().nullable().optional(),
@@ -137,7 +147,7 @@ export function saveReadings(db: DB, actor: Actor, propertyId: number, raw: unkn
       if (transactionId != null && transactionId !== before?.transactionId) {
         const match = candidates(db, propertyId, row).find((x) => x.id === transactionId);
         if (!match) throw badRequest("Choose a Utilities payment for this property near the reading month");
-        billCents ??= match.bill_cents;
+        billCents = linkedBill(billCents, before?.transactionId ?? null, match);
       }
       const values = { meterId: meter.id, month: row.month, usage, billCents, transactionId };
       let after: Reading | null = null;
@@ -307,9 +317,36 @@ export function candidates(db: DB, propertyId: number, q: z.infer<typeof candida
 }
 
 export function clearUtilityLinks(db: DB, id: number) {
-  db.update(r)
+  return db
+    .update(r)
     .set({ transactionId: null })
     .where(and(owned(db, r), eq(r.transactionId, id)))
+    .returning({ id: r.id })
+    .all()
+    .map((x) => x.id);
+}
+
+// Undo only recovers still-unlinked readings in the payment's own books.
+export function restoreUtilityLinks(db: DB, transactionId: number, ids: unknown) {
+  if (!Array.isArray(ids) || !ids.length) return;
+  const entry = db
+    .select({ propertyId: t.propertyId })
+    .from(t)
+    .where(and(ownedId(db, t, transactionId), isNull(t.deletedAt)))
+    .get();
+  if (!entry) return;
+  db.update(r)
+    .set({ transactionId })
+    .where(
+      and(
+        ownedIds(db, r, ids),
+        isNull(r.transactionId),
+        inArray(
+          r.meterId,
+          meters(db, entry.propertyId).map((x) => x.id),
+        ),
+      ),
+    )
     .run();
 }
 

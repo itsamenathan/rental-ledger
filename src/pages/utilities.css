@@ -105,3 +105,23 @@
     overflow-wrap: anywhere;
   }
 }
+@media (max-width: 640px) {
+  .utility-chart .data-table:has(td[data-label]) thead {
+    display: none;
+  }
+  .utility-chart .data-table:has(td[data-label]),
+  .utility-chart .data-table:has(td[data-label]) :is(tbody, tr, td) {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .utility-chart td[data-label]:before {
+    content: attr(data-label);
+    float: left;
+    color: var(--text-2);
+  }
+  .utility-chart .data-table:has(td[data-label]) td:first-child {
+    font-weight: 600;
+    background: var(--surface-2);
+  }
+}

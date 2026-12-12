@@ -14,12 +14,9 @@ export function inspect(db: DB, propertyId: number, text: string) {
   const headers = parse(text)[0] ?? [];
   const columns = headers.map((header) => {
     const unit = header.match(/[([]([^\])]+)[\])]/)?.[1]?.trim() ?? "";
-    const bill = /^bill\b|\bbill$/i.test(header.trim());
-    const name = header
-      .replace(/[([][^\])]+[\])]/g, "")
-      .trim()
-      .replace(/^bill\s+|\s+bill$/i, "")
-      .trim();
+    const label = header.replace(/[([][^\])]+[\])]/g, "").trim();
+    const bill = /^bill\b|\bbill$/i.test(label);
+    const name = label.replace(/^bill\s+|\s+bill$/i, "").trim();
     const meter = all.find((x) => x.name.toLowerCase() === name.toLowerCase());
     const special = /^(date|month|total)$/i.test(name);
     const guess = /^(date|month)$/i.test(name)
@@ -27,7 +24,7 @@ export function inspect(db: DB, propertyId: number, text: string) {
       : meter && !special
         ? (bill || !meter.unit ? "bill:" : "usage:") + meter.id
         : "";
-    return { header, name, unit, bill, guess, canCreate: !!name && !special && !meter };
+    return { header, name, unit, bill: bill || !unit, guess, canCreate: !!name && !special && !meter };
   });
   return { columns, mapping: columns.map((c) => c.guess) };
 }

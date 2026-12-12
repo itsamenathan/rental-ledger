@@ -1,4 +1,4 @@
-import { clearUtilityLinks } from "./utilities.ts";
+import { clearUtilityLinks, restoreUtilityLinks } from "./utilities.ts";
 import { and, asc, count, desc, eq, exists, gte, inArray, isNull, lte, ne, not, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { AnyColumn } from "drizzle-orm";
@@ -697,7 +697,7 @@ export function updateTransaction(db: DB, actor: Actor, id: number, raw: unknown
   if (recurringId === undefined && moved && before.recurring_id != null) recurringId = null;
 
   return tx(db, () => {
-    if (propertyId != null && propertyId !== before.property_id) clearUtilityLinks(db, id);
+    const readingIds = propertyId != null && propertyId !== before.property_id ? clearUtilityLinks(db, id) : [];
     db.update(t)
       .set({
         propertyId,
@@ -736,7 +736,9 @@ export function updateTransaction(db: DB, actor: Actor, id: number, raw: unknown
     const after = getTransaction(db, id);
     const { updated_at: _a, updated_by: _b, ...b } = before;
     const { updated_at: _c, updated_by: _d, ...a } = after;
-    audit(db, actor, "update", "transaction", id, diff(b, a));
+    const changes = diff(b, a);
+    if (readingIds.length) changes.utility_readings = [readingIds, []];
+    audit(db, actor, "update", "transaction", id, changes);
     syncFeeRows(db, actor, id, after);
     if (p.start_cadence) {
       trackSeries(db, actor, { transaction_id: id, cadence: p.start_cadence });
@@ -769,12 +771,19 @@ function deleteEntry(db: DB, actor: Actor, id: number, expectedUpdatedAt?: strin
   const stamp = new Date().toISOString();
   for (const rowId of along.ids) {
     const row = rowId === id ? before : getTransaction(db, rowId);
-    clearUtilityLinks(db, rowId);
+    const readingIds = clearUtilityLinks(db, rowId);
     db.update(t)
       .set({ deletedAt: stamp, updatedBy: actor.user.id })
       .where(ownedId(db, t, rowId))
       .run();
-    audit(db, actor, "delete", "transaction", rowId, row);
+    audit(
+      db,
+      actor,
+      "delete",
+      "transaction",
+      rowId,
+      readingIds.length ? { ...row, utility_readings: readingIds } : row,
+    );
   }
   return along;
 }
@@ -812,6 +821,20 @@ export function restoreTransaction(db: DB, actor: Actor, id: number) {
         .set({ deletedAt: null, updatedBy: actor.user.id })
         .where(ownedId(db, t, rowId))
         .run();
+      const deletion = db
+        .select({ changes: auditLog.changes })
+        .from(auditLog)
+        .where(
+          and(
+            owned(db, auditLog),
+            eq(auditLog.entity, "transaction"),
+            eq(auditLog.entityId, rowId),
+            eq(auditLog.action, "delete"),
+          ),
+        )
+        .orderBy(desc(auditLog.id))
+        .get();
+      restoreUtilityLinks(db, rowId, (deletion?.changes as { utility_readings?: unknown } | null)?.utility_readings);
       audit(db, actor, "restore", "transaction", rowId);
     }
     return getTransaction(db, id);
@@ -1092,10 +1115,11 @@ export const ledgerAudits = {
   // no id: a category merge names no single entry
   "transaction:update": ({ entityId: id, changes }) =>
     id
-      ? putBack(changes, RESTORABLE_ENTRY_FIELDS, `on transaction #${id}`, (db, a, patch) =>
+      ? putBack(changes, RESTORABLE_ENTRY_FIELDS, `on transaction #${id}`, (db, a, patch) => {
           // refund:true skips the sign check: we're restoring values that were valid before
-          updateTransaction(db, a, id, { ...patch, refund: true }),
-        )
+          updateTransaction(db, a, id, { ...patch, refund: true });
+          if (Array.isArray(changes.utility_readings)) restoreUtilityLinks(db, id, changes.utility_readings[0]);
+        })
       : null,
   "transaction:delete": ({ entityId: id }) =>
     id ? { describe: `Restore transaction #${id}`, run: (db, a) => restoreTransaction(db, a, id) } : null,

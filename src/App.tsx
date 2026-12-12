@@ -304,6 +304,7 @@ function Shell() {
   const [moreOpen, setMoreOpen] = useState(false);
   /** Where a nav item goes: pages under this property; "Property" is its settings page. */
   const href = (to: string) => (to === "/property" ? scope.settingsPath : scope.path(to));
+  const visible = (to: string) => to !== "/utilities" || scope.property?.track_utilities;
   const moreActive = MOBILE_MORE.flatMap((g) => g.items).some((to) => loc.pathname.startsWith(href(to)));
   // leaving the page closes the More menu, however it was left (the back button too)
   const [menuPath, setMenuPath] = useState(loc.pathname);
@@ -370,8 +371,7 @@ function Shell() {
           {SIDEBAR.map((g) => (
             <div key={g.title} className="nav-group">
               {g.title && <div className="nav-title">{g.title}</div>}
-              {g.items.map((to) => {
-                if (to === "/utilities" && !scope.property?.track_utilities) return null;
+              {g.items.filter(visible).map((to) => {
                 const n = NAV.find((x) => x.to === to)!;
                 return (
                   <NavLink key={to} to={href(to)} end={to === "/"}>
@@ -489,8 +489,7 @@ function Shell() {
             {MOBILE_MORE.map((g) => (
               <div key={g.items[0]} className="more-group">
                 {g.title && <div className="nav-title">{g.title}</div>}
-                {g.items.map((to) => {
-                  if (to === "/utilities" && !scope.property?.track_utilities) return null;
+                {g.items.filter(visible).map((to) => {
                   const n = NAV.find((x) => x.to === to)!;
                   return (
                     <NavLink key={to} to={href(to)} onClick={() => setMoreOpen(false)}>

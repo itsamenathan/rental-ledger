@@ -25,8 +25,10 @@ it("starts with three meters and keeps them when switched off", () => {
   const { db, actor } = setup();
   const meters = u.meters(db, 1);
   expect(meters.map((m) => m.name)).toEqual(["Electric", "Water", "Gas"]);
+  u.saveReadings(db, actor, 1, [{ meter_id: 1, month: "2026-01", usage: 72 }]);
   for (const track_utilities of [false, true]) props.updateProperty(db, actor, 1, { track_utilities });
   expect(u.meters(db, 1)).toEqual(meters);
+  expect(u.yearGrid(db, 1, 2026).months[0]!.cells[0]!.usage).toBe(72);
 });
 it("edits meters and readings without losing blanks or zero", () => {
   const { db, actor } = setup();
@@ -49,7 +51,9 @@ it("edits meters and readings without losing blanks or zero", () => {
       name: "Power",
       archived,
     });
-  expect(() => u.saveReadings(db, { ...actor, canWrite: false }, 1, [])).toThrow();
+  expect(() =>
+    u.saveReadings(db, { ...actor, canWrite: false }, 1, [{ meter_id: 1, month: "2026-01", usage: 10 }]),
+  ).toThrow();
 });
 it("ranks exact bills first, keeps split amounts and clears links on trash", () => {
   const { db, actor } = setup();
@@ -107,4 +111,31 @@ it("does not restore a link when its payment has moved to another property", asy
   ledger.updateTransaction(db, actor, payment.id, { property_id: other.id });
   undoAudit(db, actor, unlink.audit_id);
   expect(u.yearGrid(db, 1, 2026).months[0]!.cells[0]).toMatchObject({ transaction_id: null, bill_cents: 800 });
+});
+it("restores payment links with the transaction", () => {
+  const { db, actor } = setup();
+  const payment = ledger.createTransaction(db, actor, { date: "2026-01-01", amount: -8, category: "Utilities" });
+  const row = { month: "2026-01", meter_id: 1, transaction_id: payment.id };
+  u.saveReadings(db, actor, 1, [row]);
+  ledger.deleteTransaction(db, actor, payment.id);
+  ledger.restoreTransaction(db, actor, payment.id);
+  expect(u.yearGrid(db, 1, 2026).months[0]!.cells[0]).toMatchObject(row);
+});
+it("protects historical units and rejects months the grid cannot open", () => {
+  const { db, actor } = setup();
+  const row = { meter_id: 1, month: "2026-01", usage: 0 };
+  u.saveReadings(db, actor, 1, [row]);
+  expect(() => u.saveMeter(db, actor, 1, { id: 1, unit: "" })).toThrow(/unit/);
+  expect(() => u.saveReadings(db, actor, 1, [{ ...row, month: "1999-01" }])).toThrow();
+});
+it("recognizes bill suffixes before units and creates bill-only meters", async () => {
+  const { db, actor } = setup();
+  const csv = await import("./services/utility-import.ts");
+  const text = "Date,Electric Bill (kWh),Trash\n2026-01-05,4,12";
+  const { mapping } = csv.inspect(db, 1, text);
+  expect(mapping[1]).toBe("bill:1");
+  mapping[2] = "new:2";
+  csv.commit(db, actor, 1, { text, mapping });
+  expect(u.meters(db, 1).at(-1)).toMatchObject({ name: "Trash", unit: "" });
+  expect(u.yearGrid(db, 1, 2026).total).toBe(1600);
 });

@@ -27,3 +27,11 @@ export function rankBills<T extends { date: string; bill_cents: number; subcateg
     (a, b) => score(b) - score(a) || Math.abs(Date.parse(a.date) - middle) - Math.abs(Date.parse(b.date) - middle),
   );
 }
+
+export function linkedBill(
+  bill: number | null,
+  previousId: number | null,
+  payment: { id: number; bill_cents: number } | null,
+) {
+  return payment && payment.id !== previousId && bill === null ? payment.bill_cents : bill;
+}
