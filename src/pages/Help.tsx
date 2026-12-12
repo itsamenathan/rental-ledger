@@ -289,6 +289,38 @@ const HELP_SECTIONS: Section[] = [
     ),
   },
   {
+    id: "mortgage",
+    group: "Staying on top",
+    title: "Mortgage",
+    summary: "Track statements, loan balances and estimated payoff dates.",
+    body: (
+      <>
+        <p>
+          In property settings, turn on Track mortgage. Open Mortgage under Money and add a loan. Enter the scheduled
+          monthly principal and interest without escrow. Turning tracking off keeps your history.
+        </p>
+        <p>
+          Copy each statement’s payment breakdown and ending balances. Include extra principal in principal paid. Leave
+          the rate blank to carry forward the previous rate. Saving another statement for the same month updates it.
+          Check any warnings against the lender’s figures.
+        </p>
+        <p>
+          Link a mortgage payment from the same month or either adjacent month. A link leaves the transaction and your
+          statement amounts unchanged. Deleting the payment clears its link.
+        </p>
+        <p>
+          The estimate starts with the latest balance and assumes the same rate and scheduled payment. Try an extra
+          monthly amount to see the interest saved. Close a refinanced loan to keep its history and add a new loan for
+          the replacement.
+        </p>
+        <p>
+          On Tax, compare the statement total and months covered with Form 1098. Use this copies the interest into the
+          form. Review it before saving.
+        </p>
+      </>
+    ),
+  },
+  {
     id: "utilities",
     group: "Staying on top",
     title: "Utilities",

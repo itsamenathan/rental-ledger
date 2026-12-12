@@ -1,6 +1,6 @@
 import { api } from "./api.ts";
 import { useToast } from "./hooks.ts";
-export function useUtilityWrite(reload: () => Promise<unknown>) {
+export function useAuditedWrite(reload: () => Promise<unknown>) {
   const toast = useToast();
   return (audit: number, text: string, label = "Undo") => {
     void reload();

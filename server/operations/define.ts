@@ -27,6 +27,7 @@ export const AREAS = {
   categories: { title: "Categories" },
   properties: { title: "Properties" },
   utilities: { title: "Utilities" },
+  mortgage: { title: "Mortgage" },
   occupancy: { title: "Occupancy and owner stays" },
   calendar: { title: "Booking calendar" },
   manager: {

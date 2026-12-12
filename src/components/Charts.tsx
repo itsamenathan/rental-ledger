@@ -222,12 +222,14 @@ export interface CumulativeSeries {
 export function CumulativeChart({
   series,
   monthlyLabel,
+  balanceHistory = false,
   format,
   months,
   onPick,
 }: {
   series: CumulativeSeries[];
   monthlyLabel?: string;
+  balanceHistory?: boolean;
   format?: (v: number) => string;
   months: string[];
   onPick?: (month: string) => void;
@@ -241,7 +243,15 @@ export function CumulativeChart({
   const iw = width - m.l - m.r;
   const ih = height - m.t - m.b;
   const all = series.flatMap((s) => s.values.filter((v): v is number => v != null));
-  const [lo, hi, step] = niceDomain(Math.min(0, ...all), Math.max(0, ...all));
+  // A mortgage may fall only a few percent across several years. Keep the change visible.
+  const min = Math.min(...all),
+    max = Math.max(...all);
+  const interval = niceMax((max - min) / 4);
+  const [lo, hi, step] =
+    balanceHistory && max > min
+      ? [Math.floor(min / interval) * interval, Math.ceil(max / interval) * interval, interval]
+      : niceDomain(Math.min(0, ...all), Math.max(0, ...all));
+  const label = (month: string) => monthLabel(month, "long") + (balanceHistory ? " " + month.slice(0, 4) : "");
   const y = (v: number) => m.t + ih - ((v - lo) / (hi - lo || 1)) * ih;
   const band = iw / months.length;
   const x = (i: number) => m.l + band * i + band / 2;
@@ -292,7 +302,7 @@ export function CumulativeChart({
           <tbody>
             {months.map((mo, i) => (
               <tr key={mo}>
-                <td>{monthLabel(mo, "long")}</td>
+                <td>{label(mo)}</td>
                 {series.map((s) => (
                   <td key={s.label} className="num">
                     {s.values[i] == null ? "—" : display(s.values[i])}
@@ -314,13 +324,19 @@ export function CumulativeChart({
               <g key={t}>
                 <line className={t === 0 ? "axis" : "grid"} x1={m.l} x2={width - m.r} y1={y(t)} y2={y(t)} />
                 <text className="tick" x={m.l - 8} y={y(t)} dy="0.32em" textAnchor="end">
-                  {format ? format(t) : moneyCompact(t)}
+                  {format ? format(t) : balanceHistory && step < 1000 ? money0(t) : moneyCompact(t)}
                 </text>
               </g>
             ))}
             {months.map((mo, i) => (
               <text key={mo} className="tick" x={x(i)} y={height - 8} textAnchor="middle">
-                {width < 480 ? monthLabel(mo).slice(0, 1) : monthLabel(mo)}
+                {balanceHistory
+                  ? i % Math.ceil(54 / band) === 0
+                    ? monthLabel(mo) + " ’" + mo.slice(2, 4)
+                    : ""
+                  : width < 480
+                    ? monthLabel(mo).slice(0, 1)
+                    : monthLabel(mo)}
               </text>
             ))}
             {hover !== null && <line className="crosshair" x1={x(hover)} x2={x(hover)} y1={m.t} y2={m.t + ih} />}
@@ -370,7 +386,7 @@ export function CumulativeChart({
             <div className="tooltip" style={{ left: Math.min(width - 180, Math.max(0, x(hover) - 85)), top: 4 }}>
               <strong>
                 {!monthlyLabel && "Through "}
-                {monthLabel(months[hover]!, "long")}
+                {label(months[hover]!)}
               </strong>
               {series.map((s) => (
                 <div key={s.label}>

@@ -154,6 +154,14 @@ _Avoid_: Net, payout amount
 What a platform kept out of a **Payout**, recorded as an expense plus the same amount back as income so the **Deposit** stays at the bank's figure.
 _Avoid_: Commission (that's the **Category** it goes in)
 
+### Mortgage
+
+**Loan**:
+A mortgage on one **Property**, with its own terms and payment history. A closed loan keeps its history.
+
+**Statement**:
+A lender’s record of one month’s payment breakdown and ending balances for a **Loan**. Say “Mortgage statement” where it could be confused with a **Manager statement**.
+
 ### Utilities
 
 **Utility**:

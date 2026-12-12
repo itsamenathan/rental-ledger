@@ -41,6 +41,8 @@ const RULES = [
   [s.managerDocuments, { property: s.managerDocuments.propertyId }],
   [s.managerAcknowledgements, { property: s.managerAcknowledgements.propertyId }],
   [s.invoiceRepeatDismissals, { property: s.invoiceRepeatDismissals.propertyId }],
+  [s.loans, { property: s.loans.property_id }],
+  [s.mortgageStatements, { parent: s.loans, column: s.mortgageStatements.loan_id }],
   [s.utilities, { property: s.utilities.propertyId }],
   [s.utilityReadings, { parent: s.utilities, column: s.utilityReadings.utilityId }],
   [s.bills, { property: s.bills.propertyId }],

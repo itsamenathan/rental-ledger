@@ -11,6 +11,7 @@ import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "rental-portfolios-"));
+const mortgage = await import("./services/mortgage.ts");
 const utilities = await import("./services/utilities.ts");
 
 const { openDb, setDb } = await import("./db.ts");
@@ -108,6 +109,22 @@ async function seedPortfolio(actor: Actor, tag: string, amount: number) {
     series_id: series.id,
     month: "2026-02",
     note: `${tag} dismissal`,
+  });
+  const { loan } = mortgage.saveLoan(db, actor, property.id, {
+    nickname: tag + " mortgage",
+    rate: 5,
+    original_cents: 20000000,
+    payment_cents: 120000,
+    term_months: 360,
+    first_payment: "2026-01-01",
+  });
+  mortgage.saveStatement(db, actor, property.id, {
+    loan_id: loan.id,
+    date: "2026-01-01",
+    total_cents: 120000,
+    interest_cents: 80000,
+    principal_cents: 40000,
+    balance_cents: 19960000,
   });
   const utility = utilities.saveUtility(db, actor, property.id, { name: tag + " power", unit: "kWh" }).utility!;
   const utilityBill = utilities.saveBill(db, actor, property.id, { name: tag + " city", covers: [utility.id] }).bill!;

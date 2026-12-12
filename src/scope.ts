@@ -12,6 +12,7 @@ export const ALL_PAGES = new Set([
   "todo",
   "files",
   "utilities",
+  "mortgage",
 ]);
 
 /** The property a URL segment names: its slug, or an old numeric id. */

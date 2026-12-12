@@ -1,4 +1,4 @@
-import { useUtilityWrite } from "../utility-write.ts";
+import { useAuditedWrite } from "../audited-write.ts";
 import { useState } from "react";
 import type { setup, saveUtility, saveBill, yearGrid } from "../../server/services/utilities.ts";
 import type { inspect, preview, commit } from "../../server/services/utility-import.ts";
@@ -20,7 +20,7 @@ export function SetupEditor({ close, reload }: Props) {
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState<Form | null>(null);
   const toast = useToast();
-  const saved = useUtilityWrite(() => Promise.all([reload(), list.reload()]));
+  const saved = useAuditedWrite(() => Promise.all([reload(), list.reload()]));
   const utilities = list.data?.utilities ?? [];
   const bills = list.data?.bills ?? [];
   async function save(kind: "utility" | "bill", json: object, text: string) {
@@ -247,7 +247,7 @@ export function UtilityImport({ close, reload, grid }: Props & { grid: ReturnTyp
   const [check, setCheck] = useState<ReturnType<typeof preview>>();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  const saved = useUtilityWrite(reload);
+  const saved = useAuditedWrite(reload);
   const utilities = grid.utilities.filter((x) => !x.archived);
   const bills = grid.bills.filter((x) => !x.archived);
   const run = async (fn: () => Promise<void>) => {

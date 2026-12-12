@@ -56,6 +56,7 @@ export const propertyInput = z.object({
   notes: z.string().max(5000).default(""),
   archived: z.boolean().default(false),
   track_utilities: z.boolean().default(false),
+  track_mortgage: z.boolean().default(false),
   state_tax_location_id: z
     .string()
     .trim()
@@ -76,6 +77,7 @@ const toProperty = (r: PropertyRow) => ({
   notes: r.notes,
   archived: r.archived,
   track_utilities: r.trackUtilities,
+  track_mortgage: r.trackMortgage,
   state_tax_location_id: r.stateTaxLocationId,
 });
 export type Property = ReturnType<typeof toProperty>;
@@ -98,6 +100,7 @@ const propertyValues = (p: Partial<z.infer<typeof propertyInput>>, current: Part
   notes: p.notes,
   archived: p.archived,
   trackUtilities: p.track_utilities,
+  trackMortgage: p.track_mortgage,
   stateTaxLocationId: p.state_tax_location_id,
 });
 
@@ -236,6 +239,7 @@ export const RESTORABLE_PROPERTY_FIELDS = [
   "notes",
   "archived",
   "track_utilities",
+  "track_mortgage",
   "state_tax_location_id",
   "slug",
 ] as const satisfies readonly (keyof z.output<typeof propertyInput>)[];

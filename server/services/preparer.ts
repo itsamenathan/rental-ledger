@@ -14,6 +14,7 @@ import { transactionsCsv } from "./csv.ts";
 import { listAllTransactions } from "./ledger.ts";
 import { personalUseRanges } from "./owner-stays.ts";
 import { taxReport, taxReportCsv } from "./reports.ts";
+import { annual } from "./mortgage.ts";
 import { stateTaxSummaryLines } from "./state-tax.ts";
 import { worksheetPdf } from "./worksheet-pdf.ts";
 import { gatedZipStream, type ZipSource } from "./zip.ts";
@@ -135,6 +136,16 @@ export async function preparerWorksheet(db: DB, year: number, propertyId: number
 
 export async function preparerPackage(db: DB, actor: Actor | null, year: number, propertyId: number) {
   const r = taxReport(db, year, propertyId);
+  const mortgages = r.property.track_mortgage
+    ? annual(db, propertyId, year).details.map(
+        (x) =>
+          x.nickname +
+          " — year-end balance " +
+          usd(x.balance_cents / 100) +
+          ", interest paid " +
+          usd(x.interest_cents / 100),
+      )
+    : [];
   const t = transactions;
   const items = listAllTransactions(db, { year, property_id: r.property.id, sort: "date_asc" });
 
@@ -172,7 +183,9 @@ export async function preparerPackage(db: DB, actor: Actor | null, year: number,
     { name: worksheetFile(year), data: worksheet },
     {
       name: "Summary.txt",
-      data: Buffer.from(summaryText(r, receipts.length, stateTaxSummaryLines(db, r.property.id, year))),
+      data: Buffer.from(
+        summaryText(r, receipts.length, [...mortgages, ...stateTaxSummaryLines(db, r.property.id, year)]),
+      ),
     },
     { name: `Tax summary ${year}.csv`, data: Buffer.from(taxReportCsv(r)) },
     { name: `Transactions ${year}.csv`, data: Buffer.from(transactionsCsv(items)) },

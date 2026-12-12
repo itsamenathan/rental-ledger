@@ -573,6 +573,7 @@ function PropertyModal({
       notes: p.notes ?? "",
       archived: !!p.archived,
       track_utilities: !!p.track_utilities,
+      track_mortgage: !!p.track_mortgage,
       state_tax_location_id: p.state_tax_location_id ?? "",
     };
     try {
@@ -659,6 +660,14 @@ function PropertyModal({
             onChange={(e) => setEditing({ ...editing, track_utilities: e.target.checked })}
           />{" "}
           Track utility usage
+        </label>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={!!editing.track_mortgage}
+            onChange={(e) => setEditing({ ...editing, track_mortgage: e.target.checked })}
+          />{" "}
+          Track mortgage
         </label>
         <label>
           State sales tax Location ID
