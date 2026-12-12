@@ -207,6 +207,14 @@ export async function editQueued(
 const pendingFor = async (userId: number, txId: number, op: OutboxOp) =>
   (await listOutbox(userId)).filter((e) => e.op === op && e.tx_id === txId);
 
+/** A later schedule choice supersedes either kind of earlier choice waiting on this device. */
+export function mergeEdits(prior: Record<string, unknown> | null | undefined, next: Record<string, unknown>) {
+  const patch = { ...prior, ...next };
+  if ("start_cadence" in next) delete patch.recurring_id;
+  else if ("recurring_id" in next) delete patch.start_cadence;
+  return patch;
+}
+
 /** Queue changed fields (and receipts) for an existing entry; merges with changes already waiting for it. */
 export async function enqueueUpdate(opts: {
   userId: number;
@@ -220,7 +228,7 @@ export async function enqueueUpdate(opts: {
   if (prior) {
     await put({
       ...prior,
-      patch: { ...prior.patch, ...opts.patch },
+      patch: mergeEdits(prior.patch, opts.patch),
       files: [...prior.files, ...files],
       label: opts.label,
       date: asText(opts.patch.date) || prior.date,

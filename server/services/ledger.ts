@@ -12,7 +12,7 @@ import { missingReceiptIds, needsReceipt } from "./receipts.ts";
 import { owned, ownedId, ownedIds } from "../ownership.ts";
 import { currentPortfolioId, ownPropertyId } from "../portfolio.ts";
 import { claimUploads, uploadIds } from "./uploads.ts";
-import { assertSeriesFits, autoLinkEntry } from "./recurring.ts";
+import { assertSeriesFits, autoLinkEntry, trackInput, trackSeries } from "./recurring.ts";
 import { putBack, type Audits } from "./reversal.ts";
 import { getCategory, resolveCategory, savedSubcategories, type Category } from "./categories.ts";
 import { resolvePropertyId } from "./properties.ts";
@@ -109,6 +109,9 @@ export const transactionPatch = z.object({
     .optional()
     .describe("The entry's updated_at when it was read; if it has changed since, the update is refused (409)"),
 });
+
+// Starting a schedule belongs to a single form edit, never to a bulk patch.
+export const singleTransactionPatch = transactionPatch.extend({ start_cadence: trackInput.shape.cadence });
 
 /** Refuse a change made against an older copy of the entry (409 with the current entry as `details.current`). */
 function assertUnchanged(current: Transaction, expected: string | null | undefined) {
@@ -655,7 +658,7 @@ export function createTransaction(db: DB, actor: Actor | null, raw: unknown, opt
 
 export function updateTransaction(db: DB, actor: Actor, id: number, raw: unknown): Transaction {
   requireWrite(actor);
-  const p = transactionPatch.parse(raw);
+  const p = singleTransactionPatch.parse(raw);
   const before = getTransaction(db, id);
   assertUnchanged(before, p.expected_updated_at);
   const category =
@@ -678,7 +681,8 @@ export function updateTransaction(db: DB, actor: Actor, id: number, raw: unknown
     p.property_id != null || p.property != null ? resolvePropertyId(db, p.property_id ?? p.property) : undefined;
   // Renaming a vendor or subcategory keeps an entry in its recurring bill; moving it to another property or category
   // takes it out (the bill is that property's, and the entry is a different kind of payment now).
-  let recurringId = p.recurring_id;
+  if (p.start_cadence && p.recurring_id != null) throw badRequest("Choose an existing schedule or start a new one");
+  let recurringId = p.start_cadence ? null : p.recurring_id;
   if (recurringId != null) assertSeriesFits(db, recurringId, propertyId ?? before.property_id);
   const moved = (propertyId ?? before.property_id) !== before.property_id || category.id !== before.category_id;
   if (recurringId === undefined && moved && before.recurring_id != null) recurringId = null;
@@ -713,13 +717,21 @@ export function updateTransaction(db: DB, actor: Actor, id: number, raw: unknown
     const renamed =
       (p.vendor !== undefined && norm(p.vendor) !== norm(before.vendor)) ||
       (p.subcategory !== undefined && norm(p.subcategory) !== norm(before.subcategory));
-    if (p.recurring_id === undefined && ((before.recurring_id == null && (renamed || moved)) || recurringId === null))
+    if (
+      !p.start_cadence &&
+      p.recurring_id === undefined &&
+      ((before.recurring_id == null && (renamed || moved)) || recurringId === null)
+    )
       autoLinkEntry(db, id);
     const after = getTransaction(db, id);
     const { updated_at: _a, updated_by: _b, ...b } = before;
     const { updated_at: _c, updated_by: _d, ...a } = after;
     audit(db, actor, "update", "transaction", id, diff(b, a));
     syncFeeRows(db, actor, id, after);
+    if (p.start_cadence) {
+      trackSeries(db, actor, { transaction_id: id, cadence: p.start_cadence });
+      return getTransaction(db, id);
+    }
     return after;
   });
 }

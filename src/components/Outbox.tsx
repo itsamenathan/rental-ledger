@@ -150,6 +150,7 @@ const FIELD_LABELS: Record<string, string> = {
   needs_review: "Needs review",
   review_note: "Review note",
   recurring_id: "Recurring transaction",
+  start_cadence: "New schedule (months)",
 };
 
 /** What a waiting entry does, in a few words. */

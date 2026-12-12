@@ -1,3 +1,4 @@
+import { mergeEdits } from "./outbox.ts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   changedFields,
@@ -233,6 +234,14 @@ describe("an edit", () => {
     expect(changedFields(saved, amount)).toEqual({ amount: -99, refund: false });
     const category = payloadOf(pickCategory(ctx, editing(), REPAIRS), { recurringId: 4 });
     expect(changedFields(saved, category)).toEqual({ category_id: REPAIRS, allocation: null, refund: false });
+  });
+
+  it("keeps a new cadence in an offline edit until another schedule replaces it", () => {
+    const patch = changedFields(saved, { ...payloadOf(editing(), { recurringId: 4 }), start_cadence: 3 });
+    expect(patch).toEqual({ start_cadence: 3 });
+    expect(mergeEdits({ recurring_id: 2 }, patch)).toEqual(patch);
+    expect(mergeEdits(patch, { description: "new" })).toEqual({ ...patch, description: "new" });
+    expect(mergeEdits(patch, { recurring_id: null })).toEqual({ recurring_id: null });
   });
 
   it("sends recurring_id only when another bill is picked in the form", () => {

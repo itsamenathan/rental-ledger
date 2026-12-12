@@ -1,13 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import {
-  api,
-  ApiError,
-  type Allocation,
-  type Attachment,
-  type Recurring,
-  type Transaction,
-  trackRecurring,
-} from "../api.ts";
+import { api, ApiError, type Allocation, type Attachment, type Recurring, type Transaction } from "../api.ts";
 import { fmtDate, fmtDayDate, money, today } from "../format.ts";
 import { useApi, useSession, useProperty, useConfirm } from "../hooks.ts";
 import {
@@ -145,7 +137,7 @@ export default function TxForm({
     depNote,
     recurringId,
   } = draft;
-  /** "New … bill" picked: after saving, the entry starts a recurring bill with this cadence */
+  /** "New … bill" picked: the edit starts a recurring bill with this cadence */
   const [newCadence, setNewCadence] = useState<number | null>(null);
   const bills = useApi<Recurring>(existing && !queued ? `recurring?property=${existing.property_id}` : null);
   const receipts = useReceiptUploads({ stage: !queued });
@@ -223,7 +215,7 @@ export default function TxForm({
     const save = toSave(ctx, draft, existing ? { recurringId: existing.recurring_id } : undefined);
     if (save.draft !== draft) setDraft(save.draft);
     if (save.error !== null) return setError(save.error);
-    const { payload } = save;
+    const payload = existing && newCadence ? { ...save.payload, start_cadence: newCadence } : save.payload;
     const label = `${category?.name ?? "Transaction"}${vendor ? ` (${vendor})` : ""} · ${money(payload.amount)}`;
     const resetForAnother = () => {
       clientIdRef.current = newClientId();
@@ -302,16 +294,6 @@ export default function TxForm({
           // The entry is saved. Saving again returns it (same client_id); add the receipt to it from Transactions.
           throw new Error(
             `The transaction was saved, but the receipt was refused: ${(err as Error).message}. Open the transaction from Transactions to attach another file.`,
-          );
-        }
-      }
-      if (newCadence && existing) {
-        try {
-          await trackRecurring(saved.id, { cadence: newCadence });
-          saved = { ...saved, recurring_id: (await api<Transaction>(`transactions/${saved.id}`)).recurring_id };
-        } catch (err) {
-          throw new Error(
-            `The transaction was saved, but it couldn't start a recurring transaction: ${(err as Error).message}`,
           );
         }
       }
@@ -573,8 +555,7 @@ export default function TxForm({
                     const v = e.target.value;
                     if (v.startsWith("new:")) {
                       setNewCadence(Number(v.slice(4)));
-                      // out of its current bill first; the new one takes it after the save
-                      set({ recurringId: existing.recurring_id != null ? null : undefined });
+                      set({ recurringId: undefined });
                     } else {
                       setNewCadence(null);
                       set({ recurringId: v ? Number(v) : null });

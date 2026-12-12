@@ -42,6 +42,23 @@ describe("recurring bills", () => {
       trackSeries(db, actor, { transaction_id: sug.transaction_ids[0] });
   };
 
+  it("switches schedules with the guarded edit and rejects stale replay", () => {
+    const { db, actor, add } = setup();
+    const row = add("2026-10-01", -10, "Utilities");
+    const old = trackSeries(db, actor, { transaction_id: row.id, cadence: 1 });
+    const patch = { description: "changed", start_cadence: 3 };
+    expect(() => ledger.updateTransaction(db, actor, row.id, { ...patch, expected_updated_at: "stale" })).toThrow(
+      /changed since/,
+    );
+    expect(ledger.getTransaction(db, row.id).recurring_id).toBe(old.id);
+    const updated = ledger.updateTransaction(db, actor, row.id, { ...patch, expected_updated_at: row.updated_at });
+    expect(updated.description).toBe("changed");
+    expect(updated.recurring_id).not.toBe(old.id);
+    expect(recurring(db, { today: TODAY }).series).toContainEqual(
+      expect.objectContaining({ id: updated.recurring_id, cadence: 3 }),
+    );
+  });
+
   it("suggests entries on a steady schedule, and nothing is a bill until it's confirmed", () => {
     const { db, actor, add } = setup();
     for (const m of months("2025-11", 12)) add(`${m}-01`, -69.95, "Utilities", { subcategory: "Internet" });

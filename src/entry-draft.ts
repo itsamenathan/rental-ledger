@@ -109,6 +109,7 @@ export function changedFields(before: Seed, payload: Record<string, unknown>) {
     if (!same) patch[k] = now;
   }
   if ("amount" in patch || "category_id" in patch) patch.refund = payload.refund;
+  if (payload.start_cadence != null) patch.start_cadence = payload.start_cadence;
   return patch;
 }
 
