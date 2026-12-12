@@ -1,3 +1,4 @@
+import { signOut } from "./sign-out.ts";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
@@ -284,6 +285,23 @@ export function useAct(onChanged: () => void): Act {
       onChanged();
     } catch (e) {
       toast({ text: (e as Error).message, kind: "error" });
+    }
+  };
+}
+
+export function useSignOut(userId: number | undefined, onLogout: () => void) {
+  const confirm = useConfirm();
+  const toast = useToast();
+  const busy = useRef(false);
+  return async () => {
+    if (userId == null || busy.current) return;
+    busy.current = true;
+    try {
+      if (await signOut(userId, confirm)) onLogout();
+    } catch {
+      toast({ kind: "error", text: "Couldn’t sign out. Check your connection and try again." });
+    } finally {
+      busy.current = false;
     }
   };
 }
