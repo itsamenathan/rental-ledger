@@ -110,10 +110,19 @@ export function setOutboxPortfolios(portfolios: PortfolioRef[]) {
 }
 const portfolioOf = (e: OutboxEntry) => e.portfolio_id ?? known.legacy;
 
-export async function listOutbox(userId: number): Promise<OutboxEntry[]> {
+async function loginOutbox(userId: number) {
   const all = await run("readonly", (s) => s.getAll() as IDBRequest<OutboxEntry[]>);
-  return all
-    .filter((e) => e.user_id === userId && known.current != null && portfolioOf(e) === known.current)
+  return all.filter((e) => e.user_id === userId);
+}
+
+/** Signing out applies to the whole login, even work saved before portfolios existed. */
+export async function countOfflineChanges(userId: number) {
+  return (await loginOutbox(userId)).length;
+}
+
+export async function listOutbox(userId: number): Promise<OutboxEntry[]> {
+  return (await loginOutbox(userId))
+    .filter((e) => known.current != null && portfolioOf(e) === known.current)
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 
