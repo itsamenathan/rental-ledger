@@ -20,6 +20,11 @@ its classes and tokens rather than adding new ones for something a class already
 - Save with `api()` (or `useApi` to read). A successful write fires `SAVED_EVENT` and the nav's To do badge reloads,
   so a page never tells it to by hand.
 
+- On phones, Add transaction replaces bottom navigation with the save actions. Keep Cancel in the header and a
+  shortcut to any duplicate warning beside Save. An edit dialog opened from this page keeps its own footer.
+- On desktop, keep the Occupancy column labels and Transactions headings visible while scrolling. Active filters
+  travel with the Transactions headings so a long list keeps its context.
+
 ## Page skeleton
 
 ```tsx

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import HelpLink from "../components/HelpLink.tsx";
 import { qs, type Allocation, type Transaction, type TxList } from "../api.ts";
@@ -12,6 +12,23 @@ import { txParts } from "../month-view.ts";
 import { useApi, usePendingByEntry, useSession, useToast, useScopedPath } from "../hooks.ts";
 
 export default function AddEntry() {
+  // Some phone browsers shrink only the visual viewport when the keyboard opens.
+  const formCard = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const placeActions = () => {
+      const inset = viewport.scale === 1 ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0;
+      formCard.current?.style.setProperty("--keyboard-inset", `${inset}px`);
+    };
+    placeActions();
+    viewport.addEventListener("resize", placeActions);
+    viewport.addEventListener("scroll", placeActions);
+    return () => {
+      viewport.removeEventListener("resize", placeActions);
+      viewport.removeEventListener("scroll", placeActions);
+    };
+  }, []);
   const scoped = useScopedPath();
   const [added, setAdded] = useState<Transaction[]>([]);
   const [editing, setEditing] = useState<number | null>(null);
@@ -56,29 +73,40 @@ export default function AddEntry() {
     pending,
   };
 
+  const returnTo = scoped(back?.startsWith("/") ? back : "/transactions");
+  const shortcuts = (
+    <div className="head-actions">
+      <Link to={scoped(`/months/${thisMonth()}?record=1`)} className="btn">
+        Record this month's payments
+      </Link>
+      <Link to={scoped("/import")} className="btn">
+        Import CSV
+      </Link>
+    </div>
+  );
   return (
-    <div className="page narrow">
+    <div className="page narrow add-page">
       <header className="page-head">
+        <Link className="link add-mobile" to={returnTo}>
+          Cancel
+        </Link>
         <h1>
           Add transaction <HelpLink topic="entries" />
         </h1>
-        <div className="head-actions">
-          <Link to={scoped(`/months/${thisMonth()}?record=1`)} className="btn">
-            Record this month's payments
-          </Link>
-          <Link to={scoped("/import")} className="btn">
-            Import CSV
-          </Link>
-        </div>
+        <div className="add-desktop">{shortcuts}</div>
+        <details className="add-mobile">
+          <summary className="link">Other ways to add</summary>
+          {shortcuts}
+        </details>
       </header>
-      <div className="card">
+      <div className="card add-form" ref={formCard}>
         <TxForm
           key={params.toString()}
           prefill={prefill}
           onSaved={(t, { another }) => {
             setAdded((a) => [t, ...a]);
             toast({ text: `Saved ${txParts(t).main} ${money(Math.abs(t.amount))}`, kind: "ok" });
-            if (!another) void navigate(scoped(back?.startsWith("/") ? back : "/transactions"));
+            if (!another) void navigate(returnTo);
           }}
           onQueued={(text) => toast({ text, kind: "ok" })}
           onOpenEntry={setEditing}

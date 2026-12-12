@@ -129,7 +129,7 @@ export default function Occupancy() {
           <span className="tile-value">{tot.owner}</span>
         </div>
       </div>
-      <div className="card table-card">
+      <div className="card table-card occupancy-grid">
         <table className="data-table occ-table">
           <thead>
             <tr>
