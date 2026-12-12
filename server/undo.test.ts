@@ -1,3 +1,4 @@
+import * as utilities from "./services/utilities.ts";
 /**
  * Undo from the change history, swept over every audited `entity:action` (`services/audit-registry.ts`). Each reversible
  * pair makes the write through its service, undoes it and reads the earlier state back; then does the same with the
@@ -301,6 +302,30 @@ const CASES: Record<string, (w: World) => Case> = {
     };
   },
 
+  "meter:save": (w) => ({
+    write: () => {
+      const { meter } = utilities.saveMeter(w.db, w.actor, w.pid, { name: "Gas" });
+      return { entityId: meter!.id, changes: { before: null, after: { ...meter, propertyId: w.pid } } };
+    },
+    state: () => utilities.meters(w.db, w.pid),
+    describe: () => "Undo meter change",
+  }),
+  "reading:save": (w) => {
+    utilities.ensureMeters(w.db, w.pid);
+    return {
+      write: () => {
+        utilities.saveReadings(w.db, w.actor, w.pid, [
+          { meter_id: utilities.meters(w.db, w.pid)[0]!.id, month: "2026-04", usage: 0 },
+        ]);
+        return {
+          entityId: w.pid,
+          changes: { changes: [{ before: null, after: utilities.propertyReadings(w.db, w.pid)[0] }] },
+        };
+      },
+      state: () => utilities.propertyReadings(w.db, w.pid),
+      describe: () => "Undo utility readings",
+    };
+  },
   "occupancy:create": (w) => ({
     write: () => {
       const row = rental.upsertOccupancy(w.db, w.actor, { property_id: w.pid, ...MONTH });

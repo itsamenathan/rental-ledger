@@ -154,6 +154,14 @@ _Avoid_: Net, payout amount
 What a platform kept out of a **Payout**, recorded as an expense plus the same amount back as income so the **Deposit** stays at the bank's figure.
 _Avoid_: Commission (that's the **Category** it goes in)
 
+### Utilities
+
+**Meter**:
+A utility tracked for one **Property**, with a name and an optional unit. A meter without a unit tracks bills only.
+
+**Reading**:
+One month of usage or a bill for a **Meter**, optionally linked to a **Transaction**.
+
 ### Stays and occupancy
 
 **Reservation**:

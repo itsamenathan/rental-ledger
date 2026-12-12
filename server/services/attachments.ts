@@ -1,3 +1,4 @@
+import { usageLinks } from "./utilities.ts";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { tx, type DB } from "../db.ts";
@@ -264,7 +265,12 @@ export function linkAttachment(db: DB, actor: Actor, id: number, raw: unknown): 
 /** One entry with its linked entries (`links`: a deposit's fee and add-back) and its attachments. */
 export function transactionDetail(db: DB, id: number) {
   const t = getTransaction(db, id);
-  return { ...t, links: linksFor(db, [t]).get(id) ?? [], attachments: listAttachments(db, id) };
+  return {
+    ...t,
+    usage: usageLinks(db, id),
+    links: linksFor(db, [t]).get(id) ?? [],
+    attachments: listAttachments(db, id),
+  };
 }
 
 /** Files aren't undone from the history. */

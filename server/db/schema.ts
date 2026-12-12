@@ -10,6 +10,7 @@ import {
   foreignKey,
   index,
   integer,
+  real,
   primaryKey,
   sqliteTable,
   text,
@@ -185,6 +186,7 @@ export const properties = sqliteTable(
       .$type<Record<string, unknown>>()
       .notNull()
       .default({}),
+    trackUtilities: integer("track_utilities", { mode: "boolean" }).notNull().default(false),
     /** The state sales-tax account's Location ID for this property's quarterly return (services/state-tax.ts). */
     stateTaxLocationId: text("state_tax_location_id").notNull().default(""),
     createdAt: createdAt(),
@@ -794,4 +796,33 @@ export const stateTaxFilings = sqliteTable(
       .where(sql`${t.transactionId} IS NOT NULL`),
     check("state_tax_filings_quarter_check", sql`${t.quarter} BETWEEN 1 AND 4`),
   ],
+);
+
+export const meters = sqliteTable(
+  "meters",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    propertyId: integer("property_id")
+      .notNull()
+      .references(() => properties.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    unit: text("unit").notNull().default(""),
+    position: integer("position").notNull(),
+    archived: integer("archived", { mode: "boolean" }).notNull().default(false),
+  },
+  (t) => [uniqueIndex("meter_name").on(t.propertyId, sql`lower(${t.name})`)],
+);
+export const readings = sqliteTable(
+  "readings",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    meterId: integer("meter_id")
+      .notNull()
+      .references(() => meters.id),
+    month: text("month").notNull(),
+    usage: real("usage"),
+    billCents: integer("bill_cents"),
+    transactionId: integer("transaction_id").references(() => transactions.id, { onDelete: "set null" }),
+  },
+  (t) => [uniqueIndex("meter_month").on(t.meterId, t.month), index("reading_transaction").on(t.transactionId)],
 );

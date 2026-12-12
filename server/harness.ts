@@ -508,6 +508,10 @@ export function generate(today: Date) {
 
   return {
     rows: rows.sort((a, b) => a.date.localeCompare(b.date)),
+    utilityMonths: months
+      .slice(-25, -1)
+      .map(([y, m]) => ymOf(y, m))
+      .filter((_, i) => i !== 19),
     occupancy,
     stays: stayList,
     directStays,
@@ -879,6 +883,7 @@ async function reset() {
   const db = getDb();
 
   const property = props.createProperty(db, null, {
+    track_utilities: true,
     name: "Harbor View Cottage",
     slug: "harbor-view",
     address: "12 Example Lane",
@@ -898,6 +903,7 @@ async function reset() {
 
   const today = process.env.HARNESS_TODAY ? new Date(`${process.env.HARNESS_TODAY}T12:00:00Z`) : new Date();
   const data = generate(today);
+  const utilities = await import("./services/utilities.ts");
   const todayIso = today.toISOString().slice(0, 10);
   const airbnbSince = new Date(today.getTime() - 60 * 86_400_000).toISOString().slice(0, 10);
   const receipts: { id: number; row: Row }[] = [];
@@ -905,13 +911,37 @@ async function reset() {
     for (const { category, ...rule } of data.receiptRules)
       cats.updateCategory(db, admin, cats.resolveCategory(db, category).id, rule);
     for (const name of data.receiptExclusions) addReceiptExclusion(db, admin, { name });
+    const payments = new Map<string, number>();
     for (const r of data.rows) {
       const { receipt, trash, ...input } = r;
       const t = ledger.createTransaction(db, admin, { ...input, property_id: property.id });
+      if (!trash && r.category === "Utilities") payments.set(r.date.slice(0, 7) + r.subcategory, t.id);
       if (receipt) receipts.push({ id: t.id, row: r });
       if (trash) ledger.deleteTransaction(db, admin, t.id);
     }
     for (const r of data.subcategoryRules) setSubcategoryReceiptRule(db, admin, r);
+    const meters = utilities.meters(db, property.id);
+    utilities.saveReadings(
+      db,
+      admin,
+      property.id,
+      data.utilityMonths.flatMap((month, i) =>
+        meters.map((meter, j) => {
+          const transaction_id = payments.get(month + meter.name);
+          return {
+            meter_id: meter.id,
+            month,
+            usage: [
+              780 + Math.round(220 * Math.cos((i * Math.PI) / 6)) + i * 4,
+              i === 12 ? 0 : 3 + (i % 6),
+              40 + Math.round(25 * Math.cos((i * Math.PI) / 6)),
+            ][j],
+            transaction_id,
+            bill_cents: transaction_id ? undefined : [12000, 7200, 5500][j]! + i * 31,
+          };
+        }),
+      ),
+    );
     for (const o of data.occupancy) rental.upsertOccupancy(db, admin, { ...o, property_id: property.id });
     // Booking calendar: two platform feeds from "files" (no link, so nothing hits the network).
     const since = (platform: "airbnb" | "vrbo") => (platform === "airbnb" ? airbnbSince : "");

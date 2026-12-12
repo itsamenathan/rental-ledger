@@ -1,3 +1,4 @@
+import { meters, propertyReadings } from "./utilities.ts";
 /**
  * "Download everything": everything in the current portfolio as one zip, for its own people (a whole-server backup
  * holds every portfolio, so it's only for the server's administrator). CSVs a spreadsheet opens, plus the receipts
@@ -32,6 +33,7 @@ const README = (name: string, when: string) => `${name}: exported from Rental Le
 Transactions.csv       every transaction (signed amounts: income positive, expenses negative)
 Properties.csv         the properties, with their address and type
 Categories.csv         categories and their subcategories, with receipt rules
+UtilityUsage.csv       monthly usage and bills by property and meter
 Occupancy.csv          nights booked, owner nights and check-ins per property and month
 Owner stays.csv        personal-use stays by date (checkout day not counted)
 Tax years.csv          per-year inputs such as Form 1098 mortgage interest and escrow amounts
@@ -124,6 +126,27 @@ export function portfolioExport(db: DB, actor: Actor | null) {
             .filter((s) => s.categoryId === c.id)
             .map((s) => ({ category: c.name, subcategory: s.name, kind: c.kind, receipt_policy: s.rule ?? "" })),
         ]),
+      ),
+    },
+    {
+      name: "UtilityUsage.csv",
+      data: csv(
+        props.flatMap((p) => {
+          const all = meters(db, p.id);
+          return propertyReadings(db, p.id).map((x) => {
+            const meter = all.find((v) => v.id === x.meterId)!;
+            return {
+              property: p.name,
+              month: x.month,
+              meter: meter.name,
+              unit: meter.unit,
+              archived: meter.archived,
+              usage: x.usage,
+              bill: x.billCents === null ? null : x.billCents / 100,
+              transaction_id: x.transactionId,
+            };
+          });
+        }),
       ),
     },
     { name: "Occupancy.csv", data: csv(occupancyRows(db).map((o) => ({ ...o }))) },

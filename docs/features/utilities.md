@@ -1,0 +1,26 @@
+# Utilities
+
+Tracking belongs to a property because its meters and payments belong to the same books. The flag in
+the property editor controls the Money and More links for everyone using that property. It starts off.
+Enabling with no meters creates Electric (kWh), Water (TGAL) and Gas (therms). Switching off preserves
+all records, including in backups and UtilityUsage.csv in Download everything.
+
+A meter name is unique within the property, even when archived. Archive hides the meter from the grid,
+totals and charts. Restore brings it back. Only empty meters can be removed. A meter without a unit
+tracks bills alone. Each reading records that month's use and positive bill cents independently.
+Blank is missing, zero is measured. The grid shows the difference in units from last year's same month
+and the rate in dollars per unit for positive usage. Rates, changes and totals are derived.
+
+The picker considers live Utilities expenses on this property in the adjacent months and the reading
+month, excluding payout fees. Exact amount takes priority over subcategory, then proximity to mid-month.
+Several readings can point to one payment. A new link fills a blank bill once. The amount stays independent
+when the payment changes, moves to another property or is deleted. Moving or deleting clears the link.
+
+The web import reads a wide CSV with a Date column, Electric (kWh), Bill Electric and similar columns.
+Check the suggested mapping and choose whether to create meters from unmatched headers. Total is ignored
+by default. Preview reports invalid and repeated rows. Commit checks again, skipping each meter and month
+already present. Undo import removes unchanged imported readings. New meters have their own history entries.
+Mappings are discarded. See server/services/utility-import.ts and server/services/utilities.ts.
+
+The operations in server/operations/utilities.ts expose meters, reading batches and suggested payments to
+REST and MCP. Use transaction_id on an individual reading to link a payment or null to unlink it.

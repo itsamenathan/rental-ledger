@@ -1,3 +1,5 @@
+import { ensureMeters } from "./utilities.ts";
+import { tx } from "../db.ts";
 /**
  * Properties: the separate books within a portfolio, their tax worksheet details, and resolving a caller's property
  * (name, id or "all") to an id.
@@ -54,6 +56,7 @@ export const propertyInput = z.object({
   ...worksheetDetails,
   notes: z.string().max(5000).default(""),
   archived: z.boolean().default(false),
+  track_utilities: z.boolean().default(false),
   state_tax_location_id: z
     .string()
     .trim()
@@ -73,6 +76,7 @@ const toProperty = (r: PropertyRow) => ({
   ...(r.worksheetDetails as Partial<WorksheetDetails>),
   notes: r.notes,
   archived: r.archived,
+  track_utilities: r.trackUtilities,
   state_tax_location_id: r.stateTaxLocationId,
 });
 export type Property = ReturnType<typeof toProperty>;
@@ -94,6 +98,7 @@ const propertyValues = (p: Partial<z.infer<typeof propertyInput>>, current: Part
   address: p.address,
   notes: p.notes,
   archived: p.archived,
+  trackUtilities: p.track_utilities,
   stateTaxLocationId: p.state_tax_location_id,
 });
 
@@ -147,28 +152,34 @@ export function createProperty(db: DB, actor: Actor | null, raw: unknown) {
     throw badRequest("A property with that name already exists");
   if (p.slug != null) checkPropertySlug(db, null, p.slug);
   const slug = p.slug ?? uniqueSlug(p.name, RESERVED_PROPERTY_SLUGS, (s) => !!propertyBySlug(db, s), "property");
-  const { id } = db
-    .insert(properties)
-    .values({ ...propertyValues(p), name: p.name, slug, portfolioId: currentPortfolioId(db) })
-    .returning({ id: properties.id })
-    .get();
-  audit(db, actor, "create", "property", id, p);
-  return getProperty(db, id);
+  return tx(db, () => {
+    const { id } = db
+      .insert(properties)
+      .values({ ...propertyValues(p), name: p.name, slug, portfolioId: currentPortfolioId(db) })
+      .returning({ id: properties.id })
+      .get();
+    if (p.track_utilities) ensureMeters(db, id);
+    audit(db, actor, "create", "property", id, p);
+    return getProperty(db, id);
+  });
 }
 
 export function updateProperty(db: DB, actor: Actor, id: number, raw: unknown) {
   requireWrite(actor);
-  const before = getProperty(db, id);
-  const p = parsePatch(propertyInput, raw);
-  if (p.slug != null) checkPropertySlug(db, id, p.slug);
-  if (Object.keys(p).length)
-    db.update(properties)
-      .set(propertyValues(p, before))
-      .where(ownedId(db, properties, id))
-      .run();
-  const after = getProperty(db, id);
-  audit(db, actor, "update", "property", id, diff(before, after));
-  return after;
+  return tx(db, () => {
+    const before = getProperty(db, id);
+    const p = parsePatch(propertyInput, raw);
+    if (p.slug != null) checkPropertySlug(db, id, p.slug);
+    if (Object.keys(p).length)
+      db.update(properties)
+        .set(propertyValues(p, before))
+        .where(ownedId(db, properties, id))
+        .run();
+    if (p.track_utilities && !before.track_utilities) ensureMeters(db, id);
+    const after = getProperty(db, id);
+    audit(db, actor, "update", "property", id, diff(before, after));
+    return after;
+  });
 }
 
 /** The word that asks a read for every property added up (`property=all`). */
@@ -227,6 +238,7 @@ export const RESTORABLE_PROPERTY_FIELDS = [
   "property_type",
   "notes",
   "archived",
+  "track_utilities",
   "state_tax_location_id",
   "slug",
 ] as const satisfies readonly (keyof z.output<typeof propertyInput>)[];

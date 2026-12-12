@@ -1,3 +1,4 @@
+import { clearUtilityLinks } from "./utilities.ts";
 import { and, asc, count, desc, eq, exists, gte, inArray, isNull, lte, ne, not, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import type { AnyColumn } from "drizzle-orm";
@@ -696,6 +697,7 @@ export function updateTransaction(db: DB, actor: Actor, id: number, raw: unknown
   if (recurringId === undefined && moved && before.recurring_id != null) recurringId = null;
 
   return tx(db, () => {
+    if (propertyId != null && propertyId !== before.property_id) clearUtilityLinks(db, id);
     db.update(t)
       .set({
         propertyId,
@@ -767,6 +769,7 @@ function deleteEntry(db: DB, actor: Actor, id: number, expectedUpdatedAt?: strin
   const stamp = new Date().toISOString();
   for (const rowId of along.ids) {
     const row = rowId === id ? before : getTransaction(db, rowId);
+    clearUtilityLinks(db, rowId);
     db.update(t)
       .set({ deletedAt: stamp, updatedBy: actor.user.id })
       .where(ownedId(db, t, rowId))

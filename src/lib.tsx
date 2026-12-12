@@ -207,10 +207,18 @@ export function AllocationBadge({ value }: { value: "direct" | "indirect" | null
   return <span className={`badge ${value}`}>{value === "direct" ? "Direct" : "Indirect"}</span>;
 }
 
-export function YearSelect({ value, onChange }: { value: number; onChange: (y: number) => void }) {
+export function YearSelect({
+  value,
+  onChange,
+  extraYears = [],
+}: {
+  extraYears?: number[];
+  value: number;
+  onChange: (y: number) => void;
+}) {
   const { overview } = useSession();
   const now = THIS_YEAR;
-  const years = [...new Set([now, ...overview.years])].sort((a, b) => b - a);
+  const years = [...new Set([now, value, ...extraYears, ...overview.years])].sort((a, b) => b - a);
   return (
     <select value={value} onChange={(e) => onChange(Number(e.target.value))} aria-label="Year">
       {years.map((y) => (

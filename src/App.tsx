@@ -1,3 +1,4 @@
+import Utilities from "./pages/Utilities.tsx";
 import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 import { api, DEFAULT_SETTINGS, SAVED_EVENT, type Me } from "./api.ts";
@@ -195,6 +196,7 @@ function Booted() {
 }
 
 const NAV = [
+  { to: "/utilities", label: "Utilities", icon: "M13 2L4 14h7l-1 8 10-13h-8z" },
   { to: "/", label: "Overview", icon: "M3 13h8V3H3zm10 8h8V11h-8zM3 21h8v-6H3zm10-18v6h8V3z" },
   { to: "/todo", label: "To do", icon: "M9 12l2 2 4-4M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" },
   { to: "/statement", label: "Manager", icon: "M4 4h16v16H4zM8 9h8M8 13h8M8 17h5" },
@@ -233,7 +235,10 @@ const NAV = [
 ];
 /** Sidebar groups (Add transaction is a button above them; Settings sits at the bottom). */
 const SIDEBAR: { title?: string; items: string[] }[] = [
-  { title: "Money", items: ["/", "/todo", "/transactions", "/files", "/statement", "/categories", "/recurring"] },
+  {
+    title: "Money",
+    items: ["/", "/todo", "/transactions", "/files", "/statement", "/categories", "/recurring", "/utilities"],
+  },
   { title: "Occupancy", items: ["/calendar", "/occupancy"] },
   { title: "Taxes", items: ["/reports", "/state-tax"] },
 ];
@@ -366,6 +371,7 @@ function Shell() {
             <div key={g.title} className="nav-group">
               {g.title && <div className="nav-title">{g.title}</div>}
               {g.items.map((to) => {
+                if (to === "/utilities" && !scope.property?.track_utilities) return null;
                 const n = NAV.find((x) => x.to === to)!;
                 return (
                   <NavLink key={to} to={href(to)} end={to === "/"}>
@@ -416,6 +422,7 @@ function Shell() {
                   <Route path="months/:ym" element={<MonthPage />} />
                   <Route path="categories" element={<Categories />} />
                   <Route path="recurring" element={<RecurringPage />} />
+                  <Route path="utilities" element={<Utilities />} />
                   <Route path="transactions" element={<Transactions />} />
                   <Route path="add" element={canWrite ? <AddEntry /> : <Navigate to={scope.path("/")} />} />
                   <Route path="todo" element={<Todo />} />
@@ -483,6 +490,7 @@ function Shell() {
               <div key={g.items[0]} className="more-group">
                 {g.title && <div className="nav-title">{g.title}</div>}
                 {g.items.map((to) => {
+                  if (to === "/utilities" && !scope.property?.track_utilities) return null;
                   const n = NAV.find((x) => x.to === to)!;
                   return (
                     <NavLink key={to} to={href(to)} onClick={() => setMoreOpen(false)}>

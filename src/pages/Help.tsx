@@ -289,6 +289,39 @@ const HELP_SECTIONS: Section[] = [
     ),
   },
   {
+    id: "utilities",
+    group: "Staying on top",
+    title: "Utilities",
+    summary: "Compare monthly use, bills and rates for one property.",
+    body: (
+      <>
+        <p>
+          In property settings, edit the property and turn on Track utility usage. Open Utilities under Money. Switching
+          it off keeps your readings.
+        </p>
+        <p>
+          Use Meters to add, rename or archive a meter. Leave the unit blank for a bill only. Enter the amount used
+          during the month, not the running number on a meter. Leave missing readings blank and enter 0 for no use. Save
+          all your changes together.
+        </p>
+        <p>
+          Link a bill to a Utilities payment from the same month or either adjacent month. Exact amounts come first. A
+          blank bill takes the payment amount. A different amount stays as entered, so several bills can share a
+          payment. Unlink keeps your bill.
+        </p>
+        <p>
+          Import CSV takes a date and separate usage and bill columns. Check the column choices and preview before
+          importing. Only the first row for each month is considered. Existing readings stay in place. Undo import keeps
+          readings you changed afterward.
+        </p>
+        <p>
+          Bills by month add up across active meters. The rate divides the bill by usage above zero. Choose a meter
+          below the grid to compare usage with last year and see how its rate changed.
+        </p>
+      </>
+    ),
+  },
+  {
     id: "recurring",
     group: "Staying on top",
     summary: "Payments the app expects, and the ones that are missing.",

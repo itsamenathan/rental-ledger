@@ -1,3 +1,4 @@
+import * as utilities from "./services/utilities.ts";
 /**
  * Portfolio isolation (docs/plans/portfolios.md). Two portfolios get the same kinds of data; portfolio B's carry
  * "canary" text and an odd amount. Signed in to A, every REST route and MCP tool is called (with B's ids where a route
@@ -108,6 +109,8 @@ async function seedPortfolio(actor: Actor, tag: string, amount: number) {
     month: "2026-02",
     note: `${tag} dismissal`,
   });
+  const meter = utilities.saveMeter(db, actor, property.id, { name: tag + " power", unit: "kWh" }).meter!;
+  utilities.saveReadings(db, actor, property.id, [{ meter_id: meter.id, month: "2026-02", usage: amount }]);
   const occupancy = rental.upsertOccupancy(db, actor, {
     property_id: property.id,
     month: "2026-02",
@@ -1341,7 +1344,9 @@ describe("roles, the server's administrator and invites", () => {
       return { names: entries.map((e) => e.name), all: texts.join("\n") };
     };
     const a = await download(aCookie, `?portfolio=${aSlug}`);
-    expect(a.names).toEqual(expect.arrayContaining(["Transactions.csv", "Categories.csv", "README.txt"]));
+    expect(a.names).toEqual(
+      expect.arrayContaining(["Transactions.csv", "Categories.csv", "UtilityUsage.csv", "README.txt"]),
+    );
     expect(a.names.some((n) => n.startsWith("Receipts/Alpha Cottage/"))).toBe(true);
     expect(a.all).toContain("AlphaVendor");
     expect(leaks(a.all)).toBe(false);
