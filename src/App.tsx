@@ -9,9 +9,9 @@ import {
   PORTFOLIO_SLUG,
   rememberPortfolio,
 } from "./portfolio.ts";
-import { countOfflineChanges, setOutboxPortfolios } from "./outbox.ts";
+import { setOutboxPortfolios } from "./outbox.ts";
 import { InvitePage, NoPortfolio, ViewingBanner } from "./pages/Portfolios.tsx";
-import { useApi, useProperty, useSession, useConfirm } from "./hooks.ts";
+import { useApi, useProperty, useSession } from "./hooks.ts";
 import { ConfirmProvider, Modal, SessionProvider, ToastProvider } from "./lib.tsx";
 import { OutboxProvider, SyncBanner } from "./components/Outbox.tsx";
 import Overview from "./pages/Overview.tsx";
@@ -54,7 +54,14 @@ export default function App() {
       <BrowserRouter>
         <ToastProvider>
           <Routes>
-            <Route path="/invite/:token" element={<InvitePage />} />
+            <Route
+              path="/invite/:token"
+              element={
+                <ConfirmProvider>
+                  <InvitePage />
+                </ConfirmProvider>
+              }
+            />
           </Routes>
         </ToastProvider>
       </BrowserRouter>
@@ -245,24 +252,7 @@ function BuildVersion() {
 }
 
 function Shell() {
-  const { user, logout: signOut, canWrite } = useSession();
-  const confirm = useConfirm();
-  const logout = async () => {
-    const n = await countOfflineChanges(user.id).catch(() => null);
-    if (
-      n !== 0 &&
-      !(await confirm({
-        title: "Sign out?",
-        message:
-          n === null
-            ? "We couldn’t check for offline changes. Any unsynced changes will stay on this device."
-            : `${n} offline ${n === 1 ? "change hasn’t" : "changes haven’t"} synced across your portfolios. Signing out leaves ${n === 1 ? "it" : "them"} on this device.`,
-        confirm: "Sign out",
-      }))
-    )
-      return;
-    await signOut();
-  };
+  const { user, logout, canWrite } = useSession();
   const scope = useProperty();
   const todo = useApi<TodoSummary>(`todo?${scope.qs}`);
   const loc = useLocation();

@@ -6,7 +6,7 @@
 import { useState, type FormEvent } from "react";
 import { Navigate, useParams } from "react-router";
 import { api, type Me, type PortfolioRef, type Role } from "../api.ts";
-import { useApi, useConfirm, useSession, useToast } from "../hooks.ts";
+import { useApi, useConfirm, useSession, useSignOut, useToast } from "../hooks.ts";
 import { apiUrl, forgetPortfolio, movePortfolio, openPortfolio, PORTFOLIO_SLUG } from "../portfolio.ts";
 import { fmtDate } from "../format.ts";
 import { Modal } from "../lib.tsx";
@@ -83,11 +83,7 @@ export function ViewingBanner() {
 export function NoPortfolio({ me, onLogout }: { me: Me; onLogout: () => void }) {
   const mine = (me.portfolios ?? []).filter((p) => !p.archived);
   const admin = !!me.user?.instance_admin;
-  const signOut = async () => {
-    await api("auth/logout", { method: "POST" });
-    await globalThis.caches?.delete("api-v1").catch(() => false);
-    onLogout();
-  };
+  const signOut = useSignOut(me.user?.id, onLogout);
   return (
     <div className="login">
       <div className="card login-card wide">
@@ -147,6 +143,7 @@ export function InvitePage() {
   const [form, setForm] = useState({ email: "", name: "", password: "" });
   const [error, setError] = useState<string | null>(() => new URLSearchParams(location.search).get("error"));
   const [busy, setBusy] = useState(false);
+  const signOut = useSignOut(me.data?.user?.id, () => location.reload());
   if (!info.data || !me.data || !cfg.data) return <div className="boot">Loading…</div>;
   const accept = async (e?: FormEvent) => {
     e?.preventDefault();
@@ -197,14 +194,7 @@ export function InvitePage() {
                 </button>
                 <p className="muted small">
                   Not you?{" "}
-                  <button
-                    className="link"
-                    onClick={() =>
-                      void api("/api/auth/logout", { method: "POST" })
-                        .then(() => globalThis.caches?.delete("api-v1"))
-                        .finally(() => location.reload())
-                    }
-                  >
+                  <button className="link" onClick={() => void signOut()}>
                     Sign out
                   </button>{" "}
                   and join with another login.

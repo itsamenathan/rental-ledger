@@ -6,6 +6,7 @@ import {
   SessionCtx,
   ToastCtx,
   useSession,
+  useSignOut,
   type ConfirmOptions,
   type Session,
   type Toast,
@@ -30,6 +31,7 @@ export function SessionProvider({
   onLogout: () => void;
   children: ReactNode;
 }) {
+  const logout = useSignOut(user.id, onLogout);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [settings, setSettings] = useState(initialSettings);
@@ -84,12 +86,7 @@ export function SessionProvider({
     overview,
     reloadOverview,
     category: (id) => overview.categories.find((c) => c.id === id),
-    logout: async () => {
-      await api("auth/logout", { method: "POST" });
-      // The service worker keeps the last "who am I" / overview for offline starts; drop them with the session.
-      await globalThis.caches?.delete("api-v1").catch(() => false);
-      onLogout();
-    },
+    logout,
   };
   return <SessionCtx.Provider value={value}>{children}</SessionCtx.Provider>;
 }

@@ -9,3 +9,5 @@
   theirs" in the outbox list).
 - The sign-out warning counts all queued changes for this login on the device, including older changes without a
   portfolio ID. Listing and syncing still use the open portfolio. If the count fails, warn before signing out.
+- Navigation, Account, portfolio selection and invite links use the same sign-out confirmation. Cancelling keeps
+  the session and local data. A failed server request leaves the screen open for another attempt.
