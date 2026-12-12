@@ -7,3 +7,5 @@
   (`createTransaction` returns the existing row), edits send only changed fields plus `expected_updated_at`, and the
   server answers 409 with the current row in `details.current` when the entry changed since ("Keep mine" / "Keep
   theirs" in the outbox list).
+- The sign-out warning counts all queued changes for this login on the device, including older changes without a
+  portfolio ID. Listing and syncing still use the open portfolio. If the count fails, warn before signing out.

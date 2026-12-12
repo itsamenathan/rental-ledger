@@ -9,9 +9,9 @@ import {
   PORTFOLIO_SLUG,
   rememberPortfolio,
 } from "./portfolio.ts";
-import { setOutboxPortfolios } from "./outbox.ts";
+import { countOfflineChanges, setOutboxPortfolios } from "./outbox.ts";
 import { InvitePage, NoPortfolio, ViewingBanner } from "./pages/Portfolios.tsx";
-import { useApi, useOutbox, useProperty, useSession, useConfirm } from "./hooks.ts";
+import { useApi, useProperty, useSession, useConfirm } from "./hooks.ts";
 import { ConfirmProvider, Modal, SessionProvider, ToastProvider } from "./lib.tsx";
 import { OutboxProvider, SyncBanner } from "./components/Outbox.tsx";
 import Overview from "./pages/Overview.tsx";
@@ -246,15 +246,17 @@ function BuildVersion() {
 
 function Shell() {
   const { user, logout: signOut, canWrite } = useSession();
-  const outbox = useOutbox();
   const confirm = useConfirm();
   const logout = async () => {
-    const n = outbox.entries.length;
+    const n = await countOfflineChanges(user.id).catch(() => null);
     if (
-      n &&
+      n !== 0 &&
       !(await confirm({
         title: "Sign out?",
-        message: `${n} saved-offline ${n === 1 ? "transaction hasn't" : "transactions haven't"} synced yet. They stay on this device and send when you sign in again.`,
+        message:
+          n === null
+            ? "We couldn’t check for offline changes. Any unsynced changes will stay on this device."
+            : `${n} offline ${n === 1 ? "change hasn’t" : "changes haven’t"} synced across your portfolios. Signing out leaves ${n === 1 ? "it" : "them"} on this device.`,
         confirm: "Sign out",
       }))
     )

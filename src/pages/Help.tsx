@@ -90,7 +90,8 @@ const HELP_SECTIONS: Section[] = [
           <li>
             Without a connection, new transactions and edits wait on the device and are sent when you're back online. A
             new recurring schedule travels with the edit that starts it. If someone changed the same transaction
-            meanwhile, you choose which version to keep.
+            meanwhile, you choose which version to keep. Signing out leaves unsynced changes from all your portfolios on
+            this device.
           </li>
         </ul>
         <p>
