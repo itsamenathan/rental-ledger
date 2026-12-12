@@ -11,3 +11,5 @@
   portfolio ID. Listing and syncing still use the open portfolio. If the count fails, warn before signing out.
 - Navigation, Account, portfolio selection and invite links use the same sign-out confirmation. Cancelling keeps
   the session and local data. A failed server request leaves the screen open for another attempt.
+- After server sign-out, a failed API cache deletion replaces the app with a warning. Try again repeats only
+  local cleanup. An absent cache is already clean. The outbox and scanner assets are kept.
