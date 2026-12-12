@@ -322,9 +322,17 @@ function transactionFilters(db: DB, q: TransactionQuery): SQL | undefined {
   return and(...where);
 }
 
-export function listTransactions(db: DB, raw: unknown) {
-  const q = transactionQuery.parse(raw);
-  const where = transactionFilters(db, q);
+/** Counts use the same filters as the list without loading a sample row or computing balances. */
+export function countTransactions(db: DB, raw: unknown) {
+  return db
+    .select({ total: count() })
+    .from(t)
+    .innerJoin(categories, eq(categories.id, t.categoryId))
+    .where(transactionFilters(db, transactionQuery.parse(raw)))
+    .get()!.total;
+}
+
+function orderedTransactions(db: DB, q: TransactionQuery, where: SQL | undefined) {
   const order = {
     date_desc: [desc(t.date), desc(t.id)],
     date_asc: [asc(t.date), asc(t.id)],
@@ -333,6 +341,14 @@ export function listTransactions(db: DB, raw: unknown) {
     amount_asc: [asc(t.amountCents), asc(t.id)],
     updated_desc: [desc(t.updatedAt), desc(t.id)],
   }[q.sort];
+  return selectTx(db)
+    .where(where)
+    .orderBy(...order);
+}
+
+export function listTransactions(db: DB, raw: unknown) {
+  const q = transactionQuery.parse(raw);
+  const where = transactionFilters(db, q);
   const agg = db
     .select({
       total: count(),
@@ -344,12 +360,7 @@ export function listTransactions(db: DB, raw: unknown) {
     .innerJoin(categories, eq(categories.id, t.categoryId))
     .where(where)
     .get()!;
-  const items = selectTx(db)
-    .where(where)
-    .orderBy(...order)
-    .limit(q.limit)
-    .offset(q.offset)
-    .all();
+  const items = orderedTransactions(db, q, where).limit(q.limit).offset(q.offset).all();
   // which of these entries still need a receipt (decided only by needsReceipt(), same as To do and Files)
   const missing = new Set(
     items.length
@@ -373,15 +384,10 @@ export function listTransactions(db: DB, raw: unknown) {
   };
 }
 
-/** Every entry the query matches, read a page at a time (one list call stops at 5000): for exports. */
+/** CSV needs every matching row in list order, without pagination, totals, receipt flags or links. */
 export function listAllTransactions(db: DB, raw: Record<string, unknown>) {
-  const out: ReturnType<typeof listTransactions>["items"] = [];
-  const PAGE = 5000;
-  for (let offset = 0; ; offset += PAGE) {
-    const { items } = listTransactions(db, { ...raw, counts: false, limit: PAGE, offset });
-    out.push(...items);
-    if (items.length < PAGE) return out;
-  }
+  const q = transactionQuery.parse({ ...raw, limit: undefined, offset: undefined, counts: undefined });
+  return orderedTransactions(db, q, transactionFilters(db, q)).all();
 }
 
 export interface TxLink {
