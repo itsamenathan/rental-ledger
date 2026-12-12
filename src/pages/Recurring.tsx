@@ -338,7 +338,7 @@ function EditBill({
       !(await confirm({
         title: `Delete ${bill.label}?`,
         message:
-          'Its payments stay in the ledger; they just stop belonging to it, and its "nothing was due" notes go. If they still follow a schedule, they\'re suggested again. To stop being reminded, use Stop tracking instead.',
+          'Your payments stay in Transactions. Deleting the schedule unlinks them and removes its "nothing was due" notes. If they still follow a schedule, they\'re suggested again. To stop being reminded, use Stop tracking instead.',
         confirm: "Delete",
         danger: true,
       }))

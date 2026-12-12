@@ -36,7 +36,7 @@ Rental property bookkeeping. Data model:
 - state sales tax: a quarterly return per property (due the 20th after the quarter ends), filed with only the gross =
   owner payouts of non-Airbnb, non-cancelled stays by check-out date, from saved manager statements. The app never
   computes tax. get_state_tax shows each quarter; mark_state_tax_paid records the payment (creates the Taxes expense)
-  and link_state_tax_expense uses an expense already in the ledger instead. Ask the user for the amount paid.
+  and link_state_tax_expense uses an expense already recorded instead. Ask the user for the amount paid.
 - properties: each rental is separate. Transactions, occupancy, booking calendars, tax-year inputs and manager
   paperwork all belong to one property; categories, receipt rules and import profiles are shared by the properties
   of the portfolio. This API key only ever sees its own portfolio (get_overview names it); "all" means all of its
@@ -54,7 +54,7 @@ Guidance for agents:
   Before importing, call bulk_add_transactions with dry_run=true and inspect
   duplicates/errors.
 - For a bank/card/provider CSV, use inspect_csv (suggests a column mapping, or a saved profile) then
-  preview_csv_import, which flags rows already in the ledger (duplicate) or probably there (possible: same amount
+  preview_csv_import, which flags rows already recorded (duplicate) or possible matches (possible: same amount
   within a few days). Show possible matches to the user before adding them.
 - A Stripe payments export (columns id, Fee, Transfer…) is not a bank file: use preview_stripe_fees and
   import_stripe_fees. Deposits stay as they are; each payout gets its fee as an expense plus the same amount added

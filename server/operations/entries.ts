@@ -14,7 +14,7 @@ const formFields = {
   flag_if_duplicate: z
     .boolean()
     .optional()
-    .describe("Saved offline: flag the entry for review if it looks like one already in the ledger"),
+    .describe("Saved offline: flag the entry for review if it looks like one already recorded"),
 };
 const WEB_ONLY = ["upload_ids", "flag_if_duplicate"];
 

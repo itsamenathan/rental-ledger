@@ -23,7 +23,7 @@ export const previewManagerMonth = defineOp({
   name: "preview_manager_month",
   area: "manager",
   description:
-    "Reconcile the property manager's monthly paperwork against the ledger WITHOUT writing. Pass just `month` to review that month's saved documents (see list_manager_months), or pass the owner-statement CSV text and/or the invoice text (all pages; read the PDF yourself) or parsed invoice lines. Shows which reservation payouts are recorded (Airbnb: one deposit; VRBO: deposit + balance, or batched in Stripe transfers), which invoice lines are missing, and cross-checks (management fee, cleaning, waiver, commission, totals). A missing row with `possible_duplicates` looks like an entry already in the ledger (same amount within 3 days, not matched to anything else): show it to the user before creating it. Run this before apply_manager_month.",
+    "Reconcile the property manager's monthly paperwork against existing transactions WITHOUT writing. Pass just `month` to review that month's saved documents (see list_manager_months), or pass the owner-statement CSV text and/or the invoice text (all pages; read the PDF yourself) or parsed invoice lines. Shows which reservation payouts are recorded (Airbnb: one deposit; VRBO: deposit + balance, or batched in Stripe transfers), which invoice lines are missing, and cross-checks (management fee, cleaning, waiver, commission, totals). A missing row with `possible_duplicates` looks like an entry already recorded (same amount within 3 days, not matched to anything else): show it to the user before creating it. Run this before apply_manager_month.",
   input: manager.previewInput,
   property: "one",
   readOnly: true,

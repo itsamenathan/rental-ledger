@@ -20,7 +20,7 @@
   only `drawText`/`drawLine`/`drawRectangle` there, or teach the stand-in the new call.
 - Starter categories (`DEFAULT_CATEGORIES` in `server/seed.ts`) are the worksheet's lines (a test keeps them equal),
   each with a direct/indirect `default_allocation` that a new entry takes unless it names one
-  (any entry can override it). Tests of ledger logic seed the fixed `TEST_CATEGORIES` (`server/test-categories.ts`)
+  (any entry can override it). Tests of transaction logic seed the fixed `TEST_CATEGORIES` (`server/test-categories.ts`)
   instead, so changing the starters doesn't touch them.
 - Possibly depreciable flag (`possible_depreciation` + `depreciation_note` on an expense, `docs/depreciation.md`): a reminder
   for the preparer only. It changes no totals and calculates nothing; the tax report and preparer package list flagged entries.

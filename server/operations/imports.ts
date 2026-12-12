@@ -73,13 +73,13 @@ export const previewCsvImport = defineOp({
   name: "preview_csv_import",
   area: "csv",
   description:
-    "Apply a column mapping to a CSV and check each row against the ledger WITHOUT writing. Statuses: new, duplicate (same transaction id, or same day + amount), possible (same amount within window_days: ask the user), error, skipped (matched one of mapping.skip_rules [{column, contains}], e.g. money-market sweeps). Each row has a guessed `category` (from the file or vendor history; null = ask). To add rows, pass them to bulk_add_transactions as {date, amount, category, subcategory, vendor, reference, description, account, external_id, property, refund: true} with skip_duplicates=false (the preview already decided).",
+    "Apply a column mapping to a CSV and check each row against existing transactions WITHOUT writing. Statuses: new, duplicate (same transaction id, or same day + amount), possible (same amount within window_days: ask the user), error, skipped (matched one of mapping.skip_rules [{column, contains}], e.g. money-market sweeps). Each row has a guessed `category` (from the file or vendor history; null = ask). To add rows, pass them to bulk_add_transactions as {date, amount, category, subcategory, vendor, reference, description, account, external_id, property, refund: true} with skip_duplicates=false (the preview already decided).",
   input: csvImport.previewInput,
   readOnly: true,
   rest: {
     method: "POST",
     path: "/import/preview",
-    doc: "{text, mapping, property?} each row checked against the ledger",
+    doc: "{text, mapping, property?} each row checked against existing transactions",
   },
   run: ({ db }, input) => csvImport.previewImport(db, input),
   mcpView: previewForAgents,

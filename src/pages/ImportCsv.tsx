@@ -251,10 +251,10 @@ export default function ImportCsv() {
           {result.errors > 0 && <p className="neg">{plural(result.errors, "row")} could not be added.</p>}
           {result.duplicates > 0 && (
             <p className="neg">
-              {plural(result.duplicates, "row")} skipped: the transaction ID is already in the ledger.
+              {plural(result.duplicates, "row")} skipped because the transaction ID is already in use.
             </p>
           )}
-          <p className="muted">From {fileName}. They're in your ledger now; anything flagged is on the To do page.</p>
+          <p className="muted">From {fileName}. Check To do for flagged transactions.</p>
           <div className="form-actions imp-done-actions">
             <Link className="btn primary" to={scoped("/transactions")}>
               View transactions
@@ -352,7 +352,7 @@ function UploadStep({ busy, onFile }: { busy: boolean; onFile: (f: File | undefi
           up for you.
         </li>
         <li>
-          <strong>No duplicates.</strong> Every row is checked against your ledger before anything is added.
+          <strong>Duplicate check.</strong> We compare each row with your transactions before adding it.
         </li>
         <li>
           <strong>Stripe and Airbnb fees.</strong> Drop Stripe's payments export (Payments → Export, all columns) or
@@ -813,7 +813,7 @@ function MapStep(p: MapProps) {
         <details className="imp-advanced">
           <summary>More options: duplicate check, file format</summary>
           <label className="imp-window">
-            A row may already be in the ledger if a transaction has the same amount
+            Check for transactions with the same amount
             <select value={p.windowDays} onChange={(e) => p.setWindowDays(Number(e.target.value))}>
               <option value={0}>on the same day</option>
               {[1, 2, 3, 5, 7].map((n) => (
@@ -1025,7 +1025,7 @@ function ReviewStep({
     ["all", "All", ""],
     ["new", "New", "ok"],
     ["possible", "Possible match", "warn"],
-    ["duplicate", "Already in ledger", "muted"],
+    ["duplicate", "Already recorded", "muted"],
     ["error", "Can't import", "err"],
   ];
   if (needCategory) filters.push(["uncategorized", "Needs category", "warn"]);
@@ -1049,8 +1049,8 @@ function ReviewStep({
       </div>
       {count("possible") > 0 && filter !== "possible" && (
         <p className="alert warn">
-          {plural(count("possible"), "row")} look like {count("possible") === 1 ? "a transaction" : "transactions"}{" "}
-          already in the ledger (same amount, close date). They're left out; tick any that are really new.
+          {plural(count("possible"), "row")} with the same amount and a nearby date may match existing transactions.
+          Tick only the rows that are new.
         </p>
       )}
 
@@ -1215,7 +1215,7 @@ function StatusCell({ row: r, onOpen }: { row: ReviewRow; onOpen: (id: number) =
   return (
     <>
       {r.status === "new" && <span className="badge ok">New</span>}
-      {r.status === "duplicate" && <span className="badge muted">Already in ledger</span>}
+      {r.status === "duplicate" && <span className="badge muted">Already recorded</span>}
       {r.status === "possible" && <span className="badge warn">Possible match</span>}
       {r.category_source === "history" && r.status === "new" && (
         <span className="badge muted" title="Category from earlier transactions with this payee">
@@ -1225,7 +1225,7 @@ function StatusCell({ row: r, onOpen }: { row: ReviewRow; onOpen: (id: number) =
       {r.category_source === "default" && (
         <span
           className="badge warn"
-          title="Nothing like this is in your ledger yet, so it was put in your first income category. Check it's right."
+          title="No similar transaction was found, so we chose your first income category. Check it's right."
         >
           guessed category
         </span>

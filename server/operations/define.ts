@@ -14,7 +14,7 @@ export const AREAS = {
   csv: {
     title: "Importing a CSV export",
     tools:
-      "inspect_csv suggests a column mapping, preview_csv_import checks each row against the ledger without " +
+      "inspect_csv suggests a column mapping, preview_csv_import checks each row against existing transactions without " +
       "writing, then bulk_add_transactions adds the rows; a profile keeps a mapping per bank or provider layout.",
   },
   fees: {

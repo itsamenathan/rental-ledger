@@ -131,7 +131,7 @@ function findFiling(db: DB, propertyId: number, q: QuarterRef) {
     .get();
 }
 
-/** The linked ledger expense as it is now, and anything that no longer agrees with the filing. */
+/** The linked expense as it is now, and anything that no longer agrees with the filing. */
 function linkedExpense(db: DB, f: FilingRow) {
   if (f.transaction_id == null) return { expense: null, expense_warning: null };
   const t = db
@@ -421,7 +421,7 @@ export const clearInput = z.object({
   trash_expense: z
     .boolean()
     .default(false)
-    .describe("Also move the linked expense to the trash (restorable). By default it stays in the ledger."),
+    .describe("Also move the linked expense to the trash (restorable). By default it stays in the books."),
 });
 
 /**
@@ -574,7 +574,7 @@ export function clearStateTaxPaid(db: DB, actor: Actor, raw: unknown) {
     audit(db, actor, "delete", "state_tax_filing", f.id, { ...f, quarter: quarterLabel(q), trashed_expense: trashed });
     return {
       cleared: true,
-      /** the expense that recorded the payment: still in the ledger unless trashed */
+      /** the expense that recorded the payment: still in the books unless trashed */
       transaction_id: f.transaction_id,
       expense_trashed: trashed != null,
       quarter: stateTaxQuarter(db, { property_id: propertyId, ...q }),
@@ -710,7 +710,7 @@ export function stateTaxSummaryLines(db: DB, propertyId: number, year: number, t
         `${left} ${q.status === "in_progress" ? "quarter not over" : "not paid"}; gross from manager statements ${usd(Math.round(q.gross * 100))}`,
       );
   }
-  L.push("  The payments are in the ledger as expenses (Taxes, direct).", "");
+  L.push("  The payments are recorded as expenses (Taxes, direct).", "");
   return L;
 }
 

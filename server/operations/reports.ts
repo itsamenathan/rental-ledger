@@ -218,8 +218,8 @@ export const markStateTaxPaid = defineOp({
   name: "mark_state_tax_paid",
   area: "reports",
   description:
-    "Record a quarter's state tax return as paid. Creates the ledger expense (category Taxes or Taxes - other, no subcategory, " +
-    "direct, negative amount) and links it. If the payment is already in the ledger, use link_state_tax_expense " +
+    "Record a quarter's state tax return as paid. Creates an expense (category Taxes or Taxes - other, no subcategory, " +
+    "direct, negative amount) and links it. If the payment is already recorded, use link_state_tax_expense " +
     "instead. Sending the same payment twice is safe; a different payment for a paid quarter is refused until " +
     "clear_state_tax_paid.",
   input: stateTax.markPaidInput,
@@ -237,7 +237,7 @@ export const linkStateTaxExpense = defineOp({
   name: "link_state_tax_expense",
   area: "reports",
   description:
-    "Mark a quarter paid by linking an expense already in the ledger (see candidates from get_state_tax), " +
+    "Mark a quarter paid by linking an expense already recorded (see candidates from get_state_tax), " +
     "instead of creating a new one. The paid date and amount default to the expense's.",
   input: stateTax.markPaidInput.extend({ transaction_id: id.describe("The Taxes expense that paid the quarter") }),
   property: "one",
@@ -254,7 +254,7 @@ export const clearStateTaxPaid = defineOp({
   name: "clear_state_tax_paid",
   area: "reports",
   description:
-    "Undo marking a quarter paid. The linked expense stays in the ledger unless trash_expense=true (moves it to " +
+    "Undo marking a quarter paid. The linked expense stays in the books unless trash_expense=true (moves it to " +
     "the trash, restorable). Only with the user's OK.",
   input: stateTax.clearInput,
   property: "one",
@@ -368,7 +368,7 @@ export const deleteRecurring = defineOp({
   name: "delete_recurring",
   area: "todo",
   description:
-    "Delete a recurring bill: its payments stay in the ledger but stop belonging to it, and its 'nothing was due' notes go. To stop being reminded about a bill that ended, prefer update_recurring tracked=false. Only do this when the user confirms.",
+    "Delete a recurring bill: its payments stay in the books but stop belonging to it, and its 'nothing was due' notes go. To stop being reminded about a bill that ended, prefer update_recurring tracked=false. Only do this when the user confirms.",
   input: z.object({ series_id: seriesId }),
   destructive: true,
   rest: {
