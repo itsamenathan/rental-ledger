@@ -22,7 +22,7 @@
   rows' descriptions end "(after a refund)", which the lists read to not call the total what the guest paid, and
   "Deposited" per year counts the matched deposit. A payout with no exact deposit whose own charges' refunds, made by
   the day after its last charge, cover the net is "refunded": no deposit is expected, matched or counted. The
-  preview's `refunds` (the app's "Refunds to check" rows) holds those the ledger needs a look at: `check` (neither a
+  preview's `refunds` (the app's "Refunds to check" rows) lists refunds that need review: `check` (neither a
   deposit nor a negative income entry of its amount, or of that day's refunds together, accounts for it),
   `counted_twice` (both do) and `never_paid` (an entry for a refunded payout). Disputes are `warnings`. Stripe's `Fee` already includes `Application Fee` (the booking
   platform's share). Airbnb: fees = Service fee + Fast pay fee, gross = Paid out + fees (resolution adjustments are

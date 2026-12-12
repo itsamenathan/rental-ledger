@@ -202,7 +202,7 @@ export function previewAirbnb(db: DB, raw: unknown, today = localToday()) {
     if (p.status === "unmatched" && p.arriving && p.arriving >= today) {
       p.status = "pending";
       p.notes = [
-        `On its way: arrives by ${p.arriving}. Import a later export (or this one again) once the deposit is in the ledger.`,
+        `On its way: arrives by ${p.arriving}. Import a later export (or this one again) once you have recorded the deposit.`,
       ];
     }
   payouts.sort((a, b) => b.date.localeCompare(a.date));

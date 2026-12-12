@@ -392,7 +392,7 @@ function setPayoutStatuses(
     if (p.status === "unmatched")
       p.notes.push(
         first && p.date < first
-          ? "Before this property's ledger starts."
+          ? "This payout predates the first transaction for this property."
           : `Expected ${usd(p.net)}. If it's missing, add it as Rental Income and import again.`,
       );
   return checkRefundEntries(db, propertyId, refunds, taken, returned);

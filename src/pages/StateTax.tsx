@@ -434,8 +434,7 @@ function PayModal({
         {q.candidates.length > 0 && (
           <fieldset className="st-mode">
             <label className="check">
-              <input type="radio" checked={mode === "link"} onChange={() => setMode("link")} /> It's already in the
-              ledger
+              <input type="radio" checked={mode === "link"} onChange={() => setMode("link")} /> Link an existing expense
             </label>
             <label className="check">
               <input type="radio" checked={mode === "new"} onChange={() => setMode("new")} /> Add the payment as a new
@@ -541,7 +540,7 @@ function ClearModal({
     <Modal title={`Undo ${q.label} paid`} onClose={onClose}>
       <p>
         {hasExpense
-          ? "The quarter goes back to unpaid. Keep the expense in the ledger (you can link it again), or move it to the trash?"
+          ? "The quarter goes back to unpaid. Keep the expense in your books so you can link it again, or move it to the trash?"
           : "The quarter goes back to unpaid."}
       </p>
       <div className="form-actions">

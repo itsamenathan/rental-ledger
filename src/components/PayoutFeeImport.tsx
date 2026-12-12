@@ -52,7 +52,7 @@ const STATUS: Record<Payout["status"], [string, string]> = {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** Refunds the ledger needs a look at: what to do once at the top, then a row each. */
+/** Refunds to check: what to do once at the top, then a row each. */
 function RefundsCard({ refunds }: { refunds: Refund[] }) {
   const scoped = useScopedPath();
   if (!refunds.length) return null;
@@ -63,8 +63,8 @@ function RefundsCard({ refunds }: { refunds: Refund[] }) {
       </h2>
       {refunds.some((r) => r.kind === "check") && (
         <p className="muted small">
-          Look in your bank around each refund date. If the money left on its own and isn't in the ledger, add it as
-          negative Rental Income. Otherwise do nothing.
+          Look in your bank around each refund date. If the refund left your bank separately and you haven't recorded
+          it, add it as negative Rental Income. Otherwise do nothing.
         </p>
       )}
       <ul className="todo-list">
@@ -245,7 +245,7 @@ export default function PayoutFeeImport({
               <th className="num">{P.gross}</th>
               <th className="num">{P.fees}</th>
               <th className="num">Deposited</th>
-              <th className="num">Fees in the ledger</th>
+              <th className="num">Fees recorded</th>
             </tr>
           </thead>
           <tbody>

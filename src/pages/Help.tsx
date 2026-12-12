@@ -147,8 +147,8 @@ const HELP_SECTIONS: Section[] = [
             up for you.
           </li>
           <li>
-            Every row is checked against your ledger: <strong>duplicate</strong> (already there),{" "}
-            <strong>possible</strong> (same amount a few days apart; look before adding) or new. Skip rules leave out
+            We compare each row with your transactions and label it <strong>Already recorded</strong>,{" "}
+            <strong>Possible match</strong> (same amount a few days apart) or <strong>New</strong>. Skip rules leave out
             rows you never want (e.g. transfers between your own accounts).
           </li>
         </ol>
@@ -164,8 +164,8 @@ const HELP_SECTIONS: Section[] = [
     body: (
       <>
         <p>
-          Stripe pays out what guests paid by card <em>minus its fees</em>, so the deposit in your bank (and your
-          ledger) is net. For taxes the fees are an expense and income is what guests paid. The import adds, for each
+          Stripe pays out what guests paid by card <em>minus its fees</em>, so the deposit you record is the amount that
+          reached your bank. For taxes the fees are an expense and income is what guests paid. The import adds, for each
           payout that matches a deposit, the fees as an expense (Commissions › Stripe) and the same amount back as
           income (Rental Income › Stripe fees), on the deposit's date and linked to it. The deposit itself isn't
           changed, so your bank, manager statements and state tax still match.
@@ -232,8 +232,8 @@ const HELP_SECTIONS: Section[] = [
           </ol>
         </GetFile>
         <p>
-          A payout that hasn't reached your bank yet shows as "Not in the bank yet": import the file again once the
-          deposit is in the ledger. The first import sets Commissions › Airbnb to never need a receipt.
+          A payout that hasn't reached your bank yet shows as "Not in the bank yet": import the file again once you’ve
+          recorded the deposit. The first import sets Commissions › Airbnb to never need a receipt.
         </p>
       </>
     ),
@@ -303,8 +303,8 @@ const HELP_SECTIONS: Section[] = [
           on a missing payment makes the new transaction that payment. On the Recurring page, "New recurring
           transaction" starts one from any of its payments, and Edit changes its name and schedule, or deletes it (its
           payments stay). When an expected payment doesn't show up it's flagged on the Month page and To do. Tell the
-          app a month is fine, or stop tracking one that has ended, and it stops asking. Transactions stay in their
-          ledger either way.
+          app a month is fine, or stop tracking one that has ended, and it stops asking. Either way, the payments stay
+          in your books.
         </p>
       </>
     ),
