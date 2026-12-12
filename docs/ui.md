@@ -56,6 +56,9 @@ its classes and tokens rather than adding new ones for something a class already
 - A card's title is `<h2>`. When the title has actions or a count next to it, wrap them in
   `<div className="section-head"><h2>…</h2><div className="actions">…</div></div>`.
 - A note under a card title is `<p className="muted small">`.
+- A list's own notes (checks that need no action) go inside its card under the rows (`ms-checks`, as on the Manager
+  month page), and a card's own settings go in its foot beside its main button (`ms-add` + `ms-settings`), never in a
+  box at the bottom of the page. Keep both outside a `<details>` fold, so they still show when the list is folded.
 - Folding sections use `<details>`/`<summary>` (the shared triangle comes from index.css).
 
 ## Actions: one class per role

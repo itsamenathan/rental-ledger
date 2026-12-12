@@ -361,7 +361,7 @@ export default function UiGallery() {
           <h2>Empty, and folding</h2>
           <p className="muted">Nothing recorded for November 2026.</p>
           <details>
-            <summary>Checks and options</summary>
+            <summary>More detail</summary>
             <p>Folding sections use details/summary; the triangle comes from index.css.</p>
           </details>
           <div className="tiles">

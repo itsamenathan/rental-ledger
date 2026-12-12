@@ -461,11 +461,10 @@ export function matchMonth(input: MonthInput): MonthMatch {
     const addsUp = (inv: InvoiceInput) => inv.total != null && cents(inv.total) === sumCents(inv.lines);
     // a mismatch is already a parse warning
     const linesAddUp = invoices.length > 0 && invoices.every(addsUp);
-    const managerTotal = (() => {
-      if (!subcategory) return null;
-      const ledgerTotal = -pool.filter((p) => p.subcategory === subcategory).reduce((s, p) => s + p.amountCents, 0);
-      return ledgerTotal + sumCents(todo);
-    })();
+    // What the manager's transactions would total once the lines still to add are in (none without a manager name).
+    const managerTotal = subcategory
+      ? -pool.filter((p) => p.subcategory === subcategory).reduce((s, p) => s + p.amountCents, 0) + sumCents(todo)
+      : null;
     // The invoice adding up and the manager's transactions matching it are one fact when both hold: one check says it.
     if (!(linesAddUp && managerTotal === invoiceCents))
       for (const inv of invoices.filter(addsUp))
