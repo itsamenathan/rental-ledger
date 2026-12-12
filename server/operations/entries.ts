@@ -160,8 +160,8 @@ export const updateTransaction = defineOp({
     "Change fields on a transaction. Only the given fields change. Setting needs_review=false clears the review note.",
   // The service's patch fields leave out the create defaults: zod 4 fills `.default()` values even in optional
   // fields, so the create fields would reset every field left out.
-  input: z.object({ id, ...ledger.transactionPatch.shape, upload_ids: formFields.upload_ids }),
-  mcp: { omit: ["upload_ids"] },
+  input: z.object({ id, ...ledger.singleTransactionPatch.shape, upload_ids: formFields.upload_ids }),
+  mcp: { omit: ["upload_ids", "start_cadence"] },
   rest: { method: "PATCH", path: "/transactions/:id" },
   run: ({ db, actor }, { id, ...patch }) => ledger.updateTransaction(db, actor, id, patch),
 });

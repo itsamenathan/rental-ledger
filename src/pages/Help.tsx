@@ -88,8 +88,9 @@ const HELP_SECTIONS: Section[] = [
             <Link to="/settings/audit">Change history</Link>.
           </li>
           <li>
-            Without a connection, new transactions and edits wait on the device and are sent when you're back online. If
-            someone changed the same transaction meanwhile, you choose which version to keep.
+            Without a connection, new transactions and edits wait on the device and are sent when you're back online. A
+            new recurring schedule travels with the edit that starts it. If someone changed the same transaction
+            meanwhile, you choose which version to keep.
           </li>
         </ul>
         <p>

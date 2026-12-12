@@ -12,8 +12,8 @@
   confirmed with `trackSeries` (`tracked: false` = "Not recurring": the entries link to an untracked series so later ones
   join it and nothing is suggested again). "Not tracked" is the series' flag, "nothing was due" is `recurring_dismissals`
   (`series_id` + month). Record payments, "Add it" (`addLinkFor` → `/add?recurring_id=`) and To do's quick add pass
-  `recurring_id`; the entry form's More → Recurring sets it, or starts a bill from the entry (`trackSeries` after the
-  save). `monthChecklist` items carry `candidates`: unlinked entries of the month with the bill's property, category and
+  `recurring_id`; the entry form's More → Recurring sets it, or starts a bill from the entry (`start_cadence` calls `trackSeries` inside the
+  same guarded edit, including replay). `monthChecklist` items carry `candidates`: unlinked entries of the month with the bill's property, category and
   subcategory, offered as "Is it …? Link" while the bill is unpaid. Suggestions also show on To do ("Might be recurring",
   and `recurring_suggestions` in `todoSummary`; the page reads series, alerts and suggestions from `todoList`, `GET
   /api/todo/list`, which works them out once with the counts), never counted in the badge. `backfillRecurringSeries` (db.ts, after migrating, once per
