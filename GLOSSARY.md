@@ -154,6 +154,20 @@ _Avoid_: Net, payout amount
 What a platform kept out of a **Payout**, recorded as an expense plus the same amount back as income so the **Deposit** stays at the bank's figure.
 _Avoid_: Commission (that's the **Category** it goes in)
 
+### Utilities
+
+**Utility**:
+Something a **Property** uses and measures each month, such as electric in kWh or water in thousand gallons, with a name and a unit.
+_Avoid_: Meter
+
+**Reading**:
+One month's usage of a **Utility**.
+_Avoid_: Bill
+
+**Bill**:
+What a provider charges a **Property** for one or more **Utilities**, with one amount a month that includes taxes and fees, optionally linked to a **Transaction**. A bill can cover no utility (internet), is archived when it is no longer paid, and is not a **Manager invoice** or a **Recurring transaction**.
+_Avoid_: Meter, combined bill, statement
+
 ### Stays and occupancy
 
 **Reservation**:

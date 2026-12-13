@@ -1,3 +1,4 @@
+import { utilityAudits } from "./utilities.ts";
 /**
  * Every `entity:action` the app audits, from the modules that write them (see `reversal.ts`). The list is static, so
  * what it holds doesn't depend on what happens to have been imported. `context.ts` types `audit()` against it; only
@@ -60,6 +61,7 @@ export const AUDITS = collect(
   ownerStayAudits,
   calendarAudits,
   occupancyCalendarAudits,
+  utilityAudits,
   managerDocumentAudits,
   managerStatementAudits,
   invoiceRepeatAudits,

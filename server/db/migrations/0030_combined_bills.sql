@@ -1,0 +1,1 @@
+ALTER TABLE `meters` ADD `covers` text DEFAULT '[]' NOT NULL;

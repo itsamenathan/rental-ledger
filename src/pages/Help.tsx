@@ -289,6 +289,54 @@ const HELP_SECTIONS: Section[] = [
     ),
   },
   {
+    id: "utilities",
+    group: "Staying on top",
+    title: "Utilities",
+    summary: "Track what a property uses each month and what its bills come to.",
+    body: (
+      <>
+        <p>
+          In property settings, edit the property and turn on Track utility usage. Open Utilities under Money. Switching
+          it off keeps everything you entered.
+        </p>
+        <p>
+          The first time, Utilities &amp; bills opens empty. Add each <strong>utility</strong> you measure, such as
+          Electric in kWh or Water in TGAL. Then add each <strong>bill</strong> you get and tick the utilities it
+          covers. One bill can cover several utilities, such as electric and water on one city statement with taxes and
+          fees, while gas has a bill of its own. A bill that covers nothing is for something you only pay for, such as
+          internet.
+        </p>
+        <p>
+          Choose Edit readings to change a month. Enter the amount used during the month, not the running number on a
+          meter, and the full amount of each bill. Leave a month blank if you have no reading and enter 0 for no use.
+          Save all your changes together.
+        </p>
+        <p>
+          If your bills change, say water moves onto the city bill, add the new bill and enter its amounts from then on.
+          The old bills keep their earlier months. Archive a bill or utility you no longer use: its column stays in the
+          years where it has something entered and counts in the totals, but you can’t add to it until you restore it.
+          Saving is blocked if a month would have amounts on two bills that cover the same utility, because the cost
+          would be counted twice.
+        </p>
+        <p>
+          Link a bill to a Utilities payment from the same month or either adjacent month. An exact amount comes first,
+          then a subcategory like the bill’s name or one of its utilities. A blank amount takes the payment’s amount. A
+          different amount stays as entered, so one payment can cover several months. Unlink keeps your amount.
+        </p>
+        <p>
+          Import CSV takes a date column, usage columns and bill columns. Check the column choices and preview before
+          importing. A column that matches nothing can create a utility or a bill. A new bill covers nothing until you
+          edit it in Utilities &amp; bills. Months you have already entered stay as they are, and only the first row for
+          each month is used. Undo import keeps anything you changed afterward.
+        </p>
+        <p>
+          Below the grid, Bills by month stacks what each bill came to, and Usage compares a utility with the same
+          months last year.
+        </p>
+      </>
+    ),
+  },
+  {
     id: "recurring",
     group: "Staying on top",
     summary: "Payments the app expects, and the ones that are missing.",
@@ -503,8 +551,9 @@ const HELP_SECTIONS: Section[] = [
     title: "Your data",
     body: (
       <p>
-        <Link to="/settings/download">Download everything</Link> gives a zip of this portfolio's transactions and files.
-        Whole-server backups and restores are for the server's admin (Settings → Server).
+        <Link to="/settings/download">Download everything</Link> gives a zip of this portfolio's transactions, files and
+        utility readings (UtilityUsage.csv). Whole-server backups and restores are for the server's admin (Settings →
+        Server).
       </p>
     ),
   },

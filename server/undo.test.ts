@@ -10,6 +10,7 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "rental-test-"));
+const utilities = await import("./services/utilities.ts");
 
 const { openDb } = await import("./db.ts");
 const { seedDefaults } = await import("./seed.ts");
@@ -301,6 +302,43 @@ const CASES: Record<string, (w: World) => Case> = {
     };
   },
 
+  "utility:save": (w) => ({
+    write: () => {
+      const { utility } = utilities.saveUtility(w.db, w.actor, w.pid, { name: "Gas", unit: "therms" });
+      return { entityId: utility!.id, changes: { before: null, after: { ...utility, propertyId: w.pid } } };
+    },
+    state: () => utilities.setup(w.db, w.pid).utilities,
+    describe: () => "Undo utility change",
+  }),
+  "bill:save": (w) => ({
+    write: () => {
+      const { bill } = utilities.saveBill(w.db, w.actor, w.pid, { name: "City utilities" });
+      return { entityId: bill!.id, changes: { before: null, after: { ...bill, propertyId: w.pid } } };
+    },
+    state: () => utilities.setup(w.db, w.pid).bills,
+    describe: () => "Undo bill change",
+  }),
+  "utility_data:save": (w) => {
+    const utility = utilities.saveUtility(w.db, w.actor, w.pid, { name: "Gas", unit: "therms" }).utility!;
+    const bill = utilities.saveBill(w.db, w.actor, w.pid, { name: "Gas bill", covers: [utility.id] }).bill!;
+    return {
+      write: () => {
+        utilities.saveMonths(w.db, w.actor, w.pid, {
+          readings: [{ utility_id: utility.id, month: "2026-04", usage: 0 }],
+          amounts: [{ bill_id: bill.id, month: "2026-04", amount_cents: 1234 }],
+        });
+        return {
+          entityId: w.pid,
+          changes: {
+            readings: [{ before: null, after: utilities.propertyReadings(w.db, w.pid)[0] }],
+            amounts: [{ before: null, after: utilities.propertyAmounts(w.db, w.pid)[0] }],
+          },
+        };
+      },
+      state: () => [utilities.propertyReadings(w.db, w.pid), utilities.propertyAmounts(w.db, w.pid)],
+      describe: () => "Undo utility changes",
+    };
+  },
   "occupancy:create": (w) => ({
     write: () => {
       const row = rental.upsertOccupancy(w.db, w.actor, { property_id: w.pid, ...MONTH });

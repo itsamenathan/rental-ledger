@@ -11,6 +11,7 @@ import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "rental-portfolios-"));
+const utilities = await import("./services/utilities.ts");
 
 const { openDb, setDb } = await import("./db.ts");
 const { seedDefaults } = await import("./seed.ts");
@@ -107,6 +108,12 @@ async function seedPortfolio(actor: Actor, tag: string, amount: number) {
     series_id: series.id,
     month: "2026-02",
     note: `${tag} dismissal`,
+  });
+  const utility = utilities.saveUtility(db, actor, property.id, { name: tag + " power", unit: "kWh" }).utility!;
+  const utilityBill = utilities.saveBill(db, actor, property.id, { name: tag + " city", covers: [utility.id] }).bill!;
+  utilities.saveMonths(db, actor, property.id, {
+    readings: [{ utility_id: utility.id, month: "2026-02", usage: amount }],
+    amounts: [{ bill_id: utilityBill.id, month: "2026-02", amount_cents: Math.round(amount * 100) }],
   });
   const occupancy = rental.upsertOccupancy(db, actor, {
     property_id: property.id,
@@ -1341,7 +1348,9 @@ describe("roles, the server's administrator and invites", () => {
       return { names: entries.map((e) => e.name), all: texts.join("\n") };
     };
     const a = await download(aCookie, `?portfolio=${aSlug}`);
-    expect(a.names).toEqual(expect.arrayContaining(["Transactions.csv", "Categories.csv", "README.txt"]));
+    expect(a.names).toEqual(
+      expect.arrayContaining(["Transactions.csv", "Categories.csv", "UtilityUsage.csv", "README.txt"]),
+    );
     expect(a.names.some((n) => n.startsWith("Receipts/Alpha Cottage/"))).toBe(true);
     expect(a.all).toContain("AlphaVendor");
     expect(leaks(a.all)).toBe(false);

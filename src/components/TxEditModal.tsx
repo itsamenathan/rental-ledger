@@ -1,4 +1,5 @@
-import { api, ApiError, type Attachment, type Transaction } from "../api.ts";
+import type { transactionDetail } from "../../server/services/attachments.ts";
+import { api, ApiError, type Transaction } from "../api.ts";
 import { fmtDate, money } from "../format.ts";
 import { useState } from "react";
 import { useApi, useSession, useToast } from "../hooks.ts";
@@ -25,7 +26,7 @@ export default function TxEditModal({
   // A linked entry (e.g. a deposit's Stripe or Airbnb fee) opens in the same dialog.
   const [id, setId] = useState(opened);
   const initial = id === opened ? openedInitial : undefined;
-  const loaded = useApi<Transaction & { attachments: Attachment[] }>(`transactions/${id}`);
+  const loaded = useApi<ReturnType<typeof transactionDetail>>(`transactions/${id}`);
   const { canWrite, user } = useSession();
   const toast = useToast();
   // After opening a linked entry, the previous one's data stays until the new answer arrives: never edit with it.
@@ -105,7 +106,22 @@ export default function TxEditModal({
           }}
           onQueued={queued}
           onDelete={() => void del()}
-          extra={<LinkedPanel t={data} onOpen={setId} />}
+          extra={
+            <>
+              {" "}
+              <LinkedPanel t={data} onOpen={setId} />
+              {!!current?.usage.length && (
+                <section className="linked-panel">
+                  <h3>Goes with a utility bill</h3>
+                  {current.usage.map((x) => (
+                    <p key={x.month + x.name}>
+                      {x.month} · {x.name}
+                    </p>
+                  ))}
+                </section>
+              )}
+            </>
+          }
         />
       ) : (
         <pre className="readonly">{JSON.stringify(data, null, 2)}</pre>

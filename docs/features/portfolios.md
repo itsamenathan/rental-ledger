@@ -48,7 +48,7 @@
   `details.code = "no_access"`; `api()` then fires `PORTFOLIO_LOST_EVENT` and the app forgets the portfolio and starts
   over at `/`.
 - In the app every page lives under `/<property slug>/…` inside the portfolio (`/all/…` for Overview, Month, Categories,
-  Recurring, To do, Transactions, Files; `ALL_PAGES` in `src/scope.ts`), e.g. `/alexs-portfolio/harbor-view/occupancy`.
+  Recurring, To do, Transactions, Files and the Utilities property prompt; `ALL_PAGES` in `src/scope.ts`), e.g. `/alexs-portfolio/harbor-view/occupancy`.
   Property slugs are unique per portfolio, made like portfolio slugs, never `all`/`settings`/`help`/`p`/`dev` or a bare
   number (a number is an old id: `/p/<id>/…` and `/<id>/…` redirect to the slug). `useProperty().key` stays the id (or
   "all") for `qs`, the picker and storage; `.segment` is what goes in the URL. Old URLs redirect to the last property

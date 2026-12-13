@@ -218,19 +218,24 @@ export interface CumulativeSeries {
   role: "current" | "compare";
 }
 
-/** Running total by month for this year vs last year: two lines, end labels, crosshair tooltip, table view. */
+/** Monthly series with gaps, end labels, tooltip and table. Defaults to running profit. */
 export function CumulativeChart({
   series,
+  monthlyLabel,
+  format,
   months,
   onPick,
 }: {
   series: CumulativeSeries[];
+  monthlyLabel?: string;
+  format?: (v: number) => string;
   months: string[];
   onPick?: (month: string) => void;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const [asTable, setAsTable] = useState(false);
+  const display = (v: number | null | undefined) => (v == null ? "—" : format ? format(v) : money0(v));
   const height = 220;
   const m = { t: 14, r: 92, b: 26, l: 56 };
   const iw = width - m.l - m.r;
@@ -243,11 +248,7 @@ export function CumulativeChart({
   const ticks: number[] = [];
   for (let v = lo; v <= hi + 1e-6; v += step) ticks.push(v);
   const path = (vals: (number | null)[]) =>
-    vals
-      .map((v, i) => (v == null ? null : `${x(i)},${y(v)}`))
-      .filter(Boolean)
-      .map((p, i) => `${i ? "L" : "M"}${p}`)
-      .join("");
+    vals.map((v, i) => (v == null ? "" : `${vals[i - 1] == null ? "M" : "L"}${x(i)},${y(v)}`)).join("");
   const last = (vals: (number | null)[]) => {
     for (let i = vals.length - 1; i >= 0; i--) if (vals[i] != null) return i;
     return -1;
@@ -280,7 +281,7 @@ export function CumulativeChart({
         <table className="data-table">
           <thead>
             <tr>
-              <th>Through</th>
+              <th>{monthlyLabel ? "Month" : "Through"}</th>
               {series.map((s) => (
                 <th key={s.label} className="num">
                   {s.label}
@@ -294,7 +295,7 @@ export function CumulativeChart({
                 <td>{monthLabel(mo, "long")}</td>
                 {series.map((s) => (
                   <td key={s.label} className="num">
-                    {s.values[i] == null ? "—" : money0(s.values[i])}
+                    {s.values[i] == null ? "—" : display(s.values[i])}
                   </td>
                 ))}
               </tr>
@@ -303,12 +304,17 @@ export function CumulativeChart({
         </table>
       ) : (
         <div className="chart-plot">
-          <svg width={width} height={height} role="img" aria-label="Running profit by month, this year vs last year">
+          <svg
+            width={width}
+            height={height}
+            role="img"
+            aria-label={monthlyLabel ?? "Running profit by month, this year vs last year"}
+          >
             {ticks.map((t) => (
               <g key={t}>
                 <line className={t === 0 ? "axis" : "grid"} x1={m.l} x2={width - m.r} y1={y(t)} y2={y(t)} />
                 <text className="tick" x={m.l - 8} y={y(t)} dy="0.32em" textAnchor="end">
-                  {moneyCompact(t)}
+                  {format ? format(t) : moneyCompact(t)}
                 </text>
               </g>
             ))}
@@ -321,13 +327,19 @@ export function CumulativeChart({
             {[...series].reverse().map((s) => (
               <path key={s.label} className={`line ${s.role}`} d={path(s.values)} />
             ))}
+            {monthlyLabel &&
+              series.map((s) =>
+                s.values.map((v, i) =>
+                  v == null ? null : <circle key={s.label + i} className={`dot ${s.role}`} cx={x(i)} cy={y(v)} r={3} />,
+                ),
+              )}
             {ends.map((e, k) => (
               <g key={e.s.label}>
                 <circle className={`dot ${e.s.role}`} cx={x(e.i)} cy={y(e.s.values[e.i]!)} r={4.5} />
                 <text className="end-label" x={x(e.i) + 10} y={labelY[k]} dy="0.32em">
                   <tspan className="end-name">{e.s.label}</tspan>
                   <tspan x={x(e.i) + 10} dy="1.15em">
-                    {money0(e.s.values[e.i])}
+                    {display(e.s.values[e.i])}
                   </tspan>
                 </text>
               </g>
@@ -356,11 +368,14 @@ export function CumulativeChart({
           </svg>
           {hover !== null && (
             <div className="tooltip" style={{ left: Math.min(width - 180, Math.max(0, x(hover) - 85)), top: 4 }}>
-              <strong>Through {monthLabel(months[hover]!, "long")}</strong>
+              <strong>
+                {!monthlyLabel && "Through "}
+                {monthLabel(months[hover]!, "long")}
+              </strong>
               {series.map((s) => (
                 <div key={s.label}>
                   <i className={`key line ${s.role}`} /> {s.label}{" "}
-                  <b>{s.values[hover] == null ? "—" : money0(s.values[hover])}</b>
+                  <b>{s.values[hover] == null ? "—" : display(s.values[hover])}</b>
                 </div>
               ))}
             </div>
@@ -373,7 +388,7 @@ export function CumulativeChart({
 
 export interface StackSeries {
   label: string;
-  values: number[];
+  values: (number | null)[];
 }
 
 /** Monthly totals split into a few series (stacked columns). Series order = color order = stack order. */
@@ -393,7 +408,9 @@ export function StackedMonthly({
   const m = { t: 12, r: 8, b: 26, l: 52 };
   const iw = width - m.l - m.r;
   const ih = height - m.t - m.b;
-  const totals = months.map((_, i) => series.reduce((a, s) => a + (s.values[i] ?? 0), 0));
+  const totals = months.map((_, i) =>
+    series.every((s) => s.values[i] == null) ? null : series.reduce((a, s) => a + (s.values[i] ?? 0), 0),
+  );
   // Positive values stack up from zero and negative ones (refunds, credits) stack down, so the axis covers both.
   const sideSum = (i: number, sign: 1 | -1) =>
     series.reduce((a, s) => a + (Math.sign(s.values[i] ?? 0) === sign ? s.values[i]! : 0), 0);
@@ -406,7 +423,8 @@ export function StackedMonthly({
   const y = (v: number) => m.t + ih - ((v - lo) / (hi - lo || 1)) * ih;
   const ticks: number[] = [];
   for (let v = lo; v <= hi + 1e-6; v += step) ticks.push(v);
-  const yearTotal = (s: StackSeries) => s.values.reduce((a, v) => a + v, 0);
+  const yearTotal = (s: StackSeries) =>
+    s.values.every((v) => v == null) ? null : s.values.reduce<number>((a, v) => a + (v ?? 0), 0);
   const slot = (k: number) => (k < 4 ? `s${k + 1}` : "sother");
 
   return (
@@ -441,18 +459,20 @@ export function StackedMonthly({
               <tr key={mo}>
                 <td>{monthLabel(mo, "long")}</td>
                 {series.map((s) => (
-                  <td key={s.label} className="num">
+                  <td key={s.label} data-label={s.label} className="num">
                     {money0(s.values[i])}
                   </td>
                 ))}
-                <td className="num">{money0(totals[i])}</td>
+                <td data-label="Total" className="num">
+                  {money0(totals[i])}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       ) : (
         <div className="chart-plot">
-          <svg width={width} height={height} role="img" aria-label="Monthly expenses by category">
+          <svg width={width} height={height} role="img" aria-label="Monthly costs by category">
             {ticks.map((t) => (
               <g key={t}>
                 <line className="grid" x1={m.l} x2={width - m.r} y1={y(t)} y2={y(t)} />
@@ -526,7 +546,7 @@ export function StackedMonthly({
                 const k = series.indexOf(s);
                 return (
                   <div key={s.label}>
-                    <i className={`key ${slot(k)}`} /> {s.label} <b>{money0(s.values[hover] ?? 0)}</b>
+                    <i className={`key ${slot(k)}`} /> {s.label} <b>{money0(s.values[hover])}</b>
                   </div>
                 );
               })}

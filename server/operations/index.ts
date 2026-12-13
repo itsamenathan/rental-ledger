@@ -1,3 +1,4 @@
+import { utilityOperations } from "./utilities.ts";
 /**
  * Every operation, in the order REST mounts them (a fixed path before a `:param` one it would otherwise match) and the
  * guide lists them within an area.
@@ -19,6 +20,7 @@ export const operations: Operation[] = [
   ...importOperations,
   ...managerOperations,
   ...stayOperations,
+  ...utilityOperations,
   ...reportOperations,
   ...peopleOperations,
 ];
