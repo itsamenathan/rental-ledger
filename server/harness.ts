@@ -508,6 +508,7 @@ export function generate(today: Date) {
 
   return {
     rows: rows.sort((a, b) => a.date.localeCompare(b.date)),
+    mortgageMonths: months.slice(-25, -1).map(([y, m]) => ymOf(y, m)),
     combinedBill: "City utilities",
     utilityMonths: months
       .slice(-25, -1)
@@ -885,6 +886,7 @@ async function reset() {
 
   const property = props.createProperty(db, null, {
     track_utilities: true,
+    track_mortgage: true,
     name: "Harbor View Cottage",
     slug: "harbor-view",
     address: "12 Example Lane",
@@ -904,6 +906,7 @@ async function reset() {
 
   const today = process.env.HARNESS_TODAY ? new Date(`${process.env.HARNESS_TODAY}T12:00:00Z`) : new Date();
   const data = generate(today);
+  const mortgage = await import("./services/mortgage.ts");
   const utilities = await import("./services/utilities.ts");
   const todayIso = today.toISOString().slice(0, 10);
   const airbnbSince = new Date(today.getTime() - 60 * 86_400_000).toISOString().slice(0, 10);
@@ -916,11 +919,38 @@ async function reset() {
     for (const r of data.rows) {
       const { receipt, trash, ...input } = r;
       const t = ledger.createTransaction(db, admin, { ...input, property_id: property.id });
+      if (!trash && r.category === "Mortgage interest") payments.set(r.date.slice(0, 7), t.id);
       if (!trash && r.category === "Utilities") payments.set(r.date.slice(0, 7) + r.subcategory, t.id);
       if (receipt) receipts.push({ id: t.id, row: r });
       if (trash) ledger.deleteTransaction(db, admin, t.id);
     }
     for (const r of data.subcategoryRules) setSubcategoryReceiptRule(db, admin, r);
+    let balance = 22000000;
+    const { loan } = mortgage.saveLoan(db, admin, property.id, {
+      nickname: "Cottage mortgage",
+      lender: "Example Home Loans",
+      original_cents: balance,
+      rate: 5,
+      term_months: 360,
+      first_payment: data.mortgageMonths[0] + "-01",
+      payment_cents: 118100,
+    });
+    for (const month of data.mortgageMonths) {
+      const interest = Math.round((balance * 5) / 1200),
+        principal = loan.payment_cents - interest;
+      balance -= principal;
+      mortgage.saveStatement(db, admin, property.id, {
+        loan_id: loan.id,
+        date: month + "-25",
+        total_cents: 148237,
+        principal_cents: principal,
+        interest_cents: interest,
+        escrow_cents: 30137,
+        balance_cents: balance,
+        escrow_balance_cents: 34000 + Number(month.slice(5)) * 30137,
+        transaction_id: payments.get(month),
+      });
+    }
     // What the cottage measures, and the bills it gets: separate electric and water bills until the city began
     // billing both on one statement at the start of 2026, and gas on its own.
     const measured = (

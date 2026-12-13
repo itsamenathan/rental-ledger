@@ -1,3 +1,4 @@
+import type { annual } from "../../server/services/mortgage.ts";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { apiUrl } from "../portfolio.ts";
 import { Link } from "react-router";
@@ -482,6 +483,10 @@ function GeneralInfo({
   onSaved: () => void;
 }) {
   const { inputs, use, property, year } = r;
+  const enabled = useProperty().property?.track_mortgage;
+  const path = enabled ? "mortgage/interest" + qs({ property_id: property.id, year }) : null;
+  const result = useApi<ReturnType<typeof annual>>(path);
+  const suggestion = path && result.dataPath === path ? result.data : null;
   const text = (n: number | null) => n?.toString() ?? "";
   const [form, setForm] = useState({
     mortgage_interest: text(inputs.mortgage_interest),
@@ -494,6 +499,7 @@ function GeneralInfo({
   const num = (s: string) => (s.trim() === "" ? null : Number(s.replace(/[$,]/g, "")));
   const set = (key: keyof typeof form, value: string) => setForm((f) => ({ ...f, [key]: value }));
   const hasMortgage =
+    !!suggestion?.months ||
     r.mortgage.payments_recorded > 0 ||
     [inputs.mortgage_interest, inputs.escrow_property_tax, inputs.escrow_insurance].some((n) => n != null);
   const save = async () => {
@@ -541,6 +547,22 @@ function GeneralInfo({
         {amount("escrow_insurance", "Insurance paid from escrow", "0 if none")}
       </div>
       <p className="muted small">
+        {suggestion?.months ? (
+          <>
+            Statements add up to {money(suggestion.interest_cents / 100)} in interest for {year} ({suggestion.months} of
+            12 months).{" "}
+            {canWrite && (
+              <button
+                type="button"
+                className="link"
+                onClick={() => set("mortgage_interest", (suggestion.interest_cents / 100).toFixed(2))}
+              >
+                Use this
+              </button>
+            )}
+            <br />
+          </>
+        ) : null}
         From your lender's year-end statements. Don't also add transactions for bills escrow paid, or they'd count
         twice.
       </p>

@@ -1,3 +1,4 @@
+import { clearMortgageLink, restoreMortgageLink } from "./mortgage.ts";
 import { clearUtilityLinks, restoreUtilityLinks } from "./utilities.ts";
 import { and, asc, count, desc, eq, exists, gte, inArray, isNull, lte, ne, not, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
@@ -697,6 +698,7 @@ export function updateTransaction(db: DB, actor: Actor, id: number, raw: unknown
   if (recurringId === undefined && moved && before.recurring_id != null) recurringId = null;
 
   return tx(db, () => {
+    const statementId = propertyId != null && propertyId !== before.property_id ? clearMortgageLink(db, id) : undefined;
     const utilityAmountIds = propertyId != null && propertyId !== before.property_id ? clearUtilityLinks(db, id) : [];
     db.update(t)
       .set({
@@ -737,6 +739,7 @@ export function updateTransaction(db: DB, actor: Actor, id: number, raw: unknown
     const { updated_at: _a, updated_by: _b, ...b } = before;
     const { updated_at: _c, updated_by: _d, ...a } = after;
     const changes = diff(b, a);
+    if (statementId) changes.mortgage_statement = [statementId, null];
     if (utilityAmountIds.length) changes.utility_amounts = [utilityAmountIds, []];
     audit(db, actor, "update", "transaction", id, changes);
     syncFeeRows(db, actor, id, after);
@@ -771,19 +774,17 @@ function deleteEntry(db: DB, actor: Actor, id: number, expectedUpdatedAt?: strin
   const stamp = new Date().toISOString();
   for (const rowId of along.ids) {
     const row = rowId === id ? before : getTransaction(db, rowId);
+    const statementId = clearMortgageLink(db, rowId);
     const utilityAmountIds = clearUtilityLinks(db, rowId);
     db.update(t)
       .set({ deletedAt: stamp, updatedBy: actor.user.id })
       .where(ownedId(db, t, rowId))
       .run();
-    audit(
-      db,
-      actor,
-      "delete",
-      "transaction",
-      rowId,
-      utilityAmountIds.length ? { ...row, utility_amounts: utilityAmountIds } : row,
-    );
+    audit(db, actor, "delete", "transaction", rowId, {
+      ...row,
+      ...(utilityAmountIds.length ? { utility_amounts: utilityAmountIds } : {}),
+      ...(statementId ? { mortgage_statement: statementId } : {}),
+    });
   }
   return along;
 }
@@ -834,6 +835,11 @@ export function restoreTransaction(db: DB, actor: Actor, id: number) {
         )
         .orderBy(desc(auditLog.id))
         .get();
+      restoreMortgageLink(
+        db,
+        rowId,
+        (deletion?.changes as { mortgage_statement?: unknown } | null)?.mortgage_statement,
+      );
       restoreUtilityLinks(db, rowId, (deletion?.changes as { utility_amounts?: unknown } | null)?.utility_amounts);
       audit(db, actor, "restore", "transaction", rowId);
     }
@@ -1118,6 +1124,7 @@ export const ledgerAudits = {
       ? putBack(changes, RESTORABLE_ENTRY_FIELDS, `on transaction #${id}`, (db, a, patch) => {
           // refund:true skips the sign check: we're restoring values that were valid before
           updateTransaction(db, a, id, { ...patch, refund: true });
+          if (Array.isArray(changes.mortgage_statement)) restoreMortgageLink(db, id, changes.mortgage_statement[0]);
           if (Array.isArray(changes.utility_amounts)) restoreUtilityLinks(db, id, changes.utility_amounts[0]);
         })
       : null,

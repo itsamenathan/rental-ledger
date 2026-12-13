@@ -1,4 +1,4 @@
-import { useUtilityWrite } from "../utility-write.ts";
+import { useAuditedWrite } from "../audited-write.ts";
 import { useState } from "react";
 import type { yearGrid, candidates, saveMonths } from "../../server/services/utilities.ts";
 import { sum, mismatch, linkedAmount } from "../../server/services/utility-values.ts";
@@ -139,7 +139,7 @@ function YearPage({ year, setYear }: { year: number; setYear: (year: number) => 
     { canWrite } = useSession(),
     toast = useToast();
   const { data, error, reload } = useApi<Grid>(`utilities?${qs}&year=${year}`);
-  const saved = useUtilityWrite(reload);
+  const saved = useAuditedWrite(reload);
   const [editing, setEditing] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [busy, setBusy] = useState(false);
