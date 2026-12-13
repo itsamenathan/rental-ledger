@@ -302,28 +302,41 @@ const CASES: Record<string, (w: World) => Case> = {
     };
   },
 
-  "meter:save": (w) => ({
+  "utility:save": (w) => ({
     write: () => {
-      const { meter } = utilities.saveMeter(w.db, w.actor, w.pid, { name: "Gas" });
-      return { entityId: meter!.id, changes: { before: null, after: { ...meter, propertyId: w.pid } } };
+      const { utility } = utilities.saveUtility(w.db, w.actor, w.pid, { name: "Gas", unit: "therms" });
+      return { entityId: utility!.id, changes: { before: null, after: { ...utility, propertyId: w.pid } } };
     },
-    state: () => utilities.meters(w.db, w.pid),
-    describe: () => "Undo meter change",
+    state: () => utilities.setup(w.db, w.pid).utilities,
+    describe: () => "Undo utility change",
   }),
-  "reading:save": (w) => {
-    utilities.ensureMeters(w.db, w.pid);
+  "bill:save": (w) => ({
+    write: () => {
+      const { bill } = utilities.saveBill(w.db, w.actor, w.pid, { name: "City utilities" });
+      return { entityId: bill!.id, changes: { before: null, after: { ...bill, propertyId: w.pid } } };
+    },
+    state: () => utilities.setup(w.db, w.pid).bills,
+    describe: () => "Undo bill change",
+  }),
+  "utility_data:save": (w) => {
+    const utility = utilities.saveUtility(w.db, w.actor, w.pid, { name: "Gas", unit: "therms" }).utility!;
+    const bill = utilities.saveBill(w.db, w.actor, w.pid, { name: "Gas bill", covers: [utility.id] }).bill!;
     return {
       write: () => {
-        utilities.saveReadings(w.db, w.actor, w.pid, [
-          { meter_id: utilities.meters(w.db, w.pid)[0]!.id, month: "2026-04", usage: 0 },
-        ]);
+        utilities.saveMonths(w.db, w.actor, w.pid, {
+          readings: [{ utility_id: utility.id, month: "2026-04", usage: 0 }],
+          amounts: [{ bill_id: bill.id, month: "2026-04", amount_cents: 1234 }],
+        });
         return {
           entityId: w.pid,
-          changes: { changes: [{ before: null, after: utilities.propertyReadings(w.db, w.pid)[0] }] },
+          changes: {
+            readings: [{ before: null, after: utilities.propertyReadings(w.db, w.pid)[0] }],
+            amounts: [{ before: null, after: utilities.propertyAmounts(w.db, w.pid)[0] }],
+          },
         };
       },
-      state: () => utilities.propertyReadings(w.db, w.pid),
-      describe: () => "Undo utility readings",
+      state: () => [utilities.propertyReadings(w.db, w.pid), utilities.propertyAmounts(w.db, w.pid)],
+      describe: () => "Undo utility changes",
     };
   },
   "occupancy:create": (w) => ({

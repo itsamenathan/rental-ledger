@@ -112,7 +112,7 @@ export default function TxEditModal({
               <LinkedPanel t={data} onOpen={setId} />
               {!!current?.usage.length && (
                 <section className="linked-panel">
-                  <h3>Goes with usage</h3>
+                  <h3>Goes with a utility bill</h3>
                   {current.usage.map((x) => (
                     <p key={x.month + x.name}>
                       {x.month} · {x.name}

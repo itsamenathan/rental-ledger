@@ -109,8 +109,12 @@ async function seedPortfolio(actor: Actor, tag: string, amount: number) {
     month: "2026-02",
     note: `${tag} dismissal`,
   });
-  const meter = utilities.saveMeter(db, actor, property.id, { name: tag + " power", unit: "kWh" }).meter!;
-  utilities.saveReadings(db, actor, property.id, [{ meter_id: meter.id, month: "2026-02", usage: amount }]);
+  const utility = utilities.saveUtility(db, actor, property.id, { name: tag + " power", unit: "kWh" }).utility!;
+  const utilityBill = utilities.saveBill(db, actor, property.id, { name: tag + " city", covers: [utility.id] }).bill!;
+  utilities.saveMonths(db, actor, property.id, {
+    readings: [{ utility_id: utility.id, month: "2026-02", usage: amount }],
+    amounts: [{ bill_id: utilityBill.id, month: "2026-02", amount_cents: Math.round(amount * 100) }],
+  });
   const occupancy = rental.upsertOccupancy(db, actor, {
     property_id: property.id,
     month: "2026-02",

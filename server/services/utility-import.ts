@@ -4,76 +4,100 @@ import { badRequest, requireWrite, type Actor } from "../context.ts";
 import { parseCsv } from "./csv.ts";
 import { detectDelimiter } from "./csv-import.ts";
 import { readDate, guessDateFormat, readMoney, readCents } from "./provider-values.ts";
-import { billConflict, meters, propertyReadings, saveMeter, saveReadings, type readingInput } from "./utilities.ts";
+import { billConflict } from "./utility-values.ts";
+import { setup, propertyReadings, propertyAmounts, saveUtility, saveBill, saveMonths } from "./utilities.ts";
 
 export const fileInput = z.object({ text: z.string().min(1).max(3000000) });
 export const importInput = fileInput.extend({ mapping: z.array(z.string()).max(250) });
 const parse = (text: string) => parseCsv(text, detectDelimiter(text)).filter((row) => row.some((s) => s.trim()));
+
+function active(db: DB, propertyId: number) {
+  const all = setup(db, propertyId);
+  return { utilities: all.utilities.filter((x) => !x.archived), bills: all.bills.filter((x) => !x.archived), all };
+}
+
+/**
+ * Guess what each column is. A "bill" word in the header means an amount ("Bill Electric", "City bill"); a bracketed
+ * unit means usage ("Electric (kWh)"); a bare name is usage if a utility has it, otherwise an amount.
+ */
 export function inspect(db: DB, propertyId: number, text: string) {
-  const all = meters(db, propertyId).filter((x) => !x.archived);
+  const { utilities, bills } = active(db, propertyId);
   const headers = parse(text)[0] ?? [];
   const columns = headers.map((header) => {
     const unit = header.match(/[([]([^\])]+)[\])]/)?.[1]?.trim() ?? "";
     const label = header.replace(/[([][^\])]+[\])]/g, "").trim();
-    const bill = /^bill\b|\bbill$/i.test(label);
+    const billWord = /^bill\b|\bbill$/i.test(label);
     const name = label.replace(/^bill\s+|\s+bill$/i, "").trim();
-    const meter = all.find((x) => x.name.toLowerCase() === name.toLowerCase());
     const special = /^(date|month|total)$/i.test(name);
-    const guess = /^(date|month)$/i.test(name)
-      ? "date"
-      : meter && !special
-        ? (bill || !meter.unit ? "bill:" : "usage:") + meter.id
-        : "";
-    return { header, name, unit, bill: bill || !unit, guess, canCreate: !!name && !special && !meter };
+    const same = (x: { name: string }) => x.name.toLowerCase() === name.toLowerCase();
+    const utility = utilities.find(same);
+    const bill = bills.find(same);
+    let guess = "";
+    if (/^(date|month)$/i.test(name)) guess = "date";
+    else if (!special) {
+      if (billWord) guess = bill ? "bill:" + bill.id : "";
+      else if (unit) guess = utility ? "usage:" + utility.id : "";
+      else guess = utility ? "usage:" + utility.id : bill ? "bill:" + bill.id : "";
+    }
+    return {
+      header,
+      name,
+      unit,
+      bill: billWord || !unit,
+      guess,
+      canCreateUtility: !!name && !special && !utility && !!unit && !billWord,
+      canCreateBill: !!name && !special && !bill && (billWord || !unit),
+    };
   });
   return { columns, mapping: columns.map((c) => c.guess) };
 }
+
 type Input = z.infer<typeof importInput>;
-type Row = z.infer<typeof readingInput>;
+type Item = { kind: "usage" | "bill"; id: number; month: string; value: number };
+type Proposed = { kind: "utility" | "bill"; name: string; unit: string; id: number };
+
 export function preview(db: DB, propertyId: number, input: Input) {
   const { text, mapping } = importInput.parse(input);
   const { columns } = inspect(db, propertyId, text);
-  const all = meters(db, propertyId).filter((x) => !x.archived);
+  const { utilities, bills, all } = active(db, propertyId);
   const date = mapping.indexOf("date");
   if (date < 0 || date !== mapping.lastIndexOf("date") || mapping.length !== columns.length)
     throw badRequest("Choose one date column.");
-  const proposed: { name: string; unit: string; id: number }[] = [];
-  const fields = new Set<string>();
+  const proposed: Proposed[] = [];
+  const seenTarget = new Set<string>();
   const targets = mapping.map((key, i) => {
     if (!key || key === "date") return null;
     const column = columns[i]!;
-    let meter = all.find((x) => key === "usage:" + x.id || key === "bill:" + x.id) as
-      | { id: number; unit: string }
-      | undefined;
-    let bill = key.startsWith("bill:");
-    if (key === "new:" + i && column.canCreate) {
-      bill = column.bill;
-      let next = proposed.find((x) => x.name.toLowerCase() === column.name.toLowerCase());
-      if (!next) {
-        next = { name: column.name, unit: column.unit, id: -i - 1 };
-        proposed.push(next);
-      }
-      if (column.unit) next.unit = column.unit;
-      meter = next;
-    }
-    if (!meter || (!bill && !meter.unit)) throw badRequest("Choose a meter with a unit for usage.");
-    const field = bill ? "bill_cents" : "usage";
-    const dest = meter.id + field;
-    if (fields.has(dest)) throw badRequest("Choose each usage or bill column only once.");
-    fields.add(dest);
-    return { id: meter.id, field } as const;
+    let kind: "usage" | "bill";
+    let id: number | undefined;
+    if (key.startsWith("usage:") || key.startsWith("bill:")) {
+      kind = key.startsWith("usage:") ? "usage" : "bill";
+      id = Number(key.split(":")[1]);
+      if (!(kind === "usage" ? utilities : bills).some((x) => x.id === id))
+        throw badRequest("Choose an active " + (kind === "usage" ? "utility" : "bill") + " for " + column.header + ".");
+    } else if (key === "newu:" + i && column.canCreateUtility) {
+      kind = "usage";
+      id = reuse(proposed, "utility", column.name, column.unit);
+    } else if (key === "newb:" + i && column.canCreateBill) {
+      kind = "bill";
+      id = reuse(proposed, "bill", column.name, "");
+    } else throw badRequest("Check the choice for " + column.header + ".");
+    const dest = kind + id;
+    if (seenTarget.has(dest)) throw badRequest("Choose each usage or bill column only once.");
+    seenTarget.add(dest);
+    return { kind, id } as const;
   });
-  if (!fields.size) throw badRequest("Choose a usage or bill column.");
-  const history = propertyReadings(db, propertyId);
-  const existing = new Set(history.map((x) => x.month + "/" + x.meterId));
+  if (!seenTarget.size) throw badRequest("Choose a usage or bill column.");
+  const existingUsage = new Set(propertyReadings(db, propertyId).map((x) => x.month + "/" + x.utilityId));
+  const history = propertyAmounts(db, propertyId);
+  const existingAmounts = new Set(history.map((x) => x.month + "/" + x.billId));
   const seen = new Set<string>();
   const records = parse(text).slice(1);
   const format = guessDateFormat(records.map((x) => x[date] ?? ""));
   const rows = records.map((record, index) => {
     const raw = record[date]?.trim() ?? "";
     const month = readDate(/^\d{4}-\d\d$/.test(raw) ? raw + "-01" : raw, format)?.slice(0, 7);
-    const values = new Map<number, Row>();
-    const result = (status: string, note: string, items: Row[] = []) => ({
+    const result = (status: string, note: string, items: Item[] = []) => ({
       row: index + 2,
       month: month ?? raw,
       status,
@@ -84,42 +108,68 @@ export function preview(db: DB, propertyId: number, input: Input) {
       return result("Error", "Check the date");
     if (seen.has(month)) return result("Repeated", "First row used");
     seen.add(month);
+    const found: Item[] = [];
     for (const [i, target] of targets.entries()) {
       if (!target) continue;
-      const n = (target.field === "usage" ? readMoney : readCents)(record[i]);
+      const n = (target.kind === "usage" ? readMoney : readCents)(record[i]);
       if (n === null) continue;
       if (!Number.isFinite(n) || n < 0) return result("Error", "Check " + columns[i]!.header);
-      const row: Row = values.get(target.id) ?? { month, meter_id: target.id };
-      row[target.field] = n;
-      values.set(target.id, row);
+      found.push({ kind: target.kind, id: target.id, month, value: n });
     }
-    const items = [...values.values()].filter((x) => !existing.has(month + "/" + x.meter_id));
-    const billed = new Set(items.filter((x) => x.bill_cents != null).map((x) => x.meter_id));
-    for (const x of history)
-      if (x.month === month && (x.billCents !== null || x.transactionId !== null)) billed.add(x.meterId);
-    if (billConflict(all, billed)) return result("Error", "Choose either the combined bill or separate bills.");
-    const skipped = values.size - items.length;
+    const items = found.filter((x) => !(x.kind === "usage" ? existingUsage : existingAmounts).has(month + "/" + x.id));
+    const billed = new Set(items.filter((x) => x.kind === "bill").map((x) => x.id));
+    for (const x of history) if (x.month === month) billed.add(x.billId);
+    const conflict = billConflict(all.bills, all.utilities, billed);
+    if (conflict) return result("Error", conflict + ". Keep an amount on only one of them.");
+    const skipped = found.length - items.length;
     return result(
       items.length ? "New" : skipped ? "Existing" : "Empty",
-      skipped ? skipped + " existing readings skipped" : "",
+      skipped ? skipped + " already entered, skipped" : "",
       items,
     );
   });
   return { rows, proposed };
 }
+
+function reuse(proposed: Proposed[], kind: Proposed["kind"], name: string, unit: string) {
+  let next = proposed.find((x) => x.kind === kind && x.name.toLowerCase() === name.toLowerCase());
+  if (!next) {
+    next = { kind, name, unit, id: -proposed.length - 1 };
+    proposed.push(next);
+  }
+  if (unit) next.unit = unit;
+  return next.id;
+}
+
 export function commit(db: DB, actor: Actor, propertyId: number, input: Input) {
   requireWrite(actor);
   return tx(db, () => {
     const { rows, proposed } = preview(db, propertyId, input);
     const items = rows.flatMap((x) => x.items);
-    if (!items.length) throw badRequest("No new readings to import.");
-    for (const meter of proposed) {
-      const matching = items.filter((x) => x.meter_id === meter.id);
-      if (!matching.length) continue;
-      const { name, unit } = meter;
-      const created = saveMeter(db, actor, propertyId, { name, unit }).meter!;
-      for (const item of matching) item.meter_id = created.id;
+    if (!items.length) throw badRequest("No new months to import.");
+    const created = new Map<number, number>();
+    const used = new Set(items.map((x) => x.id));
+    for (const p of proposed) {
+      if (!used.has(p.id)) continue;
+      const result =
+        p.kind === "utility"
+          ? saveUtility(db, actor, propertyId, { name: p.name, unit: p.unit }).utility!
+          : saveBill(db, actor, propertyId, { name: p.name, covers: [] }).bill!;
+      created.set(p.id, result.id);
     }
-    return { ...saveReadings(db, actor, propertyId, items), count: items.length };
+    const target = (x: Item) => created.get(x.id) ?? x.id;
+    const result = saveMonths(db, actor, propertyId, {
+      readings: items
+        .filter((x) => x.kind === "usage")
+        .map((x) => ({ utility_id: target(x), month: x.month, usage: x.value })),
+      amounts: items
+        .filter((x) => x.kind === "bill")
+        .map((x) => ({ bill_id: target(x), month: x.month, amount_cents: x.value })),
+    });
+    return {
+      ...result,
+      count: items.length,
+      billsToSet: proposed.filter((p) => p.kind === "bill" && created.has(p.id)).map((p) => p.name),
+    };
   });
 }

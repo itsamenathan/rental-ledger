@@ -47,7 +47,8 @@ Income and expense tracking for short-term rental properties, built for year-end
   insurance on their own lines. Income by payer for 1099-K reconciliation and a "before you file" checklist (flagged
   items, missing receipts and occupancy months, missing 1098 or escrow amounts). Print/PDF, CSV and a zip for the
   preparer.
-- **Utilities** (optional per property) tracks monthly use, bills and rates, with CSV import and links to payments.
+- **Utilities** (optional per property) tracks monthly usage per utility and the amount on each bill (one bill can cover
+  several utilities), with CSV import and links to payments.
 - **Occupancy** by month (booked, owner nights, check-ins).
 - **To do**: one list of everything that needs a look: flagged entries, expenses with no direct/indirect set, and
   recurring-bill alerts (the nav badge counts these). $75+ expenses without receipts are counted, with a link to them on the Files page.

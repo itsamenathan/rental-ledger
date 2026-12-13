@@ -1,34 +1,68 @@
 # Utilities
 
-Tracking belongs to a property because its meters and payments belong to the same books. The flag in
-the property editor controls the Money and More links for everyone using that property. It starts off.
-Enabling with no meters creates Electric (kWh), Water (TGAL) and Gas (therms). Switching off preserves
-all records, including in backups and UtilityUsage.csv in Download everything.
+Optional, per property: what a property uses each month and what its bills come to. The flag in the property editor
+(`track_utilities`, off by default) controls the Money and More links for everyone using that property. Switching it off
+keeps every record, in backups and in Download everything (`UtilityUsage.csv`, `UtilityBills.csv`). Nothing is created
+when it is switched on: the first visit to the page opens "Utilities & bills" empty.
 
-A meter name is unique within the property, even when archived. Archive hides the meter from the grid,
-totals and charts. Restore brings it back. Only empty meters can be removed. Once a meter has usage, add a new meter to change units. A meter without a unit
-tracks bills alone. Each reading records that month's use and positive bill cents independently.
-Blank is missing, zero is measured. The grid shows the difference in units from last year's same month
-and the rate in dollars per unit for positive usage. Rates, changes and totals are derived.
+## Two things, not one
 
-The grid opens in view mode. Edit readings enables inputs and payment links until Save, Cancel or Discard.
-In Meters & bills, Combine bills creates a bill-only meter with `covers` set to two or more usage meter ids
-from that property. A meter can be on only one active combined bill. Its usage remains independent.
-Enter the full statement amount once, including taxes and fees. No rate is inferred from a shared amount.
-Earlier months with separate charges retain their bills, links and rates. The grid, CSV preview and writes
-prevent counting both types of bill in one month. Use separate bills clears the grouping and keeps the former
-combined bill as a bill-only column. Archive hides that column and its history from totals.
+- A **Utility** is something measured each month, with a name and a unit (Electric, kWh). A **Reading** is one month's
+  usage of a utility. Blank is no reading and zero is a real zero; usage takes decimals.
+- A **Bill** is what a provider charges: a name and the utilities it covers (`covers`, utility ids; none for internet or
+  trash), with one amount a month in positive cents including taxes and fees. A month's amount may be linked to the
+  Utilities transaction that paid it.
 
-The picker considers live Utilities expenses on this property in the adjacent months and the reading
-month, excluding payout fees. Exact amount takes priority over subcategory, then proximity to mid-month.
-Several readings can point to one payment. A new link fills a blank bill once. The amount stays independent
-when the payment changes, moves to another property or is deleted. Moving or deleting clears the link. Undo restores it if the reading still belongs to the same property and has no replacement link.
+A bill is not a meter and has no usage. The old model (a meter per bill, and a hidden "combined" meter covering others)
+was replaced because a statement covering electric and water had to be built from three meters and a month showed
+different columns depending on what had been typed. Migration `0031` converts it: a meter with a unit becomes a
+utility, a meter without one becomes a bill, and a meter with a unit that had amounts gets a bill of its own.
 
-The web import reads a wide CSV with a Date column, Electric (kWh), Bill Electric and similar columns.
-Check the suggested mapping and choose whether to create meters from unmatched headers. Total is ignored
-by default. An unmatched header without a unit offers a bill-only meter. Preview reports invalid and repeated rows. Commit checks again, skipping each meter and month
-already present. Undo import removes unchanged imported readings. New meters have their own history entries.
-Mappings are discarded. See server/services/utility-import.ts and server/services/utilities.ts.
+There are no rates, cost per unit or year-over-year change text: the owner tracks usage and cost only. A shared bill
+has no honest per-utility rate.
 
-The operations in server/operations/utilities.ts expose meters, reading batches and suggested payments to
-REST and MCP. Use transaction_id on an individual reading to link a payment or null to unlink it.
+## Rules
+
+- Names are unique within a property among utilities, and among bills (archived ones included). A utility's unit can't
+  change once it has usage.
+- Bills have no dates. When bills change (water moves onto the city bill), add the new bill and enter amounts from then
+  on. A utility may be covered by several bills over time, but one month may not have amounts on two bills that cover the
+  same utility (`billConflict` in `utility-values.ts`, checked by every save, the CSV preview and undo). The message names
+  the month and both bills.
+- Archive stops new entries: saving to an archived utility or bill says to restore it. The grid (`yearGrid`) still shows an
+  archived column in any year that has something entered, read-only, and counts it in totals and charts, so history is
+  never dropped. A column with nothing that year is hidden. Remove works only with no usage or amounts, and a utility on a
+  bill must be taken off it first.
+- Total is the sum of the month's bill amounts and the year row sums every column. Both are computed, never stored.
+
+## Linking a payment
+
+`candidates` suggests live Utilities expenses on the property from the month before through the month after, without payout
+fees. Order: the exact amount typed for the bill, then a subcategory equal to the bill's name or one of its utilities, then
+the date closest to mid-month. A link is one per bill per month. The typed amount stays; a blank one takes the payment's
+amount once; a "Paid $X" flag shows when they differ. One payment can be linked from several bill months. Trashing a
+payment or moving it to another property clears the links (`clearUtilityLinks`) and keeps the amounts. Undo restores a link
+only if the amount is still unlinked and the payment is in the same property. The transaction's edit form lists the bills
+it pays under "Goes with a utility bill".
+
+## Page and editing
+
+The grid opens read-only. Edit readings enables inputs and links until Save, Cancel or Discard, and one Save writes the
+changed usage and amounts together (`saveMonths`), as one entry in the change history. The first visit with nothing set up
+opens Utilities & bills. Charts under the grid: Bills by month (stacked by bill) and Usage this year against last year for
+one utility.
+
+## CSV import
+
+A wide CSV: a date column and a column per utility or bill. `inspect` guesses from the header ("Electric (kWh)" is usage,
+"Bill Power" or "City bill" an amount, a bare name is usage when a utility has it). Total is never guessed. An unmatched
+column can create a utility (needs a bracketed unit) or a bill (covers nothing; the result says to set what it covers).
+Preview reports each month as New, Existing, Repeated or Error; months and cells already entered are skipped, never
+overwritten, and a month that would count a utility twice is an error. Unreadable dates or amounts leave the row out. One
+Undo import removes only the unchanged values it added. Mappings are not saved.
+
+## Operations
+
+`server/operations/utilities.ts`: `list_utilities`, `save_utility`, `save_bill`, `list_utility_months`,
+`set_utility_months`, `utility_payments` (REST and MCP), and the three CSV routes (REST only). Use `transaction_id` on an
+amount to link and `null` to unlink.

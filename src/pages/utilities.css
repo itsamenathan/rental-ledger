@@ -48,16 +48,16 @@
   color: var(--text-2);
   font-size: var(--text-sm);
 }
-.utility-meter {
+.utility-row {
   justify-content: space-between;
   border-bottom: 1px solid var(--border);
   padding-bottom: 0.75rem;
 }
-.utility-meter > div:first-child {
+.utility-row > div:first-child {
   overflow-wrap: anywhere;
   min-width: 0;
 }
-.utility-meter,
+.utility-row,
 .utility-map {
   display: flex;
   align-items: end;
@@ -79,7 +79,7 @@
   width: auto;
 }
 @media (max-width: 640px) {
-  .utility-meter {
+  .utility-row {
     flex-wrap: wrap;
   }
 

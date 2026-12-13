@@ -1,4 +1,3 @@
-import { ensureMeters } from "./utilities.ts";
 import { tx } from "../db.ts";
 /**
  * Properties: the separate books within a portfolio, their tax worksheet details, and resolving a caller's property
@@ -158,7 +157,6 @@ export function createProperty(db: DB, actor: Actor | null, raw: unknown) {
       .values({ ...propertyValues(p), name: p.name, slug, portfolioId: currentPortfolioId(db) })
       .returning({ id: properties.id })
       .get();
-    if (p.track_utilities) ensureMeters(db, id);
     audit(db, actor, "create", "property", id, p);
     return getProperty(db, id);
   });
@@ -175,7 +173,6 @@ export function updateProperty(db: DB, actor: Actor, id: number, raw: unknown) {
         .set(propertyValues(p, before))
         .where(ownedId(db, properties, id))
         .run();
-    if (p.track_utilities && !before.track_utilities) ensureMeters(db, id);
     const after = getProperty(db, id);
     audit(db, actor, "update", "property", id, diff(before, after));
     return after;

@@ -921,33 +921,49 @@ async function reset() {
       if (trash) ledger.deleteTransaction(db, admin, t.id);
     }
     for (const r of data.subcategoryRules) setSubcategoryReceiptRule(db, admin, r);
-    const meters = utilities.meters(db, property.id);
-    const combined = utilities.saveMeter(db, admin, property.id, {
-      name: data.combinedBill,
-      covers: meters.slice(0, 2).map((m) => m.id),
-    }).meter!;
-    utilities.saveReadings(
-      db,
-      admin,
-      property.id,
-      data.utilityMonths.flatMap((month, i) =>
-        [...meters, combined].map((meter, j) => {
-          if (j === 3) return { meter_id: meter.id, month, bill_cents: 18450 + i * 61 };
-          const transaction_id = j === 2 ? payments.get(month + meter.name) : undefined;
-          return {
-            meter_id: meter.id,
-            month,
-            usage: [
-              780 + Math.round(220 * Math.cos((i * Math.PI) / 6)) + i * 4,
-              i === 12 ? 0 : 3 + (i % 6),
-              40 + Math.round(25 * Math.cos((i * Math.PI) / 6)),
-            ][j],
-            transaction_id,
-            bill_cents: j !== 2 || transaction_id ? undefined : 5500 + i * 31,
-          };
-        }),
-      ),
-    );
+    // What the cottage measures, and the bills it gets: separate electric and water bills until the city began
+    // billing both on one statement at the start of 2026, and gas on its own.
+    const measured = (
+      [
+        ["Electric", "kWh"],
+        ["Water", "TGAL"],
+        ["Gas", "therms"],
+      ] as const
+    ).map(([name, unit]) => utilities.saveUtility(db, admin, property.id, { name, unit }).utility!);
+    const [electric, water, gas] = measured as [
+      (typeof measured)[number],
+      (typeof measured)[number],
+      (typeof measured)[number],
+    ];
+    const bill = (name: string, covers: number[]) => utilities.saveBill(db, admin, property.id, { name, covers }).bill!;
+    const electricBill = bill("Electric", [electric.id]);
+    const waterBill = bill("Water", [water.id]);
+    const gasBill = bill("Gas", [gas.id]);
+    const cityBill = bill(data.combinedBill, [electric.id, water.id]);
+    const readings: { utility_id: number; month: string; usage: number }[] = [];
+    const amounts: { bill_id: number; month: string; amount_cents?: number; transaction_id?: number }[] = [];
+    for (const [i, month] of data.utilityMonths.entries()) {
+      const used = [
+        780 + Math.round(220 * Math.cos((i * Math.PI) / 6)) + i * 4,
+        i === 12 ? 0 : 3 + (i % 6),
+        40 + Math.round(25 * Math.cos((i * Math.PI) / 6)),
+      ];
+      for (const [j, utility] of measured.entries()) readings.push({ utility_id: utility.id, month, usage: used[j]! });
+      if (month < "2026-01") {
+        amounts.push({ bill_id: electricBill.id, month, amount_cents: 14000 + i * 90 });
+        amounts.push({ bill_id: waterBill.id, month, amount_cents: 4400 + i * 25 });
+      } else amounts.push({ bill_id: cityBill.id, month, amount_cents: 18450 + i * 61 });
+      const payment = payments.get(month + "Gas");
+      amounts.push(
+        payment
+          ? { bill_id: gasBill.id, month, transaction_id: payment }
+          : { bill_id: gasBill.id, month, amount_cents: 5500 + i * 31 },
+      );
+    }
+    utilities.saveMonths(db, admin, property.id, { readings, amounts });
+    // The old separate electric and water bills are no longer paid: archived, they stay in 2025 and leave 2026.
+    for (const old of [electricBill, waterBill])
+      utilities.saveBill(db, admin, property.id, { id: old.id, archived: true });
     for (const o of data.occupancy) rental.upsertOccupancy(db, admin, { ...o, property_id: property.id });
     // Booking calendar: two platform feeds from "files" (no link, so nothing hits the network).
     const since = (platform: "airbnb" | "vrbo") => (platform === "airbnb" ? airbnbSince : "");

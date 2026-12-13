@@ -798,32 +798,60 @@ export const stateTaxFilings = sqliteTable(
   ],
 );
 
-export const meters = sqliteTable(
-  "meters",
+/** Something a property uses and measures each month (electric in kWh). */
+export const utilities = sqliteTable(
+  "utilities",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     propertyId: integer("property_id")
       .notNull()
       .references(() => properties.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
-    unit: text("unit").notNull().default(""),
+    unit: text("unit").notNull(),
+    position: integer("position").notNull(),
+    archived: integer("archived", { mode: "boolean" }).notNull().default(false),
+  },
+  (t) => [uniqueIndex("utility_name").on(t.propertyId, sql`lower(${t.name})`)],
+);
+/** One month's usage of a utility. */
+export const utilityReadings = sqliteTable(
+  "utility_readings",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    utilityId: integer("utility_id")
+      .notNull()
+      .references(() => utilities.id, { onDelete: "cascade" }),
+    month: text("month").notNull(),
+    usage: real("usage").notNull(),
+  },
+  (t) => [uniqueIndex("utility_reading_month").on(t.utilityId, t.month)],
+);
+/** What a provider charges for one or more utilities (`covers` holds their ids); none for internet or trash. */
+export const bills = sqliteTable(
+  "bills",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    propertyId: integer("property_id")
+      .notNull()
+      .references(() => properties.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
     covers: text("covers", { mode: "json" }).$type<number[]>().notNull().default([]),
     position: integer("position").notNull(),
     archived: integer("archived", { mode: "boolean" }).notNull().default(false),
   },
-  (t) => [uniqueIndex("meter_name").on(t.propertyId, sql`lower(${t.name})`)],
+  (t) => [uniqueIndex("bill_name").on(t.propertyId, sql`lower(${t.name})`)],
 );
-export const readings = sqliteTable(
-  "readings",
+/** One month's amount on a bill, in positive cents, optionally linked to the transaction that paid it. */
+export const billAmounts = sqliteTable(
+  "bill_amounts",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
-    meterId: integer("meter_id")
+    billId: integer("bill_id")
       .notNull()
-      .references(() => meters.id),
+      .references(() => bills.id, { onDelete: "cascade" }),
     month: text("month").notNull(),
-    usage: real("usage"),
-    billCents: integer("bill_cents"),
+    amountCents: integer("amount_cents"),
     transactionId: integer("transaction_id").references(() => transactions.id, { onDelete: "set null" }),
   },
-  (t) => [uniqueIndex("meter_month").on(t.meterId, t.month), index("reading_transaction").on(t.transactionId)],
+  (t) => [uniqueIndex("bill_amount_month").on(t.billId, t.month), index("bill_amount_transaction").on(t.transactionId)],
 );

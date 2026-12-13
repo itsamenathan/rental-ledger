@@ -292,37 +292,46 @@ const HELP_SECTIONS: Section[] = [
     id: "utilities",
     group: "Staying on top",
     title: "Utilities",
-    summary: "Compare monthly use, bills and rates for one property.",
+    summary: "Track what a property uses each month and what its bills come to.",
     body: (
       <>
         <p>
           In property settings, edit the property and turn on Track utility usage. Open Utilities under Money. Switching
-          it off keeps your readings.
+          it off keeps everything you entered.
         </p>
         <p>
-          Choose Edit readings to change a month. Use Meters &amp; bills to add, rename or archive a meter. Leave the
-          unit blank for a bill only. Enter the amount used during the month, not the running number on a meter. Leave
-          missing readings blank and enter 0 for no use. Save all your changes together.
+          The first time, Utilities &amp; bills opens empty. Add each <strong>utility</strong> you measure, such as
+          Electric in kWh or Water in TGAL. Then add each <strong>bill</strong> you get and tick the utilities it
+          covers. One bill can cover several utilities, such as electric and water on one city statement with taxes and
+          fees, while gas has a bill of its own. A bill that covers nothing is for something you only pay for, such as
+          internet.
         </p>
         <p>
-          In Meters &amp; bills, choose Combine bills, name the bill and check the meters it covers. For example, record
-          electric and water use separately and enter the full city bill once, including taxes and fees. Gas can still
-          have its own bill. Months with separate bills keep them. Combined amounts have no individual rate. To switch
-          back, open the combined bill’s menu and choose Use separate bills. The old amounts stay in their own column.
+          Choose Edit readings to change a month. Enter the amount used during the month, not the running number on a
+          meter, and the full amount of each bill. Leave a month blank if you have no reading and enter 0 for no use.
+          Save all your changes together.
         </p>
         <p>
-          Link a bill to a Utilities payment from the same month or either adjacent month. Exact amounts come first. A
-          blank bill takes the payment amount. A different amount stays as entered, so several bills can share a
-          payment. Unlink keeps your bill.
+          If your bills change, say water moves onto the city bill, add the new bill and enter its amounts from then on.
+          The old bills keep their earlier months. Archive a bill or utility you no longer use: its column stays in the
+          years where it has something entered and counts in the totals, but you can’t add to it until you restore it.
+          Saving is blocked if a month would have amounts on two bills that cover the same utility, because the cost
+          would be counted twice.
         </p>
         <p>
-          Import CSV takes a date and separate usage and bill columns. Check the column choices and preview before
-          importing. Only the first row for each month is considered. Existing readings stay in place. Undo import keeps
-          readings you changed afterward.
+          Link a bill to a Utilities payment from the same month or either adjacent month. An exact amount comes first,
+          then a subcategory like the bill’s name or one of its utilities. A blank amount takes the payment’s amount. A
+          different amount stays as entered, so one payment can cover several months. Unlink keeps your amount.
         </p>
         <p>
-          Bills by month add up across active meters. The rate divides the bill by usage above zero. Choose a meter
-          below the grid to compare usage with last year and see how its rate changed.
+          Import CSV takes a date column, usage columns and bill columns. Check the column choices and preview before
+          importing. A column that matches nothing can create a utility or a bill. A new bill covers nothing until you
+          edit it in Utilities &amp; bills. Months you have already entered stay as they are, and only the first row for
+          each month is used. Undo import keeps anything you changed afterward.
+        </p>
+        <p>
+          Below the grid, Bills by month stacks what each bill came to, and Usage compares a utility with the same
+          months last year.
         </p>
       </>
     ),
