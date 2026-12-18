@@ -48,7 +48,6 @@ export const RESERVED_PORTFOLIO_SLUGS = new Set([
   "categories",
   "recurring",
   "utilities",
-  "mortgage",
   "transactions",
   "add",
   "todo",

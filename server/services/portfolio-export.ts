@@ -1,4 +1,3 @@
-import { exportMortgages } from "./mortgage.ts";
 import { setup, propertyReadings, propertyAmounts } from "./utilities.ts";
 /**
  * "Download everything": everything in the current portfolio as one zip, for its own people (a whole-server backup
@@ -34,7 +33,6 @@ const README = (name: string, when: string) => `${name}: exported from Rental Le
 Transactions.csv       every transaction (signed amounts: income positive, expenses negative)
 Properties.csv         the properties, with their address and type
 Categories.csv         categories and their subcategories, with receipt rules
-MortgageStatements.csv loan terms and monthly statements (amounts in cents)
 UtilityUsage.csv       usage by property, utility and month
 UtilityBills.csv       what each bill came to, by property, bill and month
 Occupancy.csv          nights booked, owner nights and check-ins per property and month
@@ -172,10 +170,6 @@ export function portfolioExport(db: DB, actor: Actor | null) {
           });
         }),
       ),
-    },
-    {
-      name: "MortgageStatements.csv",
-      data: csv(props.flatMap((p) => exportMortgages(db, p.id).map((row) => ({ property: p.name, ...row })))),
     },
     { name: "Occupancy.csv", data: csv(occupancyRows(db).map((o) => ({ ...o }))) },
     { name: "Owner stays.csv", data: csv(listOwnerStays(db).map((s) => ({ ...s }))) },

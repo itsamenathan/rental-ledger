@@ -12,7 +12,6 @@ describe("test harness data", () => {
     expect(generate(today)).toEqual(a);
     expect(a.rows[0]!.date).toBe("2024-01-01");
     expect(a.rows.every((r) => r.date <= "2026-11-16")).toBe(true);
-    expect(a.mortgageMonths).toHaveLength(24);
     expect(a.utilityMonths).toHaveLength(23);
     expect(a.utilityMonths.at(-1)).toBe("2026-10");
     expect(a.occupancy.at(-1)!.month).toBe("2026-10");

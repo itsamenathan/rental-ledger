@@ -17,8 +17,9 @@ import RecurringAlertRow from "../components/RecurringAlertRow.tsx";
 import PossibleDuplicateRow, { type PossibleDuplicateGroup } from "../components/PossibleDuplicateRow.tsx";
 import TxEditModal from "../components/TxEditModal.tsx";
 import { CandidateList, GuestNightList } from "../components/OwnerStays.tsx";
-import { fmtDate, money, monthTitle } from "../format.ts";
+import { fmtDate, money, monthLabel, monthTitle } from "../format.ts";
 import { useAct, useApi, usePropertyPath, useProperty, useSession } from "../hooks.ts";
+import { propertySettingsPath } from "../scope.ts";
 import { txParts } from "../month-view.ts";
 import { dueText } from "../state-tax.ts";
 import HelpLink from "../components/HelpLink.tsx";
@@ -56,6 +57,9 @@ export default function Todo() {
 
   // Name each item's property only when the page covers several.
   const all = key === "all";
+  /** a property's mortgage settings (a "/settings…" path would be the portfolio's Settings, not the property's) */
+  const mortgageSettings = (id: number) =>
+    `${propertySettingsPath(overview.properties.find((p) => p.id === id)?.slug ?? String(id))}/mortgage`;
   const propName = (id: number) => (all ? overview.properties.find((p) => p.id === id)?.name : undefined);
 
   // One row per entry, even when it's both flagged and missing its allocation (the server lists it once).
@@ -76,6 +80,7 @@ export default function Todo() {
   const dupGroups = list.data?.possible_duplicates.groups ?? [];
   const managerMonths = summary?.manager_months ?? [];
   const stateTax = summary?.state_tax_items ?? [];
+  const mortgages = summary?.mortgage_items ?? [];
   const rec = list.data?.recurring;
   const alerts = rec?.alerts ?? [];
   const bills = [...alerts.filter((a) => a.level === "warning"), ...alerts.filter((a) => a.level === "info")];
@@ -290,6 +295,36 @@ export default function Todo() {
             >
               <Link className="btn small primary" to={at(s.property_id, `/state-tax?year=${s.year}`)}>
                 File and pay
+              </Link>
+            </TodoRow>
+          ))}
+        </Group>
+      )}
+
+      {mortgages.length > 0 && (
+        <Group title="Mortgage" count={mortgages.length}>
+          {mortgages.map((m) => (
+            <TodoRow
+              key={m.property_id}
+              title={m.reason === "payment_changed" ? "Mortgage payment changed" : "Mortgage numbers due for an update"}
+              property={propName(m.property_id)}
+              to={mortgageSettings(m.property_id)}
+              note={
+                m.reason === "payment_changed" ? (
+                  <>
+                    {monthTitle(m.month!)} paid {money(m.paid!)}, but the statement from {fmtDate(m.statement_date)}{" "}
+                    adds up to {money(m.expected)}. Enter the numbers from a newer statement.
+                  </>
+                ) : (
+                  <>
+                    The lender usually changes the payment in {monthLabel(m.due_month!, "long")}. Enter the numbers from
+                    a statement since then (the current ones are from {fmtDate(m.statement_date)}).
+                  </>
+                )
+              }
+            >
+              <Link className="btn small primary" to={mortgageSettings(m.property_id)}>
+                Update
               </Link>
             </TodoRow>
           ))}

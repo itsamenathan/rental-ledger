@@ -297,7 +297,7 @@ export default function Calendar() {
             {" · "}
           </>
         )}
-        <Link className="link small" to={settingsPath}>
+        <Link className="link small" to={`${settingsPath}/calendars`}>
           {data && !data.feeds.length ? "Add one in this property's settings" : "Manage calendars"}
         </Link>
       </p>

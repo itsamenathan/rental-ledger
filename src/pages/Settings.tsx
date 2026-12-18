@@ -443,13 +443,13 @@ function ApiKeys() {
 /** App settings → Properties: the list, and adding one. Each property's own settings are at /<property slug>/settings. */
 function Properties() {
   const { overview, canWrite } = useSession();
-  const [editing, setEditing] = useState<Partial<Property> | null>(null);
+  const [adding, setAdding] = useState(false);
   return (
     <section className="card">
       <div className="section-head">
         <h2>Properties</h2>
         {canWrite && (
-          <button className="btn small" onClick={() => setEditing({})}>
+          <button className="btn small" onClick={() => setAdding(true)}>
             + Add property
           </button>
         )}
@@ -476,30 +476,42 @@ function Properties() {
               </td>
               <td className="hide-sm">{p.address}</td>
               <td className="num">
-                {canWrite && (
-                  <button className="btn small" onClick={() => setEditing(p)}>
-                    Edit
-                  </button>
-                )}
+                <Link className="btn small" to={propertySettingsPath(p.slug)}>
+                  {canWrite ? "Edit" : "Open"}
+                </Link>
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-      {editing && <PropertyModal editing={editing} setEditing={setEditing} />}
+      {adding && <AddPropertyModal onClose={() => setAdding(false)} />}
     </section>
   );
 }
 
-/** One property's settings: its details and booking calendars. */
+const MONTH_NAMES = Array.from({ length: 12 }, (_, i) =>
+  new Date(Date.UTC(2000, i, 1)).toLocaleString("en-US", { month: "long", timeZone: "UTC" }),
+);
+
+/** The sections of a property's settings page, each at /<property slug>/settings/<to> (General at the page itself). */
+const PROPERTY_SECTIONS = [
+  { to: "", label: "General" },
+  { to: "taxes", label: "Taxes" },
+  { to: "mortgage", label: "Mortgage" },
+  { to: "calendars", label: "Calendars" },
+  { to: "more", label: "More" },
+];
+
+/**
+ * One property's settings, laid out like Settings: a menu of sections, each a card that saves on its own (only its
+ * fields go in the PATCH).
+ */
 export function PropertySettings() {
-  const { canWrite } = useSession();
-  const { property } = useProperty();
-  const [editing, setEditing] = useState<Partial<Property> | null>(null);
+  const { property, settingsPath } = useProperty();
   if (!property) return null;
   const p = property;
   return (
-    <div className="page">
+    <div className="page settings-page">
       <header className="page-head">
         <h1>{p.name}</h1>
         <div className="head-actions">
@@ -508,200 +520,391 @@ export function PropertySettings() {
           </Link>
         </div>
       </header>
-      <section className="card">
-        <div className="section-head">
-          <h2>Details</h2>
-          {canWrite && (
-            <button className="btn small" onClick={() => setEditing(p)}>
-              Edit
-            </button>
-          )}
+      <div className="settings-layout">
+        <nav className="settings-nav" aria-label="Property settings">
+          <div className="settings-group">
+            {PROPERTY_SECTIONS.map((s) => (
+              <NavLink key={s.to} end to={s.to ? `${settingsPath}/${s.to}` : settingsPath}>
+                {s.label}
+              </NavLink>
+            ))}
+          </div>
+        </nav>
+        <div className="settings-body">
+          <Routes>
+            <Route index element={<PropertyGeneral key={p.id} p={p} />} />
+            <Route path="taxes" element={<PropertyTaxes key={p.id} p={p} />} />
+            <Route path="mortgage" element={<PropertyMortgage key={p.id} p={p} />} />
+            <Route path="calendars" element={<PropertyCalendars propertyId={p.id} />} />
+            <Route path="more" element={<PropertyMore key={p.id} p={p} />} />
+            <Route path="*" element={<Navigate to={settingsPath} replace />} />
+          </Routes>
         </div>
-        <dl className="details">
-          <dt>Address</dt>
-          <dd>{p.address || "—"}</dd>
-          <dt>City, state, ZIP</dt>
-          <dd>{[p.city, p.state, p.zip].filter(Boolean).join(", ") || "—"}</dd>
-          <dt>Type of property</dt>
-          <dd>{(p.property_type && PROPERTY_TYPES[p.property_type]) || "—"}</dd>
-          <dt>State tax Location ID</dt>
-          <dd>{p.state_tax_location_id || "—"}</dd>
-          {p.notes && (
-            <>
-              <dt>Notes</dt>
-              <dd className="pre-wrap">{p.notes}</dd>
-            </>
-          )}
-          {p.archived && (
-            <>
-              <dt>Status</dt>
-              <dd>Archived</dd>
-            </>
-          )}
-        </dl>
-      </section>
-      <PropertyCalendars propertyId={p.id} />
-      {editing && <PropertyModal editing={editing} setEditing={setEditing} />}
+      </div>
     </div>
   );
 }
 
-function PropertyModal({
-  editing,
-  setEditing,
-}: {
-  editing: Partial<Property>;
-  setEditing: (p: Partial<Property> | null) => void;
-}) {
-  const { reloadOverview, overview } = useSession();
+/** Saves some of a property's fields, then reloads the session's properties (following a changed web address). */
+function usePropertySave(p: Property) {
+  const { reloadOverview } = useSession();
   const toast = useToast();
   const navigate = useNavigate();
   const loc = useLocation();
-  const before = overview.properties.find((x) => x.id === editing.id);
-  const save = async (e: FormEvent) => {
-    e.preventDefault();
-    const p = editing;
-    const slugChanged = !!before && !!p.slug && p.slug !== before.slug;
-    const json = {
-      name: p.name,
-      ...(slugChanged ? { slug: p.slug } : {}),
-      address: p.address ?? "",
-      city: p.city ?? "",
-      state: p.state ?? "",
-      zip: p.zip ?? "",
-      property_type: p.property_type ?? null,
-      notes: p.notes ?? "",
-      archived: !!p.archived,
-      track_utilities: !!p.track_utilities,
-      track_mortgage: !!p.track_mortgage,
-      state_tax_location_id: p.state_tax_location_id ?? "",
-    };
+  const [saving, setSaving] = useState(false);
+  const save = async (json: Record<string, unknown>, done = "Saved") => {
+    setSaving(true);
     try {
-      if (p.id) await api(`properties/${p.id}`, { method: "PATCH", json });
-      else await api("properties", { method: "POST", json });
-      // On one of this property's pages: follow it to its new address.
+      const after = await api<Property>(`properties/${p.id}`, { method: "PATCH", json });
+      // on this property's page: follow it to its new address
       const [, seg, ...rest] = loc.pathname.split("/");
-      const follow = slugChanged && seg === before.slug ? `/${[p.slug, ...rest].join("/")}${loc.search}` : null;
+      const follow =
+        after.slug !== p.slug && seg === p.slug ? `/${[after.slug, ...rest].join("/")}${loc.search}` : null;
       await reloadOverview(follow ? () => void navigate(follow, { replace: true }) : undefined);
-      setEditing(null);
+      toast({ text: done, kind: "ok" });
+    } catch (err) {
+      toast({ text: (err as Error).message, kind: "error" });
+    } finally {
+      setSaving(false);
+    }
+  };
+  return { saving, save };
+}
+
+/** A section of a property's settings: a card that is its own form. Read-only logins see the values, no Save. */
+function PropertySection({
+  title,
+  intro,
+  saving,
+  onSave,
+  remove,
+  children,
+}: {
+  title: string;
+  intro?: ReactNode;
+  saving: boolean;
+  onSave: () => void;
+  /** a removing button, on the left of the footer */
+  remove?: ReactNode;
+  children: ReactNode;
+}) {
+  const { canWrite } = useSession();
+  return (
+    <form
+      className="card"
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave();
+      }}
+    >
+      <h2>{title}</h2>
+      {intro && <p className="muted small">{intro}</p>}
+      <fieldset className="field" disabled={!canWrite}>
+        {children}
+      </fieldset>
+      {canWrite && (
+        <div className="form-actions">
+          {remove}
+          <span className="spacer" />
+          <button className="btn primary" disabled={saving}>
+            Save
+          </button>
+        </div>
+      )}
+    </form>
+  );
+}
+
+const ADDRESS_FIELDS = [
+  ["city", "City"],
+  ["state", "State"],
+  ["zip", "ZIP code"],
+] as const;
+
+function PropertyGeneral({ p }: { p: Property }) {
+  const [f, setF] = useState({ name: p.name, address: p.address, city: p.city, state: p.state, zip: p.zip });
+  const { saving, save } = usePropertySave(p);
+  return (
+    <PropertySection title="General" saving={saving} onSave={() => void save(f)}>
+      <label>
+        Name
+        <input required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+      </label>
+      <label>
+        Street address
+        <input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} />
+      </label>
+      <div className="row-3">
+        {ADDRESS_FIELDS.map(([key, label]) => (
+          <label key={key}>
+            {label}
+            <input value={f[key]} onChange={(e) => setF({ ...f, [key]: e.target.value })} />
+          </label>
+        ))}
+      </div>
+    </PropertySection>
+  );
+}
+
+function PropertyTypeSelect({ value, onChange }: { value: number | null; onChange: (v: number | null) => void }) {
+  return (
+    <label>
+      Type of property
+      <select value={value ?? ""} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)}>
+        <option value="">—</option>
+        {Object.entries(PROPERTY_TYPES).map(([k, v]) => (
+          <option key={k} value={k}>
+            {v}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function PropertyTaxes({ p }: { p: Property }) {
+  const [f, setF] = useState({ property_type: p.property_type, state_tax_location_id: p.state_tax_location_id });
+  const { saving, save } = usePropertySave(p);
+  return (
+    <PropertySection title="Taxes" saving={saving} onSave={() => void save(f)}>
+      <PropertyTypeSelect value={f.property_type} onChange={(v) => setF({ ...f, property_type: v })} />
+      <p className="muted small">For the tax worksheet.</p>
+      <label>
+        State sales tax Location ID
+        <input
+          value={f.state_tax_location_id}
+          maxLength={50}
+          onChange={(e) => setF({ ...f, state_tax_location_id: e.target.value })}
+        />
+      </label>
+      <p className="muted small">
+        The Location ID of this property's sales tax account, shown on the State tax page for filing each quarter's
+        return. With it set, the To do list reminds you before each return is due.
+      </p>
+    </PropertySection>
+  );
+}
+
+const NO_LOAN = {
+  loan_statement_date: null,
+  loan_balance: null,
+  loan_principal: null,
+  loan_interest: null,
+  loan_escrow: null,
+  loan_update_month: null,
+};
+
+function PropertyMortgage({ p }: { p: Property }) {
+  const confirm = useConfirm();
+  const { saving, save } = usePropertySave(p);
+  const text = (n: number | null) => n?.toString() ?? "";
+  const fromProperty = (q: Property) => ({
+    loan_statement_date: q.loan_statement_date ?? "",
+    loan_balance: text(q.loan_balance),
+    loan_principal: text(q.loan_principal),
+    loan_interest: text(q.loan_interest),
+    loan_escrow: text(q.loan_escrow),
+    loan_update_month: text(q.loan_update_month),
+  });
+  // typed as text, so a half-typed "3." or "$1,181" isn't lost
+  const [loan, setLoan] = useState(() => fromProperty(p));
+  const set = (key: keyof typeof loan, value: string) => setLoan((l) => ({ ...l, [key]: value }));
+  const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(/[$,\s]/g, "")));
+  const parts = [loan.loan_principal, loan.loan_interest, loan.loan_escrow].map(num);
+  const total =
+    parts[0] != null && parts[1] != null && parts.every((n) => n == null || Number.isFinite(n))
+      ? Math.round(parts.reduce<number>((a, n) => a + (n ?? 0), 0) * 100) / 100
+      : null;
+  const has = p.loan_statement_date != null;
+  const remove = async () => {
+    if (
+      await confirm({
+        title: "Remove the mortgage?",
+        message: "Overview stops adding principal back to net for this property.",
+        confirm: "Remove",
+        danger: true,
+      })
+    ) {
+      await save(NO_LOAN, "Mortgage removed");
+      setLoan(fromProperty({ ...p, ...NO_LOAN }));
+    }
+  };
+  return (
+    <PropertySection
+      title="Mortgage"
+      intro="Copy these from one lender statement. Overview uses them to show how much of each payment paid down the loan."
+      saving={saving}
+      onSave={() =>
+        void save(
+          {
+            loan_statement_date: loan.loan_statement_date || null,
+            loan_balance: num(loan.loan_balance),
+            loan_principal: num(loan.loan_principal),
+            loan_interest: num(loan.loan_interest),
+            loan_escrow: num(loan.loan_escrow),
+            loan_update_month: num(loan.loan_update_month),
+          },
+          "Mortgage saved",
+        )
+      }
+      remove={
+        has && (
+          <button type="button" className="btn danger-outline" onClick={() => void remove()}>
+            Remove mortgage
+          </button>
+        )
+      }
+    >
+      <div className="row-2">
+        <label>
+          Statement date
+          <input
+            type="date"
+            value={loan.loan_statement_date}
+            onChange={(e) => set("loan_statement_date", e.target.value)}
+          />
+        </label>
+        <label>
+          Unpaid principal balance
+          <input inputMode="decimal" value={loan.loan_balance} onChange={(e) => set("loan_balance", e.target.value)} />
+        </label>
+      </div>
+      <div className="row-3">
+        {(
+          [
+            ["loan_principal", "Monthly principal"],
+            ["loan_interest", "Monthly interest"],
+            ["loan_escrow", "Monthly escrow"],
+          ] as const
+        ).map(([key, label]) => (
+          <label key={key}>
+            {label}
+            <input
+              inputMode="decimal"
+              value={loan[key]}
+              placeholder={key === "loan_escrow" ? "0 if none" : undefined}
+              onChange={(e) => set(key, e.target.value)}
+            />
+          </label>
+        ))}
+      </div>
+      {total != null && (
+        <p className="small">
+          Payment {money(total)} a month. It should match the mortgage transaction; To do says when it doesn't.
+        </p>
+      )}
+      <label>
+        Payment usually changes in
+        <select value={loan.loan_update_month} onChange={(e) => set("loan_update_month", e.target.value)}>
+          <option value="">—</option>
+          {MONTH_NAMES.map((name, i) => (
+            <option key={name} value={i + 1}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="muted small">
+        Usually the month after the lender's yearly escrow review. To do then asks for a newer statement.
+      </p>
+    </PropertySection>
+  );
+}
+
+function PropertyMore({ p }: { p: Property }) {
+  const [f, setF] = useState({
+    slug: p.slug,
+    track_utilities: p.track_utilities,
+    notes: p.notes,
+    archived: p.archived,
+  });
+  const { saving, save } = usePropertySave(p);
+  return (
+    <PropertySection title="More" saving={saving} onSave={() => void save(f)}>
+      <label>
+        Web address
+        <span className="slug-input">
+          <span className="muted">
+            {location.host}
+            {BASENAME}/
+          </span>
+          <input
+            required
+            value={f.slug}
+            pattern="[a-z0-9]+(-[a-z0-9]+)*"
+            title="Lowercase letters, numbers and dashes"
+            maxLength={40}
+            onChange={(e) => setF({ ...f, slug: slugTyping(e.target.value) })}
+          />
+        </span>
+        <span className="muted small">Renaming keeps it. Links to the old address stop working when it changes.</span>
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={f.track_utilities}
+          onChange={(e) => setF({ ...f, track_utilities: e.target.checked })}
+        />{" "}
+        Track utility usage
+      </label>
+      <label>
+        Notes
+        <textarea rows={3} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={f.archived} onChange={(e) => setF({ ...f, archived: e.target.checked })} />{" "}
+        Archived
+      </label>
+    </PropertySection>
+  );
+}
+
+/** Adding a property: what it's called and where; the rest is on its settings page. */
+function AddPropertyModal({ onClose }: { onClose: () => void }) {
+  const { reloadOverview } = useSession();
+  const toast = useToast();
+  const [f, setF] = useState({
+    name: "",
+    address: "",
+    city: "",
+    state: "",
+    zip: "",
+    property_type: null as number | null,
+  });
+  const add = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      await api("properties", { method: "POST", json: f });
+      await reloadOverview();
+      onClose();
     } catch (err) {
       toast({ text: (err as Error).message, kind: "error" });
     }
   };
   return (
-    <Modal title={editing.id ? "Edit property" : "Add property"} onClose={() => setEditing(null)}>
-      <form onSubmit={save}>
+    <Modal title="Add property" onClose={onClose}>
+      <form onSubmit={add}>
         <label>
           Name
-          <input
-            required
-            value={editing.name ?? ""}
-            onChange={(e) => setEditing({ ...editing, name: e.target.value })}
-          />
+          <input required autoFocus value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         </label>
         <label>
           Street address
-          <input value={editing.address ?? ""} onChange={(e) => setEditing({ ...editing, address: e.target.value })} />
+          <input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} />
         </label>
         <div className="row-3">
-          {(
-            [
-              ["city", "City"],
-              ["state", "State"],
-              ["zip", "ZIP code"],
-            ] as const
-          ).map(([key, label]) => (
+          {ADDRESS_FIELDS.map(([key, label]) => (
             <label key={key}>
               {label}
-              <input value={editing[key] ?? ""} onChange={(e) => setEditing({ ...editing, [key]: e.target.value })} />
+              <input value={f[key]} onChange={(e) => setF({ ...f, [key]: e.target.value })} />
             </label>
           ))}
         </div>
-        <label>
-          Type of property
-          <select
-            value={editing.property_type ?? ""}
-            onChange={(e) => setEditing({ ...editing, property_type: e.target.value ? Number(e.target.value) : null })}
-          >
-            <option value="">—</option>
-            {Object.entries(PROPERTY_TYPES).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
-        </label>
-        {before && (
-          <label>
-            Web address
-            <span className="slug-input">
-              <span className="muted">
-                {location.host}
-                {BASENAME}/
-              </span>
-              <input
-                required
-                value={editing.slug ?? ""}
-                pattern="[a-z0-9]+(-[a-z0-9]+)*"
-                title="Lowercase letters, numbers and dashes"
-                maxLength={40}
-                onChange={(e) => setEditing({ ...editing, slug: slugTyping(e.target.value) })}
-              />
-            </span>
-            <span className="muted small">
-              Renaming keeps it. Links to the old address stop working when it changes.
-            </span>
-          </label>
-        )}
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={!!editing.track_utilities}
-            onChange={(e) => setEditing({ ...editing, track_utilities: e.target.checked })}
-          />{" "}
-          Track utility usage
-        </label>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={!!editing.track_mortgage}
-            onChange={(e) => setEditing({ ...editing, track_mortgage: e.target.checked })}
-          />{" "}
-          Track mortgage
-        </label>
-        <label>
-          State sales tax Location ID
-          <input
-            value={editing.state_tax_location_id ?? ""}
-            maxLength={50}
-            onChange={(e) => setEditing({ ...editing, state_tax_location_id: e.target.value })}
-          />
-        </label>
-        <p className="muted small">
-          The Location ID of this property's sales tax account, shown on the State tax page for filing each quarter's
-          return. With it set, the To do list reminds you before each return is due.
-        </p>
-        <label>
-          Notes
-          <textarea
-            rows={3}
-            value={editing.notes ?? ""}
-            onChange={(e) => setEditing({ ...editing, notes: e.target.value })}
-          />
-        </label>
-        {editing.id && (
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={!!editing.archived}
-              onChange={(e) => setEditing({ ...editing, archived: e.target.checked })}
-            />{" "}
-            Archived
-          </label>
-        )}
+        <PropertyTypeSelect value={f.property_type} onChange={(v) => setF({ ...f, property_type: v })} />
+        <p className="muted small">Taxes, mortgage, calendars and the rest are on the property's settings page.</p>
         <div className="form-actions">
           <span className="spacer" />
-          <button className="btn primary">Save</button>
+          <button className="btn primary">Add property</button>
         </div>
       </form>
     </Modal>

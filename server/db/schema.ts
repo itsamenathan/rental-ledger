@@ -187,7 +187,18 @@ export const properties = sqliteTable(
       .notNull()
       .default({}),
     trackUtilities: integer("track_utilities", { mode: "boolean" }).notNull().default(false),
-    trackMortgage: integer("track_mortgage", { mode: "boolean" }).notNull().default(false),
+    /**
+     * The mortgage, if any, from one lender statement: the unpaid principal balance after that month's payment, and
+     * the payment's principal, interest and escrow. Overview works out each month's principal from them
+     * (services/loan.ts). All set together, or all null.
+     */
+    loanStatementDate: text("loan_statement_date"),
+    loanBalanceCents: integer("loan_balance_cents"),
+    loanPrincipalCents: integer("loan_principal_cents"),
+    loanInterestCents: integer("loan_interest_cents"),
+    loanEscrowCents: integer("loan_escrow_cents"),
+    /** The month (1–12) the lender usually changes the payment: To do asks for a newer statement after it. */
+    loanUpdateMonth: integer("loan_update_month"),
     /** The state sales-tax account's Location ID for this property's quarterly return (services/state-tax.ts). */
     stateTaxLocationId: text("state_tax_location_id").notNull().default(""),
     createdAt: createdAt(),
@@ -855,41 +866,4 @@ export const billAmounts = sqliteTable(
     transactionId: integer("transaction_id").references(() => transactions.id, { onDelete: "set null" }),
   },
   (t) => [uniqueIndex("bill_amount_month").on(t.billId, t.month), index("bill_amount_transaction").on(t.transactionId)],
-);
-
-export const loans = sqliteTable("loans", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  property_id: integer("property_id")
-    .notNull()
-    .references(() => properties.id, { onDelete: "cascade" }),
-  nickname: text("nickname").notNull(),
-  lender: text("lender"),
-  original_cents: integer("original_cents").notNull(),
-  rate: real("rate").notNull(),
-  term_months: integer("term_months").notNull(),
-  first_payment: text("first_payment").notNull(),
-  payment_cents: integer("payment_cents").notNull(),
-  closed: integer("closed", { mode: "boolean" }).notNull().default(false),
-});
-export const mortgageStatements = sqliteTable(
-  "mortgage_statements",
-  {
-    id: integer("id").primaryKey({ autoIncrement: true }),
-    loan_id: integer("loan_id")
-      .notNull()
-      .references(() => loans.id, { onDelete: "cascade" }),
-    month: text("month").notNull(),
-    date: text("date").notNull(),
-    total_cents: integer("total_cents").notNull(),
-    principal_cents: integer("principal_cents").notNull(),
-    interest_cents: integer("interest_cents").notNull(),
-    escrow_cents: integer("escrow_cents"),
-    balance_cents: integer("balance_cents").notNull(),
-    escrow_balance_cents: integer("escrow_balance_cents"),
-    rate: real("rate"),
-    extra_cents: integer("extra_cents"),
-    fees_cents: integer("fees_cents"),
-    transaction_id: integer("transaction_id").references(() => transactions.id, { onDelete: "set null" }),
-  },
-  (t) => [uniqueIndex("loan_month").on(t.loan_id, t.month), uniqueIndex("mortgage_payment").on(t.transaction_id)],
 );

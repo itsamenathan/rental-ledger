@@ -1658,9 +1658,6 @@ tr.dirty td {
 .tax-inputs .row-3 label {
   justify-content: space-between;
 }
-.tax-inputs input.needed {
-  border-color: var(--warning);
-}
 .tax-inputs details {
   margin-top: 1.1rem;
 }
@@ -1678,15 +1675,6 @@ tr.dirty td {
 .split-bar > span {
   flex-basis: 0;
   min-width: 3px;
-}
-.split-unknown {
-  margin-top: 0.9rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px dashed var(--warning);
-  border-radius: 6px;
-  font-size: var(--text-sm);
-  color: var(--text-2);
-  text-align: center;
 }
 .split-key {
   display: grid;

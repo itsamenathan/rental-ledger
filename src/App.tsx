@@ -1,5 +1,4 @@
 import Utilities from "./pages/Utilities.tsx";
-import Mortgage from "./pages/Mortgage.tsx";
 import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 import { api, DEFAULT_SETTINGS, SAVED_EVENT, type Me } from "./api.ts";
@@ -197,7 +196,6 @@ function Booted() {
 }
 
 const NAV = [
-  { to: "/mortgage", label: "Mortgage", icon: "M3 10L12 3l9 7v11H3z M8 14h8M8 17h5" },
   { to: "/utilities", label: "Utilities", icon: "M13 2L4 14h7l-1 8 10-13h-8z" },
   { to: "/", label: "Overview", icon: "M3 13h8V3H3zm10 8h8V11h-8zM3 21h8v-6H3zm10-18v6h8V3z" },
   { to: "/todo", label: "To do", icon: "M9 12l2 2 4-4M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" },
@@ -239,17 +237,7 @@ const NAV = [
 const SIDEBAR: { title?: string; items: string[] }[] = [
   {
     title: "Money",
-    items: [
-      "/",
-      "/todo",
-      "/transactions",
-      "/files",
-      "/statement",
-      "/categories",
-      "/recurring",
-      "/utilities",
-      "/mortgage",
-    ],
+    items: ["/", "/todo", "/transactions", "/files", "/statement", "/categories", "/recurring", "/utilities"],
   },
   { title: "Occupancy", items: ["/calendar", "/occupancy"] },
   { title: "Taxes", items: ["/reports", "/state-tax"] },
@@ -316,8 +304,7 @@ function Shell() {
   const [moreOpen, setMoreOpen] = useState(false);
   /** Where a nav item goes: pages under this property; "Property" is its settings page. */
   const href = (to: string) => (to === "/property" ? scope.settingsPath : scope.path(to));
-  const visible = (to: string) =>
-    (to !== "/utilities" || scope.property?.track_utilities) && (to !== "/mortgage" || scope.property?.track_mortgage);
+  const visible = (to: string) => to !== "/utilities" || scope.property?.track_utilities;
   const moreActive = MOBILE_MORE.flatMap((g) => g.items).some((to) => loc.pathname.startsWith(href(to)));
   // leaving the page closes the More menu, however it was left (the back button too)
   const [menuPath, setMenuPath] = useState(loc.pathname);
@@ -436,7 +423,6 @@ function Shell() {
                   <Route path="categories" element={<Categories />} />
                   <Route path="recurring" element={<RecurringPage />} />
                   <Route path="utilities" element={<Utilities />} />
-                  <Route path="mortgage" element={<Mortgage />} />
                   <Route path="transactions" element={<Transactions />} />
                   <Route path="add" element={canWrite ? <AddEntry /> : <Navigate to={scope.path("/")} />} />
                   <Route path="todo" element={<Todo />} />
@@ -448,7 +434,7 @@ function Shell() {
                   <Route path="files" element={<Files />} />
                   <Route path="statement" element={<ManagerStatement />} />
                   <Route path="statement/:month" element={<ManagerStatement />} />
-                  <Route path="settings" element={<PropertySettings />} />
+                  <Route path="settings/*" element={<PropertySettings />} />
                   <Route path="*" element={<Navigate to={scope.path("/")} replace />} />
                 </Routes>
               </ScopeGuard>

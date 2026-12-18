@@ -127,7 +127,9 @@ export default function Utilities() {
           Utilities <HelpLink topic="utilities" />
         </h1>
         <p className="muted">
-          {scope.id ? "Turn on Track utility usage in property settings." : "Choose a property to see its utilities."}
+          {scope.id
+            ? "Turn on Track utility usage in Property settings, under More."
+            : "Choose a property to see its utilities."}
         </p>
       </div>
     );

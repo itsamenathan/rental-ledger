@@ -1,4 +1,3 @@
-import type { annual } from "../../server/services/mortgage.ts";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { apiUrl } from "../portfolio.ts";
 import { Link } from "react-router";
@@ -105,15 +104,6 @@ export default function Reports() {
                         <Link className="link no-print" to={scoped(checkLink(c.code, r.year))}>
                           Show
                         </Link>
-                      )}
-                      {canWrite && lenderField(c.code, r.inputs) && (
-                        <button
-                          type="button"
-                          className="link no-print"
-                          onClick={() => goToField(lenderField(c.code, r.inputs)!)}
-                        >
-                          Enter ↓
-                        </button>
                       )}
                     </span>
                   </li>
@@ -239,19 +229,6 @@ function checkLink(code: string, year: number) {
 
 type LenderKey = "mortgage_interest" | "escrow_property_tax" | "escrow_insurance";
 
-/** The box a "Before you file" item is waiting for. */
-function lenderField(code: string, inputs: Inputs): LenderKey | null {
-  if (code === "mortgage_interest") return "mortgage_interest";
-  if (code === "escrow") return inputs.escrow_property_tax == null ? "escrow_property_tax" : "escrow_insurance";
-  return null;
-}
-
-function goToField(key: keyof Inputs) {
-  const el = document.getElementById(`tax-${key}`);
-  el?.scrollIntoView({ block: "center" });
-  el?.focus({ preventScroll: true });
-}
-
 /** Changes when the sheet would, so its picture is fetched again. */
 const fingerprint = (r: TaxReport) =>
   Array.from(JSON.stringify([r.general, r.income.total, r.worksheet, r.unallocated, r.inputs])).reduce(
@@ -267,8 +244,6 @@ function SheetCard({ r }: { r: TaxReport }) {
   const view = file("tax-worksheet.pdf");
   const picture = file("tax-worksheet.svg", { v: fingerprint(r) });
   const missing: string[] = [];
-  if (r.mortgage.payments_recorded > 0 && r.mortgage.interest_1098 == null)
-    missing.push("The mortgage interest line is blank until you enter your 1098.");
   if (r.unallocated.by_category.length > 0)
     missing.push(`${money(r.unallocated.total)} of expenses not marked direct or indirect isn't on the sheet.`);
   return (
@@ -316,17 +291,15 @@ function SheetCard({ r }: { r: TaxReport }) {
 
 /** What the 1098 and escrow amounts leave of the year's mortgage payments. */
 function MortgageCheck({ mortgage: m }: { mortgage: TaxReport["mortgage"] }) {
-  const lender = [m.interest_1098, m.escrow_property_tax, m.escrow_insurance];
-  if (!m.payments_recorded && lender.every((n) => n == null)) return null;
-  const unknown = m.payments_recorded > 0 && m.interest_1098 == null;
+  // only once the 1098 interest is in: the boxes are optional
+  if (m.interest_1098 == null) return null;
   const parts = [
     { key: 1, label: "1098 interest", amount: m.interest_1098 },
     { key: 2, label: "Escrow property tax", amount: m.escrow_property_tax },
     { key: 3, label: "Escrow insurance", amount: m.escrow_insurance },
     { key: 4, label: "Principal and other", amount: m.remainder },
   ];
-  // with the split unknown, only what has been typed is worth a column
-  const shown = parts.filter((p) => p.amount != null || (!unknown && p.key !== 4));
+  const shown = parts.filter((p) => p.amount != null || p.key !== 4);
   const drawn = (n: number | null) => n != null && n > 0;
   return (
     <section className="card">
@@ -334,18 +307,12 @@ function MortgageCheck({ mortgage: m }: { mortgage: TaxReport["mortgage"] }) {
         <h2>Mortgage check</h2>
         <span>{m.payments_recorded ? `${money(m.payments_recorded)} paid` : "No payments recorded"}</span>
       </div>
-      {unknown ? (
-        <div className="split-unknown">Enter the 1098 interest to see how the payments split.</div>
-      ) : (
-        m.payments_recorded > 0 && (
-          <div className="split-bar" aria-hidden="true">
-            {parts.map((p) =>
-              drawn(p.amount) ? (
-                <span key={p.key} className={`split-${p.key}`} style={{ flexGrow: p.amount! }} />
-              ) : null,
-            )}
-          </div>
-        )
+      {m.payments_recorded > 0 && (
+        <div className="split-bar" aria-hidden="true">
+          {parts.map((p) =>
+            drawn(p.amount) ? <span key={p.key} className={`split-${p.key}`} style={{ flexGrow: p.amount! }} /> : null,
+          )}
+        </div>
       )}
       {shown.length > 0 && (
         <dl className="split-key">
@@ -483,10 +450,6 @@ function GeneralInfo({
   onSaved: () => void;
 }) {
   const { inputs, use, property, year } = r;
-  const enabled = useProperty().property?.track_mortgage;
-  const path = enabled ? "mortgage/interest" + qs({ property_id: property.id, year }) : null;
-  const result = useApi<ReturnType<typeof annual>>(path);
-  const suggestion = path && result.dataPath === path ? result.data : null;
   const text = (n: number | null) => n?.toString() ?? "";
   const [form, setForm] = useState({
     mortgage_interest: text(inputs.mortgage_interest),
@@ -499,7 +462,6 @@ function GeneralInfo({
   const num = (s: string) => (s.trim() === "" ? null : Number(s.replace(/[$,]/g, "")));
   const set = (key: keyof typeof form, value: string) => setForm((f) => ({ ...f, [key]: value }));
   const hasMortgage =
-    !!suggestion?.months ||
     r.mortgage.payments_recorded > 0 ||
     [inputs.mortgage_interest, inputs.escrow_property_tax, inputs.escrow_insurance].some((n) => n != null);
   const save = async () => {
@@ -532,7 +494,6 @@ function GeneralInfo({
       <input
         id={`tax-${key}`}
         inputMode="decimal"
-        className={r.mortgage.payments_recorded > 0 && form[key].trim() === "" ? "needed" : undefined}
         value={form[key]}
         onChange={(e) => set(key, e.target.value)}
         placeholder={placeholder}
@@ -547,22 +508,6 @@ function GeneralInfo({
         {amount("escrow_insurance", "Insurance paid from escrow", "0 if none")}
       </div>
       <p className="muted small">
-        {suggestion?.months ? (
-          <>
-            Statements add up to {money(suggestion.interest_cents / 100)} in interest for {year} ({suggestion.months} of
-            12 months).{" "}
-            {canWrite && (
-              <button
-                type="button"
-                className="link"
-                onClick={() => set("mortgage_interest", (suggestion.interest_cents / 100).toFixed(2))}
-              >
-                Use this
-              </button>
-            )}
-            <br />
-          </>
-        ) : null}
         From your lender's year-end statements. Don't also add transactions for bills escrow paid, or they'd count
         twice.
       </p>

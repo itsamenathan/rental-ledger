@@ -51,6 +51,15 @@ const HELP_SECTIONS: Section[] = [
           <Link to="/settings/categories">Settings → Categories</Link>. The starter categories are the lines of your tax
           preparer's rental worksheet, so most transactions land on the right line without extra work.
         </p>
+        <p>
+          <strong>Net</strong> on Overview is income less expenses, and a mortgage payment is all expense there. Part of
+          each payment is principal, which pays down the loan instead. To see it, add the mortgage under{" "}
+          <strong>Property</strong> settings → Mortgage, copied from one lender statement: its date, the unpaid
+          principal balance, and the payment's principal, interest and escrow. Overview then shows net with the year's
+          principal added back, for the months that have a mortgage payment; a little more of each payment goes to
+          principal every month, and the app follows that. When a payment no longer matches principal + interest +
+          escrow, or the month the payment usually changes comes round, To do asks for a newer statement.
+        </p>
       </>
     ),
   },
@@ -289,38 +298,6 @@ const HELP_SECTIONS: Section[] = [
     ),
   },
   {
-    id: "mortgage",
-    group: "Staying on top",
-    title: "Mortgage",
-    summary: "Track statements, loan balances and estimated payoff dates.",
-    body: (
-      <>
-        <p>
-          In property settings, turn on Track mortgage. Open Mortgage under Money and add a loan. Enter the scheduled
-          monthly principal and interest without escrow. Turning tracking off keeps your history.
-        </p>
-        <p>
-          Copy each statement’s payment breakdown and ending balances. Include extra principal in principal paid. Leave
-          the rate blank to carry forward the previous rate. Saving another statement for the same month updates it.
-          Check any warnings against the lender’s figures.
-        </p>
-        <p>
-          Link a mortgage payment from the same month or either adjacent month. A link leaves the transaction and your
-          statement amounts unchanged. Deleting the payment clears its link.
-        </p>
-        <p>
-          The estimate starts with the latest balance and assumes the same rate and scheduled payment. Try an extra
-          monthly amount to see the interest saved. Close a refinanced loan to keep its history and add a new loan for
-          the replacement.
-        </p>
-        <p>
-          On Tax, compare the statement total and months covered with Form 1098. Use this copies the interest into the
-          form. Review it before saving.
-        </p>
-      </>
-    ),
-  },
-  {
     id: "utilities",
     group: "Staying on top",
     title: "Utilities",
@@ -328,8 +305,8 @@ const HELP_SECTIONS: Section[] = [
     body: (
       <>
         <p>
-          In property settings, edit the property and turn on Track utility usage. Open Utilities under Money. Switching
-          it off keeps everything you entered.
+          In <strong>Property</strong> settings, under More, turn on Track utility usage. Open Utilities under Money.
+          Switching it off keeps everything you entered.
         </p>
         <p>
           The first time, Utilities &amp; bills opens empty. Add each <strong>utility</strong> you measure, such as
@@ -428,10 +405,10 @@ const HELP_SECTIONS: Section[] = [
     body: (
       <>
         <p>
-          In <strong>Property</strong> settings, add each listing's calendar link (Airbnb: the listing's Availability →
-          Connect calendars → Export calendar; VRBO: Calendar → Import/Export → Export). The Calendar page shows each
-          reservation as a bar from check-in to checkout and refreshes the links on its own. The checkout day stays free
-          for the next guest; click a bar for its details.
+          In <strong>Property</strong> settings, under Calendars, add each listing's calendar link (Airbnb: the
+          listing's Availability → Connect calendars → Export calendar; VRBO: Calendar → Import/Export → Export). The
+          Calendar page shows each reservation as a bar from check-in to checkout and refreshes the links on its own.
+          The checkout day stays free for the next guest; click a bar for its details.
         </p>
         <p>
           A <strong>hatched bar</strong> means the dates are blocked on a channel. The calendar can't tell whether
@@ -440,8 +417,8 @@ const HELP_SECTIONS: Section[] = [
         </p>
         <p>
           Airbnb's calendar link only reaches back about 60 days. For older reservations, export them from Airbnb
-          (Reservations → Export) and use <strong>Import reservations CSV</strong> in Property settings. Saved manager
-          statements add their reservations too.
+          (Reservations → Export) and use <strong>Import reservations CSV</strong> in Property settings, under
+          Calendars. Saved manager statements add their reservations too.
         </p>
         <p>
           <strong>Owner stays</strong> are your own nights at the property (personal use). Add them on the Occupancy

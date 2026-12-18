@@ -20,6 +20,8 @@ import { YearSelect } from "../lib.tsx";
 
 interface Summary {
   totals: Totals;
+  /** estimated loan principal in the year's mortgage payments (0 without loan settings) */
+  principal: number;
   comparison: { through: string; current: Totals; previous: Totals };
   occupancy: {
     months_recorded: number;
@@ -157,6 +159,7 @@ export default function Overview() {
             todoCount(todo.data.unallocated, "expense needs direct/indirect", "expenses need direct/indirect"),
             todoCount(todo.data.recurring, "recurring transaction to check", "recurring transactions to check"),
             todoCount(todo.data.possible_duplicates, "possible duplicate", "possible duplicates"),
+            todoCount(todo.data.mortgage, "mortgage to update", "mortgages to update"),
           ]}
         />
       )}
@@ -178,6 +181,14 @@ export default function Overview() {
               <span className="tile-label">Net</span>
               <span className={`tile-value ${s.totals.net < 0 ? "neg" : ""}`}>{money0(s.totals.net)}</span>
               <Delta now={s.comparison.current.net} prev={s.comparison.previous.net} />
+              {s.principal > 0 && (
+                <span
+                  className="tile-sub"
+                  title="Mortgage payments are expenses, but their principal pays down the loan"
+                >
+                  {money0(s.totals.net + s.principal)} with {money0(s.principal)} loan principal
+                </span>
+              )}
             </div>
             <div className="tile">
               <span className="tile-label">Occupancy</span>
