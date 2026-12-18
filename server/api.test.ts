@@ -279,8 +279,9 @@ describe("tax report", () => {
 
     const before = await report();
     expect(line(before, "Mortgage interest")).toMatchObject({ direct: null, indirect: null });
-    expect(before.checks.find((c: any) => c.code === "mortgage_interest").level).toBe("error");
-    expect(before.checks.map((c: any) => c.code)).toContain("escrow");
+    // the 1098 and escrow boxes are optional: a blank one isn't listed
+    expect(before.checks.map((c: any) => c.code)).not.toContain("mortgage_interest");
+    expect(before.checks.map((c: any) => c.code)).not.toContain("escrow");
 
     await call("PUT", "/api/tax-years/2026", { mortgage_interest: 600, escrow_property_tax: 150, escrow_insurance: 0 });
     const t = await report();

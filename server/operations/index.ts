@@ -1,5 +1,4 @@
 import { utilityOperations } from "./utilities.ts";
-import { mortgageOperations } from "./mortgage.ts";
 /**
  * Every operation, in the order REST mounts them (a fixed path before a `:param` one it would otherwise match) and the
  * guide lists them within an area.
@@ -22,7 +21,6 @@ export const operations: Operation[] = [
   ...managerOperations,
   ...stayOperations,
   ...utilityOperations,
-  ...mortgageOperations,
   ...reportOperations,
   ...peopleOperations,
 ];

@@ -53,4 +53,6 @@
   number (a number is an old id: `/p/<id>/…` and `/<id>/…` redirect to the slug). `useProperty().key` stays the id (or
   "all") for `qs`, the picker and storage; `.segment` is what goes in the URL. Old URLs redirect to the last property
   used. `/settings` is the login's and the portfolio's (Account, Preferences, People, Server…);
-  `/<property slug>/settings` is the property's own.
+  `/<property slug>/settings` is the property's own, laid out like `/settings` (the same `settings-nav` menu): General,
+  `taxes`, `mortgage`, `calendars` and `more`, each a card form that saves only its fields. Settings → Properties
+  adds a property with just its name, address and type; everything else is edited on its page.

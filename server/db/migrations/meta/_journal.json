@@ -232,6 +232,13 @@
       "when": 1797129026683,
       "tag": "0032_mortgage",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1797627897886,
+      "tag": "0033_loan_on_property",
+      "breakpoints": true
     }
   ]
 }

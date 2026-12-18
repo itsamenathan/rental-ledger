@@ -43,11 +43,12 @@ Income and expense tracking for short-term rental properties, built for year-end
 - **Direct vs indirect** tax treatment on every expense, defaulted from its category.
 - **Tax report** per property and year, laid out like the tax preparer's rental worksheet: general information,
   rents received, every expense line with Direct and Indirect columns at full amounts, other categories, days rented
-  and personal use. Mortgage payments (a "Mortgage", "Mortgage payments" or "Mortgage interest" category) are replaced by the Form 1098 interest, with escrow-paid property tax and
+  and personal use. Mortgage payments (a "Mortgage", "Mortgage payments" or "Mortgage interest" category) are replaced by the Form 1098 interest, if you enter it, with escrow-paid property tax and
   insurance on their own lines. Income by payer for 1099-K reconciliation and a "before you file" checklist (flagged
-  items, missing receipts and occupancy months, missing 1098 or escrow amounts). Print/PDF, CSV and a zip for the
-  preparer.
-- **Mortgage** (optional per property) tracks principal, interest, escrow and projected payoff from monthly statements.
+  items, missing receipts and occupancy months). Print/PDF, CSV and a zip for the preparer.
+- **Loan principal** (optional per property): copy one mortgage statement into the property's settings (balance,
+  principal, interest, escrow) and Overview shows net with the year's principal added back, since that part of each
+  payment pays down the loan. To do asks for a newer statement when the payment changes or its yearly update is due.
 - **Utilities** (optional per property) tracks monthly usage per utility and the amount on each bill (one bill can cover
   several utilities), with CSV import and links to payments.
 - **Occupancy** by month (booked, owner nights, check-ins).

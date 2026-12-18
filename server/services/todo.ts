@@ -6,6 +6,7 @@ import { recurring } from "./recurring.ts";
 import { managerAttention } from "./manager-statement.ts";
 import { occupancyAttention } from "./occupancy-calendar.ts";
 import { stateTaxAttention } from "./state-tax.ts";
+import { mortgageAttention } from "./loan.ts";
 import { withSpan } from "../telemetry.ts";
 
 /** Last month of tax season (April): until then, the To do page asks about last year's receipts. */
@@ -49,6 +50,8 @@ function assemble(db: DB, opts: TodoOptions) {
   const stateTax = check("state_tax", () =>
     stateTaxAttention(db, { propertyId: opts.propertyId, today: opts.today?.slice(0, 10) }),
   );
+  // Mortgages whose payment changed, or whose yearly update is due: enter a newer statement (services/loan.ts).
+  const mortgage = check("mortgage", () => mortgageAttention(db, opts));
   // Saved entries that look like each other: one item per group (services/duplicate-scan.ts).
   const duplicateGroups = check("duplicates", () =>
     possibleDuplicateGroups(db, { ...opts, coveredBy: rec.duplicate_alert_ids }),
@@ -62,6 +65,7 @@ function assemble(db: DB, opts: TodoOptions) {
       manager.length +
       occupancyItems +
       stateTax.length +
+      mortgage.length +
       duplicateGroups.length,
     flagged,
     unallocated,
@@ -79,6 +83,9 @@ function assemble(db: DB, opts: TodoOptions) {
     /** unpaid state tax returns due soon or overdue */
     state_tax: stateTax.length,
     state_tax_items: stateTax,
+    /** properties whose mortgage numbers need a newer lender statement */
+    mortgage: mortgage.length,
+    mortgage_items: mortgage,
     /** optional: expenses in receipts_year that should have a receipt and don't (services/receipts.ts; not in total) */
     missing_receipts: check("receipts", () => count({ needs_receipt: true, year: String(receiptsYear) })),
     receipts_year: receiptsYear,

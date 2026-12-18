@@ -135,7 +135,9 @@ Read a feature's doc before changing it.
 - `docs/features/recurring.md`: recurring bills and suggestions (`server/services/recurring.ts`).
 - `docs/features/payout-fees.md`: Stripe and Airbnb imports, `linked_to` entries (`server/services/payout-fees.ts`, `fee-pair.ts`).
 - `docs/features/manager.md`: manager statements and invoices (`server/services/manager-*.ts`, `invoice-repeats.ts`).
-- `docs/features/mortgage.md` covers loans, mortgage statements, linked payments and payoff projections.
+- A property's mortgage is its `loan_` fields, copied from one lender statement (date, balance, principal, interest,
+  escrow, the month the payment usually changes): Overview's `principal` and To do's mortgage items come from them
+  (`server/services/loan.ts`).
 - `docs/features/utilities.md`: optional utility tracking: utilities, bills, monthly amounts, payment links, CSV import
   (`server/services/utilities.ts`, `utility-import.ts`).
 - `docs/features/stays.md`: booking calendar, owner stays, occupancy (`server/services/calendar.ts`, `owner-stays.ts`,

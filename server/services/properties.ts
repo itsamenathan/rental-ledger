@@ -11,7 +11,7 @@ import { PROPERTY_TYPES } from "../worksheet.ts";
 import { properties } from "../db/schema.ts";
 import { audit, badRequest, diff, notFound, requireWrite, type Actor } from "../context.ts";
 import { currentPortfolioId } from "../portfolio.ts";
-import { byName } from "./fields.ts";
+import { byName, isoDate, money } from "./fields.ts";
 import { parsePatch } from "./patch.ts";
 import { putBack, type Audits } from "./reversal.ts";
 import { owned, ownedId } from "../ownership.ts";
@@ -56,7 +56,22 @@ export const propertyInput = z.object({
   notes: z.string().max(5000).default(""),
   archived: z.boolean().default(false),
   track_utilities: z.boolean().default(false),
-  track_mortgage: z.boolean().default(false),
+  loan_statement_date: isoDate
+    .nullable()
+    .default(null)
+    .describe("Date of the mortgage statement the loan_ numbers come from (YYYY-MM-DD; null = no mortgage)"),
+  loan_balance: money.min(0).nullable().default(null).describe("Unpaid principal balance after that payment, dollars"),
+  loan_principal: money.min(0).nullable().default(null).describe("That payment's principal, dollars"),
+  loan_interest: money.min(0).nullable().default(null).describe("That payment's interest, dollars"),
+  loan_escrow: money.min(0).nullable().default(null).describe("That payment's escrow, dollars (0 if none)"),
+  loan_update_month: z
+    .number()
+    .int()
+    .min(1)
+    .max(12)
+    .nullable()
+    .default(null)
+    .describe("Month (1-12) the lender usually changes the payment; To do then asks for a newer statement"),
   state_tax_location_id: z
     .string()
     .trim()
@@ -77,7 +92,12 @@ const toProperty = (r: PropertyRow) => ({
   notes: r.notes,
   archived: r.archived,
   track_utilities: r.trackUtilities,
-  track_mortgage: r.trackMortgage,
+  loan_statement_date: r.loanStatementDate,
+  loan_balance: dollars(r.loanBalanceCents),
+  loan_principal: dollars(r.loanPrincipalCents),
+  loan_interest: dollars(r.loanInterestCents),
+  loan_escrow: dollars(r.loanEscrowCents),
+  loan_update_month: r.loanUpdateMonth,
   state_tax_location_id: r.stateTaxLocationId,
 });
 export type Property = ReturnType<typeof toProperty>;
@@ -92,6 +112,22 @@ function detailValues(p: Partial<WorksheetDetails>, current: Partial<WorksheetDe
   );
 }
 
+const cents = (n: number | null | undefined) => (n == null ? n : Math.round(n * 100));
+
+const dollars = (c: number | null) => (c == null ? null : c / 100);
+
+const LOAN_KEYS = ["loan_statement_date", "loan_balance", "loan_principal", "loan_interest", "loan_escrow"] as const;
+
+/** A mortgage needs every number from its statement; none of them means no mortgage. */
+function checkLoan(p: Partial<Property>) {
+  const set = LOAN_KEYS.filter((k) => p[k] != null).length;
+  if (set && set < LOAN_KEYS.length)
+    throw badRequest(
+      "Enter the statement date, balance, principal, interest and escrow (0 if none), or leave them all blank",
+    );
+  if (set && !p.loan_principal && !p.loan_interest) throw badRequest("Enter the payment's principal and interest");
+}
+
 const propertyValues = (p: Partial<z.infer<typeof propertyInput>>, current: Partial<WorksheetDetails> = {}) => ({
   worksheetDetails: detailValues(p, current),
   name: p.name,
@@ -100,7 +136,12 @@ const propertyValues = (p: Partial<z.infer<typeof propertyInput>>, current: Part
   notes: p.notes,
   archived: p.archived,
   trackUtilities: p.track_utilities,
-  trackMortgage: p.track_mortgage,
+  loanStatementDate: p.loan_statement_date,
+  loanBalanceCents: cents(p.loan_balance),
+  loanPrincipalCents: cents(p.loan_principal),
+  loanInterestCents: cents(p.loan_interest),
+  loanEscrowCents: cents(p.loan_escrow),
+  loanUpdateMonth: p.loan_update_month,
   stateTaxLocationId: p.state_tax_location_id,
 });
 
@@ -153,6 +194,7 @@ export function createProperty(db: DB, actor: Actor | null, raw: unknown) {
   )
     throw badRequest("A property with that name already exists");
   if (p.slug != null) checkPropertySlug(db, null, p.slug);
+  checkLoan(p);
   const slug = p.slug ?? uniqueSlug(p.name, RESERVED_PROPERTY_SLUGS, (s) => !!propertyBySlug(db, s), "property");
   return tx(db, () => {
     const { id } = db
@@ -171,6 +213,7 @@ export function updateProperty(db: DB, actor: Actor, id: number, raw: unknown) {
     const before = getProperty(db, id);
     const p = parsePatch(propertyInput, raw);
     if (p.slug != null) checkPropertySlug(db, id, p.slug);
+    checkLoan({ ...before, ...p });
     if (Object.keys(p).length)
       db.update(properties)
         .set(propertyValues(p, before))
@@ -239,7 +282,12 @@ export const RESTORABLE_PROPERTY_FIELDS = [
   "notes",
   "archived",
   "track_utilities",
-  "track_mortgage",
+  "loan_statement_date",
+  "loan_balance",
+  "loan_principal",
+  "loan_interest",
+  "loan_escrow",
+  "loan_update_month",
   "state_tax_location_id",
   "slug",
 ] as const satisfies readonly (keyof z.output<typeof propertyInput>)[];

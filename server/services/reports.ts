@@ -19,6 +19,7 @@ import {
   WORKSHEET_LINES,
 } from "../worksheet.ts";
 import { monthChecklist } from "./recurring.ts";
+import { principalForYear } from "./loan.ts";
 import { toCsv } from "./csv.ts";
 import { localMonth, localToday } from "../dates.ts";
 import { owned } from "../ownership.ts";
@@ -149,6 +150,7 @@ export function summary(db: DB, year: number, propertyId?: number) {
     .groupBy(monthExpr)
     .all();
   const occRows = occupancyRows(db, { year, propertyId });
+  const principal = principalForYear(db, year, propertyId);
   const monthly = Array.from({ length: 12 }, (_, i) => {
     const month = `${year}-${String(i + 1).padStart(2, "0")}`;
     const m = monthlyRows.find((r) => r.month === month);
@@ -158,6 +160,7 @@ export function summary(db: DB, year: number, propertyId?: number) {
       income: (m?.income ?? 0) / 100,
       expense: (m?.expense ?? 0) / 100,
       net: ((m?.income ?? 0) - (m?.expense ?? 0)) / 100,
+      principal: r2(principal.get(month) ?? 0),
       nights_booked: o?.booked ?? null,
       owner_nights: o?.owner ?? null,
       nights_available: o?.available ?? null,
@@ -219,6 +222,11 @@ export function summary(db: DB, year: number, propertyId?: number) {
     year,
     property_id: propertyId ?? null,
     totals,
+    /**
+     * Estimated principal in the year's mortgage payments (from the property's loan settings, services/loan.ts):
+     * booked as expense, but it pays down the loan, so net plus this is what the year added in cash and equity.
+     */
+    principal: r2([...principal.values()].reduce((a, b) => a + b, 0)),
     comparison: { through: ytdEnd, current: ytd, previous: prevYtd },
     occupancy: {
       ...occupancy,
@@ -244,11 +252,13 @@ function propertyBreakdown(db: DB, year: number) {
     .map((p) => {
       const totals = totalsBetween(db, `${year}-01-01`, `${year}-12-31`, p.id);
       const occ = occupancyTotals(db, year, p.id);
+      const principal = [...principalForYear(db, year, p.id).values()].reduce((a, b) => a + b, 0);
       return {
         property_id: p.id,
         property: p.name,
         archived: p.archived,
         ...totals,
+        principal: r2(principal),
         nights_booked: occ.nights_booked,
         occupancy_rate: occ.occupancy_rate,
       };
@@ -680,18 +690,8 @@ export function taxReport(db: DB, year: number, propertyId: number) {
       code: "missing_occupancy",
       message: `No occupancy data for ${missingMonths.join(", ")}. Rental/personal day counts may be incomplete.`,
     });
-  if (paid && inputs.mortgage_interest == null)
-    checks.push({
-      level: "error",
-      code: "mortgage_interest",
-      message: `Mortgage payments of ${usdText(paid)} are recorded. The worksheet takes the interest from Form 1098, so its mortgage interest line is blank until you enter it for ${year}.`,
-    });
-  if (paid && (inputs.escrow_property_tax == null || inputs.escrow_insurance == null))
-    checks.push({
-      level: "warning",
-      code: "escrow",
-      message: `Enter the property tax and insurance paid from mortgage escrow in ${year} (0 if none), so they reach their own worksheet lines.`,
-    });
+  // The 1098 and escrow boxes are optional (a preparer may take them from the 1098 itself), so a blank one isn't
+  // listed here.
   if (mortgage.remainder != null && mortgage.remainder < 0)
     checks.push({
       level: "warning",

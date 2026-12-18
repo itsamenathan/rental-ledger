@@ -10,7 +10,6 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vite-plus/test";
 
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "rental-test-"));
-const mortgage = await import("./services/mortgage.ts");
 const utilities = await import("./services/utilities.ts");
 
 const { openDb } = await import("./db.ts");
@@ -303,46 +302,6 @@ const CASES: Record<string, (w: World) => Case> = {
     };
   },
 
-  "loan:save": (w) => ({
-    write: () => {
-      const { loan } = mortgage.saveLoan(w.db, w.actor, w.pid, {
-        nickname: "Home",
-        rate: 5,
-        original_cents: 20000000,
-        payment_cents: 120000,
-        term_months: 360,
-        first_payment: "2026-01-01",
-      });
-      return { entityId: loan.id, changes: { before: null, after: loan } };
-    },
-    state: () => mortgage.loans(w.db, w.pid),
-    describe: () => "Undo loan change",
-  }),
-  "mortgage_statement:save": (w) => {
-    const { loan } = mortgage.saveLoan(w.db, w.actor, w.pid, {
-      nickname: "Home",
-      rate: 5,
-      original_cents: 20000000,
-      payment_cents: 120000,
-      term_months: 360,
-      first_payment: "2026-01-01",
-    });
-    return {
-      write: () => {
-        const { statement } = mortgage.saveStatement(w.db, w.actor, w.pid, {
-          loan_id: loan.id,
-          date: "2026-01-01",
-          total_cents: 120000,
-          interest_cents: 80000,
-          principal_cents: 40000,
-          balance_cents: 19960000,
-        });
-        return { entityId: statement.id, changes: { before: null, after: statement, property_id: w.pid } };
-      },
-      state: () => mortgage.statements(w.db, w.pid, loan.id).list,
-      describe: () => "Undo mortgage statement change",
-    };
-  },
   "utility:save": (w) => ({
     write: () => {
       const { utility } = utilities.saveUtility(w.db, w.actor, w.pid, { name: "Gas", unit: "therms" });
